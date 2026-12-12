@@ -1,3 +1,12 @@
+# Projeler
+
+| Proje | Açıklama |
+|---|---|
+| **[ardindan/](ardindan/)** | **Ardından:** Türkiye'de vefat sonrası resmi işlemler ve yasal süreler için Android uygulaması (Kotlin/Compose). Hazır APK: [`ardindan/dist/Ardindan-1.0.0.apk`](ardindan/dist/Ardindan-1.0.0.apk). Araştırma: [`ardindan/ARASTIRMA.md`](ardindan/ARASTIRMA.md) |
+| Gökkule (aşağıda) | 3B blok yerleştirme + macera oyunu: tasarım belgesi ve prototip |
+
+---
+
 # Gökkule
 
 Android için tasarlanmış, Tetris tarzı blok yerleştirmeyi 3B bir platform macerasıyla birleştiren oyun.

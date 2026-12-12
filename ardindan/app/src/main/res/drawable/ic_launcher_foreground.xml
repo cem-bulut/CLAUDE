@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- hale -->
+    <path
+        android:fillColor="#33F2C57C"
+        android:pathData="M54,46m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0" />
+    <!-- alev -->
+    <path
+        android:fillColor="#F2C57C"
+        android:pathData="M54,31C59,38 62,43 62,48.5C62,53.2 58.4,56.5 54,56.5C49.6,56.5 46,53.2 46,48.5C46,43 49,38 54,31Z" />
+    <path
+        android:fillColor="#FFF4DD"
+        android:pathData="M54,42C56,45 57,47 57,49.5C57,51.5 55.7,53 54,53C52.3,53 51,51.5 51,49.5C51,47 52,45 54,42Z" />
+    <!-- fitil -->
+    <path
+        android:fillColor="#3A3A3A"
+        android:pathData="M53.3,56.5h1.4v4h-1.4z" />
+    <!-- mum -->
+    <path
+        android:fillColor="#F7F5F0"
+        android:pathData="M48,60.5h12a2,2 0,0 1,2 2v15.5h-16v-15.5a2,2 0,0 1,2 -2z" />
+    <!-- tabak -->
+    <path
+        android:fillColor="#CFE3E0"
+        android:pathData="M41,78h26a2,2 0,0 1,0 4h-26a2,2 0,0 1,0 -4z" />
+</vector>
