@@ -6,12 +6,14 @@ Newton'un evrensel çekim yasasıyla çalışan, 3B, doğrudan toplamalı bir N-
 |---|---|
 | [`physics.js`](physics.js) | Fizik çekirdeği: sabitler, kuvvetler, integratörler, çarpışmalar, korunum ölçümleri, Kepler/yörünge elemanları, formül kütüphanesi |
 | [`presets.js`](presets.js) | 7 hazır senaryo (gerçek Güneş sistemi verileri dahil) |
-| [`index.html`](index.html) | Tarayıcı arayüzü: 3B görünüm, canlı tanılama tablosu, enerji hatası grafiği, cisim ekleme |
+| [`index.html`](index.html) | Herkes için arayüz: büyük düğmeler, sade bilgi kartı, önceden çizilen yolla gezegen fırlatma; ayrıca formüller ve korunum tablolarını gösteren "Uzman modu" |
 | [`test.js`](test.js) | Fizik doğrulama testleri |
 
 ## Çalıştırma
 
-`index.html` dosyasını doğrudan tarayıcıda açın. Sunucu ya da internet bağlantısı gerekmez.
+`index.html` dosyasını doğrudan tarayıcıda açın. Sunucu gerekmez (internet yalnızca yazı tipi için kullanılır).
+
+Kullanım: oynat/duraklat ve hız çubuğuyla zamanı yönetin, bir gezegene dokunarak bilgisini görün, "Gezegen fırlat"a basıp boş bir yere dokunarak sürükleyin (kesik çizgi gideceği yolu gösterir). İlk açılışta kısa bir anlatım gelir; "Nasıl?" düğmesiyle tekrar açılır.
 
 Testler (Node 18+):
 

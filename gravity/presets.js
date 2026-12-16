@@ -212,7 +212,22 @@
   }
   const TAU = () => 2 * Math.PI;
 
+  function sandbox() {
+    const G = CONST.G, M = CONST.M_SUN;
+    const sys = new NBody({ G, softening: 0, collisions: true });
+    sys.addBody({ name: 'Güneş', m: M, R: CONST.R_SUN, color: '#ffd34d', r: [0, 0, 0], v: [0, 0, 0] });
+    const s = stateFromElements({ a: CONST.AU, e: 0.0167, i: 0, Omega: 0, omega: 0, M: 0 }, G * (M + CONST.M_EARTH));
+    sys.addBody({ name: 'Dünya', m: CONST.M_EARTH, R: CONST.R_EARTH, color: '#4f9dff', r: s.r, v: s.v });
+    sys.moveToCenterOfMassFrame();
+    return {
+      system: sys, units: SI_SOLAR, dt: 0.25 * CONST.DAY, stepsPerFrame: 4, method: 'yoshida4',
+      viewScale: 1 / (2.5 * CONST.AU), follow: 'com', newBodyMass: CONST.M_EARTH,
+      info: 'Yalnızca Güneş ve Dünya. Yeni gezegenler fırlatarak kendi sisteminizi kurun.',
+    };
+  }
+
   const PRESETS = {
+    sandbox: { title: 'Kendi sistemini kur', build: sandbox },
     solar: { title: 'Güneş sistemi (J2000)', build: solarSystem },
     kepler: { title: 'Kepler yörüngesi (e = 0.6)', build: keplerOrbit },
     binary: { title: 'İkili yıldız + gezegen (Kepler-16 benzeri)', build: binaryPlanet },
