@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kütle Çekimi Simülasyonu — Newton N-Cisim</title>
+<style>
+  :root {
+    --bg: #05070d; --panel: #0d1220; --line: #1e2740; --text: #dfe6f5; --muted: #8592ad;
+    --accent: #6cb6ff; --good: #5fd38d; --warn: #f0c050; --bad: #ff6b6b;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+  body { display: flex; overflow: hidden; }
+  #stage { position: relative; flex: 1; min-width: 0; }
+  canvas#view { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas#view.adding { cursor: crosshair; }
+  #hud { position: absolute; left: 12px; top: 10px; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; text-shadow: 0 0 4px #000; }
+  #hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+  aside { width: 390px; max-width: 46vw; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 12px 14px 40px; font-size: 13px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 5px 0; flex-wrap: wrap; }
+  .row label { color: var(--muted); min-width: 92px; }
+  select, input[type=number], button { background: #151c30; color: var(--text); border: 1px solid #2a3556; border-radius: 6px; padding: 4px 8px; font: inherit; }
+  input[type=number] { width: 110px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: #1d3557; border-color: var(--accent); }
+  select { max-width: 100%; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { padding: 2px 4px; vertical-align: top; border-bottom: 1px solid #141b2e; }
+  td.k { color: var(--text); white-space: nowrap; }
+  td.f { color: var(--muted); font-size: 11.5px; font-family: "Cambria Math", "STIX Two Math", serif; }
+  td.v { text-align: right; font-family: ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .info { color: var(--muted); line-height: 1.45; }
+  #plot { width: 100%; height: 90px; background: #080c17; border: 1px solid var(--line); border-radius: 6px; }
+  details { margin-top: 8px; }
+  details summary { cursor: pointer; color: var(--accent); }
+  .formulas p { margin: 4px 0; font-family: "Cambria Math", "STIX Two Math", serif; }
+  .formulas b { font-family: system-ui, sans-serif; font-weight: 600; color: var(--muted); font-size: 12px; }
+  #log { font-size: 12px; color: var(--muted); max-height: 90px; overflow-y: auto; }
+  @media (max-width: 760px) {
+    body { flex-direction: column; overflow: auto; }
+    #stage { height: 62vh; flex: none; }
+    aside { width: 100%; max-width: none; border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div id="hud"></div>
+  <div id="hint">Sürükle: döndür · Shift/sağ tık + sürükle: kaydır · Tekerlek/iki parmak: yakınlaştır · Tıkla: cisim seç</div>
+</div>
+
+<aside>
+  <h1>Kütle Çekimi Simülasyonu</h1>
+  <div class="info">Newton'un evrensel çekim yasasıyla doğrudan toplama yapan N-cisim simülasyonu. Bütün korunum yasaları anlık olarak ölçülür.</div>
+
+  <h2>Senaryo</h2>
+  <div class="row"><select id="preset"></select><button id="reset">Sıfırla</button></div>
+  <div class="info" id="presetInfo"></div>
+
+  <h2>Kontrol</h2>
+  <div class="row">
+    <button id="play">⏸ Duraklat</button>
+    <button id="stepOnce">+1 adım</button>
+    <button id="reverse" title="Tüm hızları ters çevir: simplektik yöntemler başlangıca geri döner">v → −v</button>
+  </div>
+  <div class="row"><label>İntegratör</label><select id="method"></select></div>
+  <div class="row"><label>Zaman adımı Δt</label><input id="dt" type="number" step="any" min="0"><span id="dtUnit"></span></div>
+  <div class="row"><label>Adım / kare</label><input id="spf" type="number" min="1" max="2000" step="1"></div>
+  <div class="row"><label>Yumuşatma ε</label><input id="soft" type="number" step="any" min="0"><span id="softUnit"></span></div>
+  <div class="row">
+    <label><input type="checkbox" id="collisions"> çarpışma/birleşme</label>
+    <label><input type="checkbox" id="trails" checked> izler</label>
+    <label><input type="checkbox" id="osc" checked> oskülatör yörünge</label>
+  </div>
+  <div class="row"><label>Kamera</label>
+    <select id="follow"><option value="com">Kütle merkezi</option><option value="sel">Seçili cisim</option><option value="free">Serbest</option></select>
+    <button id="top">Üstten</button><button id="side">Yandan</button><button id="zin">＋</button><button id="zout">－</button>
+  </div>
+  <div class="row"><button id="addMode">Cisim ekle</button><label style="min-width:0">kütle</label><input id="addMass" type="number" step="any" min="0"><span id="massUnit"></span></div>
+  <div class="info" id="addInfo" hidden>Bir noktaya tıklayın: cisim baskın kütleye göre dairesel yörüngeye yerleşir (v = √(μ/r)). Tıklayıp sürüklerseniz hız sürükleme yönünde olur; uzunluk r kadar sürüklemek v_c verir.</div>
+
+  <h2>Korunum yasaları ve tanılama</h2>
+  <table id="diag"></table>
+  <canvas id="plot"></canvas>
+  <div class="info" style="font-size:11.5px">log₁₀|ΔE/E₀| zaman içinde. Simplektik yöntemlerde hata sınırlı kalır, RK4'te sürüklenir.</div>
+
+  <h2>Seçili cisim</h2>
+  <table id="body"></table>
+
+  <h2>Birleşmeler</h2>
+  <div id="log">—</div>
+
+  <h2>Formül başvurusu</h2>
+  <details open class="formulas">
+    <summary>Modelde kullanılan bağıntılar</summary>
+    <p><b>Çekim yasası</b> Fᵢⱼ = G mᵢ mⱼ (rⱼ − rᵢ) / |rⱼ − rᵢ|³ , Fᵢⱼ = −Fⱼᵢ</p>
+    <p><b>Hareket denklemi</b> d²rᵢ/dt² = Σⱼ G mⱼ (rⱼ − rᵢ) / (|rᵢⱼ|² + ε²)^{3/2}</p>
+    <p><b>Potansiyel</b> Φ(r) = −Σⱼ G mⱼ / √(|r − rⱼ|² + ε²) , g = −∇Φ</p>
+    <p><b>Enerji</b> E = Σ ½ mᵢvᵢ² − Σᵢ<ⱼ G mᵢmⱼ / √(rᵢⱼ² + ε²) (+ Q)</p>
+    <p><b>Momentum</b> P = Σ mᵢ vᵢ ; <b>Açısal momentum</b> L = Σ mᵢ rᵢ × vᵢ + Σ Sᵢ</p>
+    <p><b>Kütle merkezi</b> R = Σ mᵢrᵢ / M , R(t) = R₀ + V t</p>
+    <p><b>Virial</b> ⟨2K⟩ + ⟨U⟩ = 0</p>
+    <p><b>İki cisim</b> μ = G(M + m) , ε = v²/2 − μ/r = −μ/2a , h = r × v</p>
+    <p><b>Eksantriklik vektörü</b> e = (v × h)/μ − r/r</p>
+    <p><b>Kepler I</b> r = p / (1 + e cos ν) , p = h²/μ</p>
+    <p><b>Kepler II</b> dA/dt = h/2 = sabit</p>
+    <p><b>Kepler III</b> T = 2π √(a³/μ)</p>
+    <p><b>Kepler denklemi</b> M = E − e sin E (elips), M = e sinh F − F (hiperbol)</p>
+    <p><b>Vis-viva</b> v² = μ (2/r − 1/a)</p>
+    <p><b>Hızlar</b> v_c = √(μ/r) , v_kaçış = √(2μ/r)</p>
+    <p><b>Hill küresi</b> r_H = a(1 − e) ∛(m / 3M) ; <b>Etki küresi</b> r_SOI = a (m/M)^{2/5}</p>
+    <p><b>Lagrange</b> L₁,₂ ≈ a(1 ∓ ∛(q/3)) , L₄,₅ : 60° , q = m/(M+m)</p>
+    <p><b>Roche</b> d = R_M ∛(2ρ_M/ρ_m) (katı), d ≈ 2.44 R_M ∛(ρ_M/ρ_m) (akışkan)</p>
+    <p><b>Yüzey</b> g = GM/R² , ρ = 3M / 4πR³ , U_bağ = −3GM²/5R</p>
+    <p><b>Çöküş süresi</b> t_ff = √(3π / 32Gρ)</p>
+    <p><b>Birleşme</b> m = m₁+m₂ , v = (m₁v₁+m₂v₂)/m , S = S₁+S₂+μ_r r₁₂×v₁₂ , R = ∛(R₁³+R₂³) , Q_ısı = ½ μ_r v₁₂²</p>
+    <p><b>Geçerlilik</b> v ≪ c , r ≫ r_s = 2GM/c²</p>
+  </details>
+  <details class="formulas">
+    <summary>Sayısal integratörler</summary>
+    <p><b>Yarı örtük Euler</b> v ← v + a(x)Δt ; x ← x + vΔt (1. mertebe, simplektik)</p>
+    <p><b>Hız-Verlet</b> v ← v + a(x)Δt/2 ; x ← x + vΔt ; v ← v + a(x)Δt/2 (2. mertebe, simplektik, tersinir)</p>
+    <p><b>Yoshida 4</b> w₁ = 1/(2 − ∛2) , w₀ = −∛2/(2 − ∛2) ; Verlet(w₁Δt)·Verlet(w₀Δt)·Verlet(w₁Δt)</p>
+    <p><b>RK4</b> klasik Runge–Kutta (4. mertebe, simplektik değil: enerji zamanla sürüklenir)</p>
+  </details>
+</aside>
+
+<script src="physics.js"></script>
+<script src="presets.js"></script>
+<script>
+'use strict';
+const { NBody, Vec, Formulas, INTEGRATORS, CONST, perifocalBasis } = Gravity;
+const { PRESETS } = GravityPresets;
+
+// ---------------------------------------------------------------- durum
+const TAU = 2 * Math.PI;
+const $ = (id) => document.getElementById(id);
+const canvas = $('view'), ctx = canvas.getContext('2d');
+const plot = $('plot'), pctx = plot.getContext('2d');
+let P, sys, U, presetKey;
+let running = true, selectedId = null, follow = 'com', addMode = false;
+const view = { yaw: 0, pitch: 0, scale: 1, center: [0, 0, 0] };
+const TRAIL = 700;
+let trails = new Map();
+let history = [];
+let frameNo = 0;
+
+// ---------------------------------------------------------------- arayüz kurulumu
+for (const [k, p] of Object.entries(PRESETS)) $('preset').add(new Option(p.title, k));
+for (const [k, m] of Object.entries(INTEGRATORS)) $('method').add(new Option(`${m.name} · ${m.order}. mertebe`, k));
+
+function load(key) {
+  presetKey = key;
+  P = PRESETS[key].build();
+  sys = P.system; U = P.units;
+  sys.markBaseline();
+  trails = new Map(); history = [];
+  selectedId = P.select != null ? sys.meta[P.select].id : null;
+  follow = P.follow || 'com';
+  view.scale = Math.min(canvas.clientWidth, canvas.clientHeight) * 0.5 * P.viewScale;
+  view.yaw = 0; view.pitch = 0; view.center = sys.centerOfMass();
+  $('preset').value = key;
+  $('method').value = P.method;
+  $('dt').value = +(P.dt / U.time.v).toPrecision(6);
+  $('dtUnit').textContent = U.time.name;
+  $('spf').value = P.stepsPerFrame;
+  $('soft').value = +(sys.softening / U.length.v).toPrecision(6);
+  $('softUnit').textContent = U.length.name;
+  $('collisions').checked = sys.collisions;
+  $('follow').value = follow;
+  $('addMass').value = +(P.newBodyMass / U.mass.v).toPrecision(4);
+  $('massUnit').textContent = U.mass.name;
+  $('presetInfo').textContent = P.info;
+  $('log').textContent = '—';
+  buildTables();
+}
+
+const dt = () => Math.max(0, parseFloat($('dt').value) || 0) * U.time.v;
+const method = () => $('method').value;
+const spf = () => Math.max(1, Math.min(2000, parseInt($('spf').value) || 1));
+const selIndex = () => selectedId == null ? -1 : sys.meta.findIndex((m) => m.id === selectedId);
+
+$('preset').onchange = (e) => load(e.target.value);
+$('reset').onclick = () => load(presetKey);
+$('play').onclick = () => { running = !running; $('play').textContent = running ? '⏸ Duraklat' : '▶ Oynat'; };
+$('stepOnce').onclick = () => { sys.step(dt(), method()); recordTrails(); };
+$('reverse').onclick = () => { sys.reverseTime(); };
+$('soft').onchange = () => { sys.softening = Math.max(0, parseFloat($('soft').value) || 0) * U.length.v; sys._accValid = false; sys.markBaseline(); history = []; };
+$('collisions').onchange = (e) => { sys.collisions = e.target.checked; };
+$('follow').onchange = (e) => { follow = e.target.value; };
+$('top').onclick = () => { view.yaw = 0; view.pitch = 0; };
+$('side').onclick = () => { view.pitch = -Math.PI / 2 + 1e-3; };
+$('zin').onclick = () => { view.scale *= 1.5; };
+$('zout').onclick = () => { view.scale /= 1.5; };
+$('addMode').onclick = () => { addMode = !addMode; $('addMode').classList.toggle('on', addMode); canvas.classList.toggle('adding', addMode); $('addInfo').hidden = !addMode; };
+
+// ---------------------------------------------------------------- biçimlendirme
+function num(x, digits = 5) {
+  if (x === Infinity) return '∞';
+  if (x === -Infinity) return '−∞';
+  if (!Number.isFinite(x)) return '—';
+  const a = Math.abs(x);
+  if (a !== 0 && (a >= 1e5 || a < 1e-3)) return x.toExponential(digits - 1).replace('e+', 'e').replaceAll('-', '−');
+  return (+x.toPrecision(digits)).toString().replaceAll('-', '−');
+}
+const deg = (r) => num(r / CONST.DEG, 5) + '°';
+const L = (x) => `${num(x / U.length.v)} ${U.length.name}`;
+const S = (x) => `${num(x / U.speed.v)} ${U.speed.name}`;
+const Tm = (x) => {
+  if (!Number.isFinite(x)) return num(x);
+  if (U.si && Math.abs(x) > 2 * CONST.YEAR) return `${num(x / CONST.YEAR)} yıl`;
+  return `${num(x / U.time.v)} ${U.time.name}`;
+};
+const Ms = (x) => U.si ? `${num(x / U.mass.v)} ${U.mass.name} (${num(x, 4)} kg)` : `${num(x)} ${U.mass.name}`;
+const En = (x) => `${num(x)} ${U.energy.name}`;
+const quality = (x, good, warn) => { const a = Math.abs(x); return a < good ? 'good' : a < warn ? 'warn' : 'bad'; };
+
+// ---------------------------------------------------------------- tablolar
+const DIAG = [
+  ['t', 'zaman', ''],
+  ['N', 'cisim sayısı', ''],
+  ['K', 'kinetik', 'Σ ½ m v²'],
+  ['U', 'potansiyel', '−Σ G mᵢmⱼ / √(r²+ε²)'],
+  ['Q', 'iç enerji (birleşme)', 'ısı + bağlanma'],
+  ['E', 'toplam enerji', 'K + U + Q'],
+  ['dE', 'ΔE / E₀', 'enerji korunumu'],
+  ['dP', '|ΔP| / Σm|v|', 'momentum korunumu'],
+  ['dL', '|ΔL| / |L₀|', 'açısal momentum (spin dahil)'],
+  ['dR', 'kütle merkezi sapması', '|R − (R₀ + Vt)| / ölçek'],
+  ['vir', 'virial oranı', '2K / |U|'],
+  ['dtr', 'Δt / t_min', 't_min = min(√(r³/μ), r/|v|)'],
+  ['ev', 'kuvvet hesapları', ''],
+  ['rel', 'Newton geçerliliği', 'max v/c , min r/r_s'],
+];
+const BODY = [
+  ['name', 'ad', ''], ['m', 'kütle', ''], ['R', 'yarıçap', ''], ['prim', 'merkez cisim', 'Hill küresi ölçütü'],
+  ['r', 'uzaklık r', '|r − r_M|'], ['v', 'hız v', '|v − v_M|'],
+  ['vc', 'dairesel hız', 'v_c = √(μ/r)'], ['ve', 'kaçış hızı', 'v_e = √(2μ/r)'],
+  ['eps', 'özgül enerji', 'ε = v²/2 − μ/r'],
+  ['a', 'yarı büyük eksen', 'a = −μ / 2ε'], ['e', 'eksantriklik', 'e = |(v×h)/μ − r̂|'],
+  ['i', 'eğiklik', 'i = arccos(h_z/h)'], ['Om', 'çıkış düğümü boylamı', 'Ω'], ['om', 'periapsis argümanı', 'ω'],
+  ['nu', 'gerçek anomali', 'ν'], ['M', 'ortalama anomali', 'M = E − e sin E'],
+  ['T', 'dönem', 'T = 2π√(a³/μ)'], ['q', 'periapsis', 'q = a(1 − e)'], ['Q', 'apoapsis', 'Q = a(1 + e)'],
+  ['h', 'özgül açısal mom.', 'h = |r × v|'], ['vv', 'vis-viva kontrolü', 'v − √(μ(2/r − 1/a))'],
+  ['hill', 'Hill yarıçapı', 'a(1−e)∛(m/3M)'], ['soi', 'etki küresi', 'a(m/M)^{2/5}'],
+  ['g', 'net çekim ivmesi', '|Σ G mⱼ rᵢⱼ / r³|'], ['gs', 'yüzey çekimi', 'g = GM/R²'],
+  ['ves', 'yüzeyden kaçış', '√(2GM/R)'], ['rho', 'ortalama yoğunluk', 'ρ = 3M / 4πR³'],
+  ['rs', 'Schwarzschild yarıçapı', 'r_s = 2GM/c²'],
+];
+const cells = {};
+function buildTable(el, rows, prefix) {
+  el.innerHTML = '';
+  for (const [k, label, f] of rows) {
+    const tr = el.insertRow();
+    tr.insertCell().textContent = label; tr.cells[0].className = 'k';
+    tr.insertCell().textContent = f; tr.cells[1].className = 'f';
+    const v = tr.insertCell(); v.className = 'v';
+    cells[prefix + k] = v;
+  }
+}
+function buildTables() { buildTable($('diag'), DIAG, 'd.'); buildTable($('body'), BODY, 'b.'); }
+function set(key, text, cls = '') { const c = cells[key]; if (c) { c.textContent = text; c.className = 'v ' + cls; } }
+
+function updatePanels() {
+  const d = sys.diagnostics();
+  set('d.t', U.si ? `${num(sys.t / CONST.DAY)} gün = ${num(sys.t / CONST.YEAR)} yıl` : `${num(sys.t)} ${U.time.name}`);
+  set('d.N', String(sys.n));
+  set('d.K', En(d.K)); set('d.U', En(d.U)); set('d.Q', En(d.Q)); set('d.E', En(d.Etot));
+  set('d.dE', num(d.dE, 3), quality(d.dE, 1e-6, 1e-3));
+  set('d.dP', num(d.dP, 3), quality(d.dP, 1e-10, 1e-6));
+  set('d.dL', num(d.dL, 3), quality(d.dL, 1e-10, 1e-6));
+  set('d.dR', num(d.dRcm, 3), quality(d.dRcm, 1e-10, 1e-6));
+  set('d.vir', num(d.virial, 4));
+  const tmin = sys.n < 400 ? sys.minTimescale() : NaN;
+  set('d.dtr', num(dt() / tmin, 3), quality(dt() / tmin, 0.02, 0.1));
+  set('d.ev', String(sys.forceEvaluations));
+  if (U.si) {
+    const r = sys.relativisticCheck();
+    set('d.rel', `${num(r.betaMax, 2)} , ${num(r.minDistanceOverRs, 2)}`, r.betaMax < 0.01 && r.minDistanceOverRs > 1e3 ? 'good' : 'warn');
+  } else set('d.rel', 'boyutsuz birimler');
+
+  const i = selIndex();
+  if (i < 0) { for (const [k] of BODY) set('b.' + k, k === 'name' ? 'yok (bir cisme tıklayın)' : ''); return; }
+  const b = sys.getBody(i);
+  set('b.name', b.name); set('b.m', Ms(b.m)); set('b.R', b.R > 0 ? L(b.R) + (U.si ? ` (${num(b.R / 1000)} km)` : '') : 'noktasal');
+  const o = sys.relativeOrbit(i);
+  const field = sys.fieldAt(b.r, i);
+  set('b.g', `${num(Vec.norm(field.g))} ${U.accel.name}`);
+  if (b.R > 0) {
+    set('b.gs', `${num(Formulas.surfaceGravity(sys.G, b.m, b.R))} ${U.accel.name}`);
+    set('b.ves', S(Formulas.escapeVelocity(sys.G * b.m, b.R)));
+    set('b.rho', `${num(Formulas.density(b.m, b.R) * (U.si ? 1e-3 : 1))} ${U.si ? 'g/cm³' : 'M/L³'}`);
+  } else { set('b.gs', '—'); set('b.ves', '—'); set('b.rho', '—'); }
+  set('b.rs', U.si ? `${num(Formulas.schwarzschildRadius(sys.G, b.m))} m` : '—');
+  if (!o) { for (const k of ['prim', 'r', 'v', 'vc', 've', 'eps', 'a', 'e', 'i', 'Om', 'om', 'nu', 'M', 'T', 'q', 'Q', 'h', 'vv', 'hill', 'soi']) set('b.' + k, '—'); return; }
+  set('b.prim', sys.meta[o.primary].name);
+  set('b.r', L(o.rmag)); set('b.v', S(o.vmag)); set('b.vc', S(o.vCirc)); set('b.ve', S(o.vEsc));
+  set('b.eps', `${num(o.energy)} ${U.si ? 'J/kg' : 'L²/T²'}`, o.energy < 0 ? '' : 'warn');
+  set('b.a', L(o.a)); set('b.e', num(o.e, 6) + (o.e < 1 ? ' (elips)' : ' (hiperbol)'));
+  set('b.i', deg(o.i)); set('b.Om', deg(o.Omega)); set('b.om', deg(o.omega)); set('b.nu', deg(o.nu));
+  set('b.M', o.e < 1 ? deg(o.M) : num(o.M));
+  set('b.T', Tm(o.T)); set('b.q', L(o.periapsis)); set('b.Q', L(o.apoapsis));
+  set('b.h', `${num(o.h)} ${U.si ? 'm²/s' : 'L²/T'}`);
+  set('b.vv', num(o.vmag - Formulas.visViva(o.mu, o.rmag, o.a), 2), 'good');
+  set('b.hill', Number.isFinite(o.hill) ? L(o.hill) : '—'); set('b.soi', Number.isFinite(o.soi) ? L(o.soi) : '—');
+}
+
+// ---------------------------------------------------------------- izdüşüm
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.clientWidth * dpr; canvas.height = canvas.clientHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  plot.width = plot.clientWidth * dpr; plot.height = plot.clientHeight * dpr;
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+
+/** Dünya → ekran (dik izdüşüm). Önce z ekseni etrafında yaw, sonra x ekseni etrafında pitch. */
+function project(x, y, z) {
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  x -= view.center[0]; y -= view.center[1]; z -= view.center[2];
+  const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+  const x1 = cy * x - sy * y, y1 = sy * x + cy * y;
+  const y2 = cp * y1 - sp * z, z2 = sp * y1 + cp * z;
+  return [W / 2 + x1 * view.scale, H / 2 - y2 * view.scale, z2];
+}
+/** Ekran → dünya, z = 0 düzlemiyle kesişim (cisim eklemek için). */
+function unprojectToPlane(sx, sy) {
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  const cy = Math.cos(view.yaw), syw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+  if (Math.abs(cp) < 0.15) return null;
+  const x1 = (sx - W / 2) / view.scale, y2 = -(sy - H / 2) / view.scale;
+  const z1 = -view.center[2];
+  const y1 = (y2 + sp * z1) / cp;
+  return [cy * x1 + syw * y1 + view.center[0], -syw * x1 + cy * y1 + view.center[1], 0];
+}
+/** Ekran yer değiştirmesini dünya yer değiştirmesine çevirir (kaydırma için, derinlik 0). */
+function screenDeltaToWorld(dx, dy) {
+  const cy = Math.cos(view.yaw), syw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+  const x1 = dx / view.scale, y2 = -dy / view.scale;
+  const y1 = cp * y2, z = -sp * y2;
+  return [cy * x1 + syw * y1, -syw * x1 + cy * y1, z];
+}
+
+// ---------------------------------------------------------------- izler
+function recordTrails() {
+  if (!$('trails').checked) return;
+  const alive = new Set();
+  for (let i = 0; i < sys.n; i++) {
+    const id = sys.meta[i].id; alive.add(id);
+    let t = trails.get(id);
+    if (!t) { t = { buf: new Float64Array(3 * TRAIL), head: 0, len: 0 }; trails.set(id, t); }
+    t.buf[3 * t.head] = sys.pos[3 * i]; t.buf[3 * t.head + 1] = sys.pos[3 * i + 1]; t.buf[3 * t.head + 2] = sys.pos[3 * i + 2];
+    t.head = (t.head + 1) % TRAIL; t.len = Math.min(TRAIL, t.len + 1);
+  }
+  for (const id of trails.keys()) if (!alive.has(id)) trails.delete(id);
+}
+
+// ---------------------------------------------------------------- çizim
+function bodyPixelRadius(i, mMax) {
+  const ratio = sys.mass[i] / mMax;
+  const marker = (sys.n > 40 && ratio < 1e-5) ? 1.3 : 1.5 + 8 * Math.max(0, Math.min(1, 1 + Math.log10(Math.max(ratio, 1e-300)) / 9));
+  return Math.max(marker, sys.radius[i] * view.scale);
+}
+
+function draw() {
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  ctx.fillStyle = '#05070d'; ctx.fillRect(0, 0, W, H);
+  const sel = selIndex();
+  let mMax = 0; for (let i = 0; i < sys.n; i++) mMax = Math.max(mMax, sys.mass[i]);
+
+  // izler
+  if ($('trails').checked) {
+    ctx.lineWidth = 1;
+    for (let i = 0; i < sys.n; i++) {
+      const t = trails.get(sys.meta[i].id); if (!t || t.len < 2) continue;
+      ctx.strokeStyle = sys.meta[i].color; ctx.globalAlpha = sys.n > 40 ? 0.18 : 0.45;
+      ctx.beginPath();
+      for (let k = 0; k < t.len; k++) {
+        const idx = (t.head - t.len + k + TRAIL) % TRAIL;
+        const p = project(t.buf[3 * idx], t.buf[3 * idx + 1], t.buf[3 * idx + 2]);
+        k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // seçili cismin oskülatör yörüngesi ve Hill küresi
+  if (sel >= 0 && $('osc').checked) {
+    const o = sys.relativeOrbit(sel);
+    if (o) {
+      const pc = sys.getBody(o.primary).r;
+      const { P: Pv, Q: Qv } = perifocalBasis(o.i, o.Omega, o.omega);
+      ctx.setLineDash([5, 5]); ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.6; ctx.beginPath();
+      const N = 240;
+      for (let k = 0; k <= N; k++) {
+        let x, y;
+        if (o.e < 1) {
+          const E = TAU * k / N; x = o.a * (Math.cos(E) - o.e); y = o.a * Math.sqrt(1 - o.e * o.e) * Math.sin(E);
+        } else {
+          // hiperbol kolu: r = |a|(e cosh F − 1) ≤ r_max olacak şekilde F ∈ [−F_max, F_max]
+          const aa = Math.abs(o.a), rMax = Math.max(4 * o.rmag, 3 * o.periapsis);
+          const Fmax = Math.acosh(Math.max(1.0001, (rMax / aa + 1) / o.e));
+          const F = -Fmax + 2 * Fmax * k / N; x = aa * (o.e - Math.cosh(F)); y = aa * Math.sqrt(o.e * o.e - 1) * Math.sinh(F);
+        }
+        const p = project(pc[0] + x * Pv[0] + y * Qv[0], pc[1] + x * Pv[1] + y * Qv[1], pc[2] + x * Pv[2] + y * Qv[2]);
+        k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]);
+      }
+      ctx.stroke();
+      // periapsis işareti
+      const qv = o.periapsis;
+      const pp = project(pc[0] + qv * Pv[0], pc[1] + qv * Pv[1], pc[2] + qv * Pv[2]);
+      ctx.setLineDash([]); ctx.fillStyle = '#ffffff'; ctx.fillRect(pp[0] - 2, pp[1] - 2, 4, 4);
+      if (Number.isFinite(o.hill)) {
+        const b = sys.getBody(sel), c = project(...b.r);
+        ctx.setLineDash([2, 4]); ctx.strokeStyle = '#7fe3a1'; ctx.beginPath(); ctx.arc(c[0], c[1], o.hill * view.scale, 0, TAU); ctx.stroke();
+      }
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+  }
+
+  // cisimler (derinliğe göre sıralı)
+  const order = [];
+  for (let i = 0; i < sys.n; i++) { const p = project(sys.pos[3 * i], sys.pos[3 * i + 1], sys.pos[3 * i + 2]); order.push([p[2], i, p]); }
+  order.sort((a, b) => a[0] - b[0]);
+  for (const [, i, p] of order) {
+    const r = bodyPixelRadius(i, mMax);
+    if (p[0] < -r || p[0] > W + r || p[1] < -r || p[1] > H + r) continue;
+    ctx.fillStyle = sys.meta[i].color;
+    ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, TAU); ctx.fill();
+    if (sys.n <= 15 && r > 1.4) {
+      ctx.fillStyle = '#c8d2ea'; ctx.font = '11px system-ui'; ctx.fillText(sys.meta[i].name, p[0] + r + 3, p[1] - r - 2);
+    }
+  }
+
+  // seçili cisim: halka, hız ve ivme vektörleri
+  if (sel >= 0) {
+    const b = sys.getBody(sel), p = project(...b.r), r = bodyPixelRadius(sel, mMax);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p[0], p[1], r + 5, 0, TAU); ctx.stroke();
+    const o = sys.relativeOrbit(sel);
+    if (o) {
+      // ok uzunlukları: hız → T/40 sürede alınan yol, ivme → aynı sürede hızdaki değişimin yolu
+      const tau = Number.isFinite(o.T) ? o.T / 40 : o.rmag / o.vmag / 6;
+      const end = project(...Vec.add(b.r, Vec.scale(o.v, tau)));
+      arrow(p, end, '#6cb6ff');
+      const g = sys.fieldAt(b.r, sel).g;
+      const endA = project(...Vec.add(b.r, Vec.scale(g, tau * tau * 3)));
+      arrow(p, endA, '#ff9b6b');
+    }
+  }
+
+  // ekleme önizlemesi
+  if (drag && drag.add && drag.world) {
+    ctx.strokeStyle = '#ffe36b'; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(drag.x0, drag.y0); ctx.lineTo(drag.x, drag.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#ffe36b'; ctx.beginPath(); ctx.arc(drag.x0, drag.y0, 4, 0, TAU); ctx.fill();
+  }
+
+  drawScaleBar(W, H);
+  const meth = INTEGRATORS[method()];
+  $('hud').innerHTML =
+    `t = ${U.si ? `${num(sys.t / CONST.DAY, 6)} gün (${num(sys.t / CONST.YEAR, 4)} yıl)` : num(sys.t, 6) + ' ' + U.time.name}<br>` +
+    `${meth.name} · Δt = ${num(dt() / U.time.v, 4)} ${U.time.name} · ${spf()} adım/kare<br>` +
+    `<span style="color:#6cb6ff">━ hız v</span>  <span style="color:#ff9b6b">━ çekim ivmesi g</span>  <span style="color:#ddd">┅ oskülatör yörünge</span>  <span style="color:#7fe3a1">┅ Hill küresi</span>`;
+}
+
+function arrow(a, b, color) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+  if (len < 3) return;
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  const ux = dx / len, uy = dy / len;
+  ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - 8 * ux + 4 * uy, b[1] - 8 * uy - 4 * ux); ctx.lineTo(b[0] - 8 * ux - 4 * uy, b[1] - 8 * uy + 4 * ux); ctx.fill();
+}
+
+function drawScaleBar(W, H) {
+  const target = 120 / view.scale;                 // ~120 px'e karşılık gelen uzunluk
+  const inUnits = target / U.length.v;
+  const pow = Math.pow(10, Math.floor(Math.log10(inUnits)));
+  const nice = [1, 2, 5, 10].map((k) => k * pow).filter((v) => v <= inUnits).pop() || pow;
+  const px = nice * U.length.v * view.scale;
+  const x = W - px - 20, y = H - 24;
+  ctx.strokeStyle = '#c8d2ea'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x, y); ctx.lineTo(x + px, y); ctx.lineTo(x + px, y - 4); ctx.stroke();
+  ctx.fillStyle = '#c8d2ea'; ctx.font = '12px system-ui'; ctx.textAlign = 'center';
+  ctx.fillText(`${num(nice)} ${U.length.name}`, x + px / 2, y - 7); ctx.textAlign = 'left';
+}
+
+function drawPlot() {
+  const W = plot.clientWidth, H = plot.clientHeight;
+  pctx.fillStyle = '#080c17'; pctx.fillRect(0, 0, W, H);
+  const lo = -16, hi = 0;
+  pctx.strokeStyle = '#1e2740'; pctx.fillStyle = '#5c6987'; pctx.font = '10px system-ui'; pctx.lineWidth = 1;
+  for (const g of [-15, -12, -9, -6, -3]) {
+    const y = H - (g - lo) / (hi - lo) * H;
+    pctx.beginPath(); pctx.moveTo(0, y); pctx.lineTo(W, y); pctx.stroke(); pctx.fillText(`1e${g}`, 3, y - 2);
+  }
+  if (history.length < 2) return;
+  pctx.strokeStyle = '#6cb6ff'; pctx.beginPath();
+  history.forEach((v, k) => {
+    const x = k / (history.length - 1) * W, y = H - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * H;
+    k ? pctx.lineTo(x, y) : pctx.moveTo(x, y);
+  });
+  pctx.stroke();
+}
+
+// ---------------------------------------------------------------- etkileşim
+let drag = null;
+const pointers = new Map();
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; drag = { pinch: Math.hypot(a.x - b.x, a.y - b.y), scale0: view.scale }; return; }
+  const pan = e.shiftKey || e.button === 1 || e.button === 2;
+  drag = { x0: e.offsetX, y0: e.offsetY, x: e.offsetX, y: e.offsetY, moved: 0, pan, add: addMode && !pan && e.button === 0 };
+  if (drag.add) drag.world = unprojectToPlane(e.offsetX, e.offsetY);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+  if (!drag) return;
+  if (drag.pinch) {
+    const [a, b] = [...pointers.values()]; view.scale = drag.scale0 * Math.hypot(a.x - b.x, a.y - b.y) / drag.pinch; return;
+  }
+  const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
+  drag.x = e.offsetX; drag.y = e.offsetY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  if (drag.add) return;
+  if (drag.pan) {
+    const w = screenDeltaToWorld(dx, dy);
+    view.center = Vec.sub(view.center, w); follow = 'free'; $('follow').value = 'free';
+  } else {
+    view.yaw += dx * 0.006;
+    view.pitch = Math.max(-Math.PI / 2 + 1e-3, Math.min(Math.PI / 2 - 1e-3, view.pitch - dy * 0.006));
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  pointers.delete(e.pointerId);
+  if (!drag) return;
+  if (drag.pinch) { drag = null; return; }
+  if (drag.add) addBodyFromDrag(drag);
+  else if (drag.moved < 5) pick(e.offsetX, e.offsetY);
+  drag = null;
+});
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.scale *= Math.exp(-e.deltaY * 0.0015); }, { passive: false });
+
+function pick(x, y) {
+  let best = -1, bd = 14;
+  let mMax = 0; for (let i = 0; i < sys.n; i++) mMax = Math.max(mMax, sys.mass[i]);
+  for (let i = 0; i < sys.n; i++) {
+    const p = project(sys.pos[3 * i], sys.pos[3 * i + 1], sys.pos[3 * i + 2]);
+    const d = Math.hypot(p[0] - x, p[1] - y) - bodyPixelRadius(i, mMax);
+    if (d < bd) { bd = d; best = i; }
+  }
+  selectedId = best >= 0 ? sys.meta[best].id : null;
+}
+
+/**
+ * Yeni cisim: konum z = 0 düzleminde. Sürükleme yoksa baskın kütleye göre dairesel yörünge
+ * (v = v_M + √(μ/r) t̂). Sürüklemede v = v_M + (sürükleme / r) · v_c.
+ */
+function addBodyFromDrag(d) {
+  const p = d.world; if (!p) return;
+  const m = Math.max(0, parseFloat($('addMass').value) || 0) * U.mass.v;
+  let j = -1, best = 0;
+  for (let k = 0; k < sys.n; k++) {
+    const r = Math.hypot(p[0] - sys.pos[3 * k], p[1] - sys.pos[3 * k + 1], p[2] - sys.pos[3 * k + 2]);
+    const pull = sys.G * sys.mass[k] / (r * r);
+    if (pull > best) { best = pull; j = k; }
+  }
+  let v = [0, 0, 0];
+  if (j >= 0) {
+    const pj = sys.getBody(j), rel = Vec.sub(p, pj.r), r = Vec.norm(rel);
+    const vc = Formulas.circularVelocity(sys.G * (pj.m + m), r);
+    const end = unprojectToPlane(d.x, d.y);
+    if (d.moved < 6 || !end) {
+      const t = Vec.unit(Vec.cross([0, 0, 1], rel));
+      v = Vec.add(pj.v, Vec.scale(t, vc));
+    } else {
+      v = Vec.add(pj.v, Vec.scale(Vec.sub(end, p), vc / r));
+    }
+  }
+  const R = U.si ? Math.cbrt(3 * m / (4 * Math.PI * 5500)) : 0.005 * Math.cbrt(m / (P.newBodyMass || m || 1));
+  const i = sys.addBody({ name: `Yeni ${sys.meta.length + 1}`, m, R, color: '#ffe36b', r: p, v });
+  selectedId = sys.meta[i].id;
+  sys.markBaseline(); history = [];
+}
+
+// ---------------------------------------------------------------- döngü
+function frame() {
+  if (running) {
+    const h = dt(), m = method(), n = spf();
+    const merges = sys.mergeLog.length;
+    for (let k = 0; k < n; k++) sys.step(h, m);
+    recordTrails();
+    if (sys.mergeLog.length !== merges) {
+      $('log').innerHTML = sys.mergeLog.slice(-6).reverse().map((e) =>
+        `${Tm(e.t)}: <b>${e.survivor}</b> + ${e.absorbed} · ısı ${num(e.heat, 3)} ${U.energy.name}, bağlanma ${num(e.binding, 3)} ${U.energy.name}`).join('<br>');
+    }
+    if (frameNo % 3 === 0) {
+      history.push(Math.log10(Math.abs(sys.diagnostics().dE) + 1e-17));
+      if (history.length > 400) history.shift();
+    }
+  }
+  const si = selIndex();
+  if (selectedId != null && si < 0) selectedId = null;            // birleşmede yutulduysa
+  if (follow === 'com') view.center = sys.centerOfMass();
+  else if (follow === 'sel' && si >= 0) view.center = sys.getBody(si).r;
+  draw();
+  if (frameNo % 6 === 0) { updatePanels(); drawPlot(); }
+  frameNo++;
+  requestAnimationFrame(frame);
+}
+
+resize();
+load('solar');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@ Düşen blokları yerleştirerek gezgin **Ada**'ya merdiven örüyorsun ve onu h
 
 - **[GDD.md](GDD.md):** Tam oyun tasarım belgesi (mekanikler, macera katmanı, kontroller, sanat, teknik plan, yol haritası).
 - **[prototype/index.html](prototype/index.html):** Oynanabilir 3B prototip (Three.js, tek dosya, dokunmatik kontroller).
+- **[gravity/](gravity/README.md):** Bağımsız Newton kütle çekimi (N-cisim) simülasyonu. Korunum yasası tanılaması ve fizik testleri içerir.
 
 ## Prototipi çalıştırma
 
