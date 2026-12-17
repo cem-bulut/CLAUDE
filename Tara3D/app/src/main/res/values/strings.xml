@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Tara3D</string>
+    <string name="tagline">Telefon kamerasıyla gerçekçi 3B model</string>
+    <string name="scan_object">Obje tara</string>
+    <string name="scan_object_desc">Masadaki bir objenin etrafında dolaşarak renkli 3B model oluşturun</string>
+    <string name="scan_head">Kafa tara (arka kamera)</string>
+    <string name="scan_head_desc">Bir kişinin kafasını 360° tarayın – başka biri telefonu tutar</string>
+    <string name="scan_face">Yüz tara (ön kamera)</string>
+    <string name="scan_face_desc">Kendi yüzünüzü selfie kamerasıyla dokulu 3B maske olarak çıkarın</string>
+    <string name="my_scans">Taramalarım</string>
+    <string name="no_scans">Henüz tarama yok. Yukarıdan bir mod seçin.</string>
+    <string name="settings">Ayarlar</string>
+    <string name="help">Yardım</string>
+    <string name="cancel">İptal</string>
+    <string name="start">Başlat</string>
+    <string name="pause">Duraklat</string>
+    <string name="resume">Devam</string>
+    <string name="finish">Bitir</string>
+    <string name="ok">Tamam</string>
+    <string name="export">Dışa aktar</string>
+    <string name="share">Paylaş</string>
+    <string name="delete">Sil</string>
+    <string name="rename">Yeniden adlandır</string>
+    <string name="mirror">Aynala</string>
+    <string name="camera_permission">Tarama için kamera izni gerekli.</string>
+    <string name="file_provider_authority">com.tara3d.scanner.files</string>
+</resources>

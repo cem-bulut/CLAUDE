@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="24dp">
+
+        <TextView style="@style/SettingLabel" android:text="Varsayılan tarama kalitesi" />
+        <Spinner android:id="@+id/quality" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView style="@style/SettingHint" android:text="Ultra daha ince detay verir ama daha çok bellek ve işlem süresi ister. Voksel boyutu = kutu boyutu / çözünürlük." />
+
+        <TextView style="@style/SettingLabel" android:text="Derinlik kaynağı" />
+        <Spinner android:id="@+id/depth" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView style="@style/SettingLabel" android:text="Kaydedilecek en fazla fotoğraf" />
+        <Spinner android:id="@+id/keyframes" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView style="@style/SettingHint" android:text="Fotoğraflar doku haritası ve bilgisayarda fotogrametri (COLMAP/NeRF) için kullanılır." />
+
+        <TextView style="@style/SettingLabel" android:text="Yüzey yumuşatma" />
+        <Spinner android:id="@+id/smoothing" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/keep_largest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Küçük kopuk parçaları temizle" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/remove_ground"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Obje taramasında masa/zemin yüzeyini kes" />
+    </LinearLayout>
+</ScrollView>
