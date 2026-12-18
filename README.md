@@ -40,3 +40,10 @@ Notlar:
 - Çevrimdışı çalışması için `three.min.js` dosyasını `prototype/` içine indirip `<script src>` yolunu yerel dosyaya çevirin.
 - Dikey ekranı sabitlemek için `android/app/src/main/AndroidManifest.xml` içindeki activity'ye `android:screenOrientation="portrait"` ekleyin.
 - Tam sürüm için GDD'de önerilen yol Godot 4'tür (bkz. GDD §10.1).
+
+---
+
+## Biçim — tarayıcıda 3B modelleme
+
+**[bicim/](bicim/)** klasöründe Blender benzeri, tamamen tarayıcıda çalışan bir 3B modelleme aracı var
+(nesne/düzenleme modları, düzenleyiciler, malzemeler, anahtar kare animasyonu, render, glTF/OBJ). Ayrıntılar: [bicim/README.md](bicim/README.md).

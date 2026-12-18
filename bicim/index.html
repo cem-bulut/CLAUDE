@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Biçim — Tarayıcıda 3B Modelleme</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="logo" title="Biçim">◆ Biçim</div>
+    <nav id="menus">
+      <button data-menu="file">Dosya</button>
+      <button data-menu="edit">Düzen</button>
+      <button data-menu="add">Ekle</button>
+      <button data-menu="object">Nesne</button>
+      <button data-menu="mesh">Mesh</button>
+      <button data-menu="view">Görünüm</button>
+      <button data-menu="render">Render</button>
+      <button data-menu="help">Yardım</button>
+    </nav>
+    <div class="workspace">Modelleme</div>
+    <div class="spacer"></div>
+    <div id="savestate" class="dim"></div>
+  </header>
+
+  <div id="main">
+    <aside id="toolbar">
+      <button data-tool="select" class="on" title="Seç (W)">⬚</button>
+      <button data-tool="cursor" title="3B İmleç">⊕</button>
+      <hr>
+      <button data-tool="move" title="Taşı (gizmo)">✥</button>
+      <button data-tool="rotate" title="Döndür (gizmo)">⟳</button>
+      <button data-tool="scale" title="Ölçekle (gizmo)">⤢</button>
+      <hr class="edit-only">
+      <button class="edit-only" data-op="extrude" title="Ekstrüde (E)">⇪</button>
+      <button class="edit-only" data-op="inset" title="İçe Kaydır (I)">▣</button>
+      <button class="edit-only" data-op="subdivide" title="Böl">⊞</button>
+    </aside>
+
+    <section id="viewport">
+      <div id="vp-header">
+        <select id="mode-select" title="Mod (Tab)">
+          <option value="object">Nesne Modu</option>
+          <option value="edit">Düzenleme Modu</option>
+        </select>
+        <div class="group edit-only" id="selmode">
+          <button data-sel="vert" class="on" title="Köşe (1)">•</button>
+          <button data-sel="edge" title="Kenar (2)">╱</button>
+          <button data-sel="face" title="Yüz (3)">■</button>
+        </div>
+        <button data-menu="add" class="flat">Ekle ▾</button>
+        <div class="spacer"></div>
+        <button id="xray" class="flat" title="X-Işını (Alt+Z)">X-Işını</button>
+        <div class="group" id="shading">
+          <button data-shade="wire" title="Tel kafes">◯</button>
+          <button data-shade="solid" class="on" title="Katı">●</button>
+          <button data-shade="material" title="Malzeme önizleme">◐</button>
+          <button data-shade="rendered" title="Render önizleme">☀</button>
+        </div>
+      </div>
+      <div id="vp-body">
+        <div id="vp-info"></div>
+        <div id="op-header" hidden></div>
+        <div id="navwrap">
+          <canvas id="navgizmo"></canvas>
+          <div class="navbtns">
+            <button id="nav-zoom" title="Sürükle: yakınlaştır">🔍</button>
+            <button id="nav-pan" title="Sürükle: kaydır">✋</button>
+            <button id="nav-cam" title="Kamera görünümü (Numpad 0)">🎥</button>
+            <button id="nav-ortho" title="Perspektif/Ortografik (Numpad 5)">▦</button>
+          </div>
+        </div>
+        <div id="camframe" hidden></div>
+        <div id="boxsel" hidden></div>
+        <div id="lastop" hidden></div>
+        <div id="toast" hidden></div>
+      </div>
+    </section>
+
+    <aside id="side">
+      <div id="outliner">
+        <div class="panel-title">Sahne Ağacı</div>
+        <div id="outliner-list"></div>
+      </div>
+      <div id="props">
+        <div id="prop-tabs"></div>
+        <div id="prop-body"></div>
+      </div>
+    </aside>
+  </div>
+
+  <footer id="timeline">
+    <div class="tl-controls">
+      <button id="tl-start" title="Başa dön (Shift+←)">⏮</button>
+      <button id="tl-prevkey" title="Önceki anahtar (↓)">◆◂</button>
+      <button id="tl-play" title="Oynat/Durdur (Boşluk)">▶</button>
+      <button id="tl-nextkey" title="Sonraki anahtar (↑)">▸◆</button>
+      <button id="tl-end" title="Sona git (Shift+→)">⏭</button>
+      <span class="tl-field" id="tl-frame"></span>
+      <span class="spacer"></span>
+      <button id="tl-key" title="Anahtar kare ekle (I)">◆ Anahtar</button>
+      <span class="tl-field" id="tl-startf"></span>
+      <span class="tl-field" id="tl-endf"></span>
+    </div>
+    <canvas id="tl-canvas"></canvas>
+  </footer>
+  <div id="statusbar"><span id="hints"></span><span class="spacer"></span><span id="stats"></span></div>
+</div>
+
+<div id="popup-layer"></div>
+<div id="modal" hidden><div class="modal-card"><div class="modal-head"><span id="modal-title"></span><button id="modal-close">✕</button></div><div id="modal-body"></div></div></div>
+<input type="file" id="file-input" hidden>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

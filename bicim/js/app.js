@@ -1,0 +1,2239 @@
+// Biçim — tarayıcıda çalışan Blender benzeri 3B modelleme uygulaması.
+import * as THREE from 'three';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import * as PM from './polymesh.js';
+import { ViewNav, NavGizmo } from './viewport.js';
+
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+const DEG = Math.PI / 180;
+const HELPER = 1; // yalnızca görünümde çizilen yardımcılar katmanı
+const $ = s => document.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ======================= Durum ======================= */
+const S = {
+  objects: [], selected: new Set(), active: null,
+  mode: 'object', selectMode: 'vert', editSel: new Set(), xray: false,
+  shading: 'solid', tool: 'select', propTab: 'object',
+  frame: 1, start: 1, end: 120, fps: 24, playing: false,
+  cursor: new THREE.Vector3(),
+  world: { color: '#404040', strength: 1, useEnv: false },
+  render: { w: 1920, h: 1080, shadows: true, scale: 50 },
+  sceneCamera: null, nextId: 1,
+};
+let lastOp = null;
+
+/* ======================= Three kurulum ======================= */
+const vpBody = $('#vp-body');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, stencil: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.domElement.className = 'gl';
+vpBody.prepend(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+const VP_BG = new THREE.Color('#3d3d3d');
+scene.background = VP_BG.clone();
+
+const nav = new ViewNav();
+const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+// Stüdyo ışığı (katı görünüm)
+const studio = new THREE.Group();
+const studioHemi = new THREE.HemisphereLight(0xffffff, 0x50504a, 1.6);
+studioHemi.position.set(0, 0, 1);
+const studioKey = new THREE.DirectionalLight(0xffffff, 1.6);
+studio.add(studioHemi, studioKey, studioKey.target);
+scene.add(studio);
+const worldHemi = new THREE.HemisphereLight(0x404040, 0x202020, 1);
+worldHemi.position.set(0, 0, 1);
+scene.add(worldHemi);
+
+// Zemin ızgarası ve eksenler
+const helpers = new THREE.Group();
+scene.add(helpers);
+function setHelperLayer(o) { o.traverse(c => c.layers.set(HELPER)); return o; }
+// Sonsuz görünümlü zemin ızgarası: büyük bir düzlem üzerinde shader ile çizilir (uzaklaştıkça solar)
+const gridMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  uniforms: { camPos: { value: new THREE.Vector3() }, fadeDist: { value: 60 } },
+  vertexShader: `varying vec3 vPos; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `varying vec3 vPos; uniform vec3 camPos; uniform float fadeDist;
+    float line(vec2 p, float s){ vec2 c = p / s; vec2 g = abs(fract(c - 0.5) - 0.5) / fwidth(c); return 1.0 - min(min(g.x, g.y), 1.0); }
+    void main(){
+      vec2 p = vPos.xy;
+      float d = length(p - camPos.xy);
+      float fade = 1.0 - smoothstep(fadeDist * 0.25, fadeDist, d);
+      float g1 = line(p, 1.0), g10 = line(p, 10.0);
+      vec4 col = vec4(vec3(0.33), max(g1 * 0.55, g10 * 0.9));
+      float ax = 1.0 - min(abs(p.y) / (fwidth(p.y) * 1.2), 1.0);
+      float ay = 1.0 - min(abs(p.x) / (fwidth(p.x) * 1.2), 1.0);
+      if (ax > 0.01) col = mix(col, vec4(0.85, 0.26, 0.31, 1.0), ax);
+      if (ay > 0.01) col = mix(col, vec4(0.50, 0.71, 0.16, 1.0), ay);
+      col.a *= fade;
+      if (col.a < 0.01) discard;
+      gl_FragColor = col;
+    }`,
+});
+const grid = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), gridMat);
+grid.renderOrder = -1;
+helpers.add(grid);
+setHelperLayer(helpers);
+
+// 3B imleç
+const cursorObj = new THREE.Group();
+{
+  const pts = [];
+  for (let i = 0; i <= 32; i++) { const a = (i / 32) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * 0.18, Math.sin(a) * 0.18, 0)); }
+  const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0xff3030, dashSize: 0.05, gapSize: 0.05, depthTest: false }));
+  ring.computeLineDistances();
+  const ring2 = new THREE.Line(ring.geometry, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.8 }));
+  const cross = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-0.32, 0, 0), new THREE.Vector3(-0.1, 0, 0), new THREE.Vector3(0.1, 0, 0), new THREE.Vector3(0.32, 0, 0),
+    new THREE.Vector3(0, -0.32, 0), new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0, 0.1, 0), new THREE.Vector3(0, 0.32, 0)]),
+  new THREE.LineBasicMaterial({ color: 0x111111, depthTest: false }));
+  ring.renderOrder = ring2.renderOrder = cross.renderOrder = 10;
+  cursorObj.add(ring2, ring, cross);
+  setHelperLayer(cursorObj);
+  scene.add(cursorObj);
+}
+
+// Kısıt ekseni çizgisi (G/R/S sırasında)
+const axisLine = (a, b, color) => new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color }));
+const constraintLine = axisLine(new THREE.Vector3(-1000, 0, 0), new THREE.Vector3(1000, 0, 0), 0xffffff);
+constraintLine.matrixAutoUpdate = false; constraintLine.visible = false;
+setHelperLayer(constraintLine); scene.add(constraintLine);
+
+// Düzenleme modu kafesi
+const editOverlay = new THREE.Group();
+editOverlay.matrixAutoUpdate = false;
+scene.add(editOverlay);
+const editPts = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, vertexColors: true }));
+const editLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true }));
+const editFaces = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+const editPick = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+editPts.renderOrder = 3; editLines.renderOrder = 2;
+editOverlay.add(editLines, editFaces, editPts, editPick);
+setHelperLayer(editOverlay);
+
+// Gizmo ve özet nesnesi
+const pivotProxy = new THREE.Object3D();
+scene.add(pivotProxy);
+const tc = new TransformControls(nav.camera, canvas);
+tc.setSpace('world');
+const tcHelper = tc.getHelper();
+scene.add(tcHelper);
+
+// Seçim çerçevesi: şablon (stencil) tamponu + ekran uzayında şişirilmiş kabuk
+const outlineRes = new THREE.Vector2(1, 1);
+function makeOutlineMat() {
+  return new THREE.ShaderMaterial({
+    transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
+    stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp,
+    uniforms: { color: { value: new THREE.Color(0xff9a1f) }, width: { value: 2.0 }, res: { value: outlineRes } },
+    vertexShader: `uniform float width; uniform vec2 res;
+      void main(){
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 n = normalize(normalMatrix * normal);
+        vec2 dir = (projectionMatrix * vec4(n, 0.0)).xy;
+        float l = length(dir);
+        if (l > 1e-5) clip.xy += dir / l * width / res * 2.0 * clip.w;
+        gl_Position = clip;
+      }`,
+    fragmentShader: `uniform vec3 color; void main(){ gl_FragColor = vec4(color, 1.0); }`,
+  });
+}
+
+/* ======================= Nesneler ======================= */
+const W2CD = 0.2; // Blender watt → three.js candela yaklaşık dönüşümü
+const MAT_DEFAULT = { color: '#cccccc', metal: 0, rough: 0.5, emissive: '#000000', emissiveStrength: 1, opacity: 1 };
+
+function lineMat() { return new THREE.LineBasicMaterial({ color: 0x111111 }); }
+function pickProxy(geo, owner) {
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ visible: false }));
+  m.userData.owner = owner; return m;
+}
+
+function createObject(d) {
+  let obj;
+  const kind = d.kind || 'mesh';
+  if (kind === 'mesh') {
+    obj = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+    obj.castShadow = obj.receiveShadow = true;
+    const edges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x111111 }));
+    edges.layers.set(HELPER); edges.visible = false;
+    obj.add(edges);
+    const hull = new THREE.Mesh(new THREE.BufferGeometry(), makeOutlineMat());
+    hull.layers.set(HELPER); hull.visible = false; hull.renderOrder = 10;
+    obj.add(hull);
+    Object.assign(obj.userData, {
+      pm: d.mesh instanceof PM.PolyMesh ? d.mesh : PM.PolyMesh.fromJSON(d.mesh),
+      smooth: !!d.smooth, mods: (d.mods || []).map(m => ({ ...m })), mat: { ...MAT_DEFAULT, ...(d.mat || {}) }, edges, hull,
+    });
+    obj.userData.pick = obj;
+  } else if (kind === 'light') {
+    obj = new THREE.Group();
+    const L = { type: 'point', color: '#ffffff', power: 1000, radius: 0.1, angle: 45, blend: 0.15, shadow: true, ...(d.light || {}) };
+    obj.userData.lightData = L;
+    obj.userData.pick = pickProxy(new THREE.SphereGeometry(0.35, 8, 6), obj);
+    obj.add(obj.userData.pick);
+    buildLight(obj);
+  } else if (kind === 'camera') {
+    obj = new THREE.Group();
+    const C = { fov: 39.6, near: 0.1, far: 500, ...(d.camera || {}) };
+    obj.userData.camData = C;
+    const cam = new THREE.PerspectiveCamera(C.fov, 16 / 9, C.near, C.far);
+    cam.up.set(0, 1, 0);
+    cam.layers.enable(HELPER);
+    obj.add(cam);
+    obj.userData.cam = cam;
+    const icon = new THREE.LineSegments(cameraIconGeo(), lineMat());
+    icon.layers.set(HELPER);
+    obj.add(icon);
+    obj.userData.icon = icon;
+    obj.userData.pick = pickProxy(new THREE.BoxGeometry(1, 0.7, 1.2).translate(0, 0, -0.6), obj);
+    obj.add(obj.userData.pick);
+  }
+  obj.userData.kind = kind;
+  obj.userData.id = d.id || S.nextId++;
+  S.nextId = Math.max(S.nextId, obj.userData.id + 1);
+  obj.name = d.name || 'Nesne';
+  obj.visible = d.visible !== false;
+  if (d.p) obj.position.fromArray(d.p);
+  if (d.r) obj.rotation.set(d.r[0], d.r[1], d.r[2]);
+  if (d.s) obj.scale.fromArray(d.s);
+  obj.userData.keys = d.keys ? JSON.parse(JSON.stringify(d.keys)) : {};
+  if (kind === 'mesh') { applyMaterial(obj); rebuildMesh(obj); }
+  scene.add(obj);
+  S.objects.push(obj);
+  applyShading();
+  return obj;
+}
+
+function cameraIconGeo() {
+  const w = 0.5, h = 0.28, z = -0.9, p = [];
+  const c = [[-w, -h], [w, -h], [w, h], [-w, h]];
+  for (let i = 0; i < 4; i++) {
+    p.push(0, 0, 0, c[i][0], c[i][1], z);
+    p.push(c[i][0], c[i][1], z, c[(i + 1) % 4][0], c[(i + 1) % 4][1], z);
+  }
+  p.push(-w * 0.6, h + 0.05, z, w * 0.6, h + 0.05, z, w * 0.6, h + 0.05, z, 0, h + 0.3, z, 0, h + 0.3, z, -w * 0.6, h + 0.05, z);
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+}
+
+function buildLight(obj) {
+  const L = obj.userData.lightData;
+  if (obj.userData.light) { obj.remove(obj.userData.light); obj.userData.light.dispose?.(); }
+  if (obj.userData.icon) obj.remove(obj.userData.icon);
+  const col = new THREE.Color(L.color);
+  let light;
+  if (L.type === 'sun') {
+    light = new THREE.DirectionalLight(col, L.power);
+    light.target.position.set(0, 0, -1);
+    light.add(light.target);
+    Object.assign(light.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 0.1, far: 200 });
+    // Gölge kamerası için ışığı kendi ekseninde geri çek (yön aynı kalır)
+    light.position.set(0, 0, 50);
+  } else if (L.type === 'spot') {
+    light = new THREE.SpotLight(col, L.power * W2CD, 0, L.angle * DEG / 2, L.blend, 2);
+    light.target.position.set(0, 0, -1);
+    light.add(light.target);
+  } else {
+    light = new THREE.PointLight(col, L.power * W2CD, 0, 2);
+  }
+  light.castShadow = !!L.shadow;
+  light.shadow.mapSize.set(1024, 1024);
+  light.shadow.bias = -0.0005;
+  light.shadow.normalBias = 0.02;
+  if (light.shadow.radius !== undefined) light.shadow.radius = 3;
+  obj.add(light);
+  obj.userData.light = light;
+  // Simge
+  let pts = [];
+  const circle = (r, z = 0) => { for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2, b = ((i + 1) / 24) * Math.PI * 2; pts.push(Math.cos(a) * r, Math.sin(a) * r, z, Math.cos(b) * r, Math.sin(b) * r, z); } };
+  circle(0.15); circle(0.22);
+  if (L.type === 'sun') for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; pts.push(Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0, Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0); }
+  const icMat = lineMat();
+  const billboard = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), icMat);
+  pts = [];
+  if (L.type === 'sun') {
+    pts.push(0, 0, 0, 0, 0, -2.5);
+  } else if (L.type === 'spot') {
+    const r = Math.tan((L.angle * DEG) / 2) * 1.5;
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; pts.push(0, 0, 0, Math.cos(a) * r, Math.sin(a) * r, -1.5); }
+    circle(r, -1.5);
+  }
+  if (L.type === 'point') pts.push(0, 0, 0, 0, 0, 0);
+  const icon = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), icMat);
+  icon.add(billboard);
+  setHelperLayer(icon);
+  obj.add(icon);
+  obj.userData.icon = icon;
+  obj.userData.billboard = billboard;
+  applyShading();
+}
+
+function applyMaterial(obj) {
+  const m = obj.material, d = obj.userData.mat;
+  m.color.set(d.color); m.metalness = d.metal; m.roughness = d.rough;
+  m.emissive.set(d.emissive); m.emissiveIntensity = d.emissiveStrength;
+  m.opacity = d.opacity; m.transparent = d.opacity < 1;
+  m.needsUpdate = true;
+}
+
+function evaluated(obj) { return PM.applyModifiers(obj.userData.pm, obj.userData.mods); }
+
+function rebuildMesh(obj) {
+  const ev = evaluated(obj);
+  obj.geometry.dispose();
+  obj.geometry = PM.toGeometry(ev, obj.userData.smooth);
+  const e = obj.userData.edges;
+  e.geometry.dispose();
+  e.geometry = PM.edgesGeometry(ev);
+  obj.userData.hull.geometry.dispose();
+  obj.userData.hull.geometry = PM.toGeometry(ev, true);
+  obj.userData.evalCount = { v: ev.verts.length, f: ev.faces.length };
+  if (S.mode === 'edit' && obj === S.active) rebuildEditOverlay();
+}
+
+function serializeObject(o) {
+  const d = { id: o.userData.id, name: o.name, kind: o.userData.kind, visible: o.visible, p: o.position.toArray(), r: [o.rotation.x, o.rotation.y, o.rotation.z], s: o.scale.toArray(), keys: o.userData.keys };
+  if (d.kind === 'mesh') Object.assign(d, { mesh: o.userData.pm.toJSON(), smooth: o.userData.smooth, mods: o.userData.mods, mat: o.userData.mat });
+  if (d.kind === 'light') d.light = { ...o.userData.lightData };
+  if (d.kind === 'camera') d.camera = { ...o.userData.camData };
+  return d;
+}
+
+function serialize() {
+  return {
+    app: 'bicim', version: 1,
+    objects: S.objects.map(serializeObject),
+    selected: [...S.selected].map(o => o.userData.id), active: S.active?.userData.id ?? null,
+    mode: S.mode, selectMode: S.selectMode, editSel: [...S.editSel],
+    frame: S.frame, start: S.start, end: S.end, fps: S.fps,
+    cursor: S.cursor.toArray(), world: { ...S.world }, render: { ...S.render },
+    sceneCamera: S.sceneCamera, nextId: S.nextId,
+  };
+}
+
+function clearScene() {
+  for (const o of S.objects) { scene.remove(o); o.geometry?.dispose(); }
+  S.objects = []; S.selected.clear(); S.active = null;
+}
+
+function deserialize(data, keepView = true) {
+  if (nav.lookThrough) nav.lookThrough = null;
+  clearScene();
+  S.nextId = data.nextId || 1;
+  for (const d of data.objects || []) createObject(d);
+  const byId = id => S.objects.find(o => o.userData.id === id) || null;
+  for (const id of data.selected || []) { const o = byId(id); if (o) S.selected.add(o); }
+  S.active = byId(data.active);
+  S.frame = data.frame ?? 1; S.start = data.start ?? 1; S.end = data.end ?? 120; S.fps = data.fps ?? 24;
+  S.cursor.fromArray(data.cursor || [0, 0, 0]);
+  Object.assign(S.world, data.world || {});
+  Object.assign(S.render, data.render || {});
+  S.sceneCamera = data.sceneCamera ?? S.objects.find(o => o.userData.kind === 'camera')?.userData.id ?? null;
+  S.selectMode = data.selectMode || 'vert';
+  S.mode = 'object';
+  if (data.mode === 'edit' && S.active?.userData.kind === 'mesh') {
+    S.mode = 'edit';
+    S.editSel = new Set((data.editSel || []).filter(i => i < S.active.userData.pm.verts.length));
+  } else S.editSel = new Set();
+  if (!keepView) nav.update();
+  applyShading();
+  syncModeUI();
+  changed({ outliner: true });
+}
+
+/* ======================= Geri al / Kaydet ======================= */
+const undo = { stack: [], idx: -1 };
+let autosaveTimer = 0;
+function pushUndo(label) {
+  const snap = JSON.stringify(serialize());
+  undo.stack.length = undo.idx + 1;
+  undo.stack.push({ label, snap });
+  if (undo.stack.length > 100) undo.stack.shift();
+  undo.idx = undo.stack.length - 1;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => {
+    try { localStorage.setItem('bicim.autosave', snap); $('#savestate').textContent = 'Otomatik kaydedildi ' + new Date().toLocaleTimeString('tr-TR'); } catch { /* kota dolu */ }
+  }, 600);
+}
+function replaceUndoTop() { if (undo.idx >= 0) undo.stack[undo.idx].snap = JSON.stringify(serialize()); }
+function doUndo() {
+  if (T) cancelTransform();
+  if (undo.idx <= 0) return toast('Geri alınacak işlem yok');
+  const label = undo.stack[undo.idx].label;
+  undo.idx--;
+  deserialize(JSON.parse(undo.stack[undo.idx].snap));
+  lastOp = null; renderLastOp();
+  toast('Geri alındı: ' + label);
+}
+function doRedo() {
+  if (undo.idx >= undo.stack.length - 1) return toast('Yinelenecek işlem yok');
+  undo.idx++;
+  deserialize(JSON.parse(undo.stack[undo.idx].snap));
+  toast('Yinelendi: ' + undo.stack[undo.idx].label);
+}
+
+/* ======================= Değişiklik bildirimi ======================= */
+let dirty = { outliner: true, props: true, timeline: true };
+function changed(what = {}) {
+  dirty.props = true; dirty.timeline = true;
+  if (what.outliner) dirty.outliner = true;
+  updateSelectionVisuals();
+}
+
+function updateSelectionVisuals() {
+  for (const o of S.objects) {
+    const isSel = S.selected.has(o);
+    if (o.userData.kind === 'mesh') {
+      const show = isSel && S.mode === 'object' && S.shading !== 'wire';
+      const m = o.material, h = o.userData.hull;
+      h.visible = show;
+      h.material.uniforms.color.value.set(o === S.active ? 0xffaa40 : 0xe36d00);
+      m.stencilWrite = show; m.stencilRef = 1; m.stencilFunc = THREE.AlwaysStencilFunc; m.stencilZPass = THREE.ReplaceStencilOp;
+      o.userData.edges.material.color.set(isSel && S.mode === 'object' ? (o === S.active ? 0xffcc66 : 0xff9a1f) : 0x111111);
+    } else if (o.userData.icon) {
+      o.userData.icon.material.color.set(isSel ? (o === S.active ? 0xffcc66 : 0xff9a1f) : 0x111111);
+    }
+  }
+  updateGizmo();
+}
+
+/* ======================= Görünüm modları ======================= */
+function applyShading() {
+  const m = S.shading, rendered = m === 'rendered';
+  studio.visible = m === 'solid' || m === 'wire';
+  worldHemi.visible = rendered;
+  const wc = new THREE.Color(S.world.color);
+  worldHemi.color.copy(wc); worldHemi.groundColor.copy(wc).multiplyScalar(0.45); worldHemi.intensity = S.world.strength * 2.2;
+  scene.environment = m === 'material' || (rendered && S.world.useEnv) ? envTex : m === 'solid' ? envTex : null;
+  scene.environmentIntensity = m === 'solid' ? 0.35 : rendered ? S.world.strength : 1;
+  scene.background = rendered ? wc : VP_BG;
+  renderer.toneMapping = m === 'solid' || m === 'wire' ? THREE.NeutralToneMapping : THREE.AgXToneMapping;
+  for (const o of S.objects) {
+    if (o.userData.kind === 'light') { o.userData.light.visible = rendered; o.userData.light.castShadow = rendered && S.render.shadows && o.userData.lightData.shadow; }
+    if (o.userData.kind === 'mesh') {
+      o.material.visible = m !== 'wire';
+      o.userData.edges.visible = m === 'wire' && !(S.mode === 'edit' && o === S.active);
+      const xr = S.xray && m !== 'wire';
+      o.material.transparent = xr || o.userData.mat.opacity < 1;
+      o.material.opacity = xr ? Math.min(0.45, o.userData.mat.opacity) : o.userData.mat.opacity;
+      o.material.depthWrite = !xr;
+      const edit = S.mode === 'edit' && o === S.active;
+      o.material.polygonOffset = edit; o.material.polygonOffsetFactor = 2; o.material.polygonOffsetUnits = 8;
+    }
+  }
+  editPts.material.depthTest = editLines.material.depthTest = !S.xray;
+  document.querySelectorAll('#shading button').forEach(b => b.classList.toggle('on', b.dataset.shade === m));
+  $('#xray').classList.toggle('on', S.xray);
+  updateSelectionVisuals();
+}
+
+/* ======================= Düzenleme modu ======================= */
+function rebuildEditOverlay() {
+  const o = S.active;
+  if (S.mode !== 'edit' || !o) { editOverlay.visible = false; return; }
+  editOverlay.visible = true;
+  const pm = o.userData.pm, sel = S.editSel;
+  const vp = [], vc = [];
+  const cSel = new THREE.Color(0xff9a1f), cAct = new THREE.Color(0xffffff), cN = new THREE.Color(0x101010);
+  if (S.selectMode === 'vert') {
+    pm.verts.forEach((v, i) => { vp.push(v.x, v.y, v.z); const c = sel.has(i) ? cSel : cN; vc.push(c.r, c.g, c.b); });
+  } else if (S.selectMode === 'face') {
+    // Yüz merkez noktaları
+    pm.faces.forEach(f => { const c = pm.faceCenter(f); vp.push(c.x, c.y, c.z); const s = f.every(i => sel.has(i)) ? cSel : cN; vc.push(s.r, s.g, s.b); });
+  }
+  editPts.geometry.dispose();
+  editPts.geometry = new THREE.BufferGeometry();
+  editPts.geometry.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3));
+  editPts.geometry.setAttribute('color', new THREE.Float32BufferAttribute(vc, 3));
+  editPts.material.size = S.selectMode === 'face' ? 4 : 6;
+  const lp = [], lc = [];
+  for (const [a, b] of pm.edges()) {
+    const p = pm.verts[a], q = pm.verts[b];
+    lp.push(p.x, p.y, p.z, q.x, q.y, q.z);
+    const sa = sel.has(a), sb = sel.has(b);
+    const ca = S.selectMode === 'vert' ? (sa ? cSel : cN) : (sa && sb ? cSel : cN);
+    const cb = S.selectMode === 'vert' ? (sb ? cSel : cN) : (sa && sb ? cSel : cN);
+    lc.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b);
+  }
+  editLines.geometry.dispose();
+  editLines.geometry = new THREE.BufferGeometry();
+  editLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+  editLines.geometry.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3));
+  const sf = PM.selectedFaces(pm, sel);
+  editFaces.geometry.dispose();
+  editFaces.geometry = PM.toGeometry(new PM.PolyMesh(pm.verts, sf.map(i => pm.faces[i])), false);
+  editPick.geometry.dispose();
+  editPick.geometry = PM.toGeometry(pm, false);
+  syncEditOverlayMatrix();
+  dirty.props = true;
+}
+function syncEditOverlayMatrix() {
+  if (!S.active) return;
+  S.active.updateMatrixWorld();
+  editOverlay.matrix.copy(S.active.matrixWorld);
+  editOverlay.matrixWorldNeedsUpdate = true;
+}
+
+function setMode(mode) {
+  if (T) confirmTransform();
+  if (mode === 'edit') {
+    const o = S.active;
+    if (!o || o.userData.kind !== 'mesh' || !S.selected.has(o)) { toast('Düzenleme modu için bir mesh nesnesi seçin'); mode = 'object'; }
+    else if (!o.visible) { toast('Gizli nesne düzenlenemez'); mode = 'object'; }
+  }
+  if (mode === S.mode) { syncModeUI(); return; }
+  S.mode = mode;
+  if (mode === 'edit') S.editSel = new Set();
+  lastOp = null; renderLastOp();
+  applyShading();
+  syncModeUI();
+  pushUndo(mode === 'edit' ? 'Düzenleme moduna geç' : 'Nesne moduna geç');
+  changed({ outliner: true });
+}
+function syncModeUI() {
+  document.body.classList.toggle('editmode', S.mode === 'edit');
+  $('#mode-select').value = S.mode;
+  document.querySelectorAll('#selmode button').forEach(b => b.classList.toggle('on', b.dataset.sel === S.selectMode));
+  rebuildEditOverlay();
+  updateHints();
+}
+function setSelectMode(m) {
+  if (S.mode !== 'edit') return;
+  const pm = S.active.userData.pm;
+  // Kip değişince seçimi yeni kipe uygun hale getir
+  if (m === 'face' && S.selectMode !== 'face') {
+    const fs = PM.selectedFaces(pm, S.editSel); S.editSel = new Set(fs.flatMap(i => pm.faces[i]));
+  } else if (m === 'edge' && S.selectMode === 'vert') {
+    S.editSel = new Set(PM.selectedEdges(pm, S.editSel).flat());
+  }
+  S.selectMode = m;
+  syncModeUI();
+  pushUndo('Seçim kipi');
+}
+
+/* ======================= Seçim ======================= */
+function selectOnly(o) { S.selected.clear(); if (o) { S.selected.add(o); S.active = o; } changed({ outliner: true }); }
+function selectAll(state) {
+  if (S.mode === 'edit') {
+    const pm = S.active.userData.pm;
+    S.editSel = state ? new Set(pm.verts.keys()) : new Set();
+    rebuildEditOverlay();
+  } else {
+    S.selected.clear();
+    if (state) S.objects.filter(o => o.visible).forEach(o => S.selected.add(o));
+  }
+  changed({ outliner: true });
+  pushUndo(state ? 'Tümünü seç' : 'Seçimi kaldır');
+}
+function invertSelection() {
+  if (S.mode === 'edit') {
+    const pm = S.active.userData.pm;
+    S.editSel = new Set([...pm.verts.keys()].filter(i => !S.editSel.has(i)));
+    rebuildEditOverlay();
+  } else {
+    for (const o of S.objects) { if (!o.visible) continue; if (S.selected.has(o)) S.selected.delete(o); else S.selected.add(o); }
+  }
+  changed({ outliner: true });
+  pushUndo('Seçimi ters çevir');
+}
+
+const raycaster = new THREE.Raycaster();
+raycaster.layers.enableAll();
+raycaster.params.Line.threshold = 0.05;
+function ndc(x, y) { const r = canvas.getBoundingClientRect(); return new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); }
+function rayAt(x, y) { raycaster.setFromCamera(ndc(x, y), nav.camera); return raycaster.ray.clone(); }
+function toScreen(v) {
+  const r = canvas.getBoundingClientRect();
+  const p = v.clone().project(nav.camera);
+  return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height, z: p.z };
+}
+
+function pickObject(x, y) {
+  raycaster.setFromCamera(ndc(x, y), nav.camera);
+  const targets = S.objects.filter(o => o.visible).map(o => o.userData.pick);
+  const hits = raycaster.intersectObjects(targets, false);
+  for (const h of hits) { const o = h.object.userData.owner || h.object; if (S.objects.includes(o)) return { obj: o, point: h.point }; }
+  return null;
+}
+
+function vertVisible(world) {
+  if (S.xray) return true;
+  const cam = nav.camera;
+  const origin = nav.ortho && !nav.lookThrough ? world.clone().addScaledVector(nav.forward(), -1000) : new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+  const dir = world.clone().sub(origin); const dist = dir.length(); dir.normalize();
+  raycaster.set(origin, dir); raycaster.far = dist - Math.max(1e-3, dist * 1e-3);
+  const hit = raycaster.intersectObject(editPick, false);
+  raycaster.far = Infinity;
+  return hit.length === 0;
+}
+
+function editClick(x, y, extend) {
+  const o = S.active, pm = o.userData.pm, mw = o.matrixWorld;
+  syncEditOverlayMatrix(); editOverlay.updateMatrixWorld(true);
+  let found = null;
+  if (S.selectMode === 'vert') {
+    let best = 18 * 18;
+    pm.verts.forEach((v, i) => {
+      const w = v.clone().applyMatrix4(mw), s = toScreen(w);
+      const d = (s.x - x) ** 2 + (s.y - y) ** 2;
+      if (d < best && s.z < 1 && vertVisible(w)) { best = d; found = [i]; }
+    });
+  } else if (S.selectMode === 'edge') {
+    let best = 14;
+    for (const [a, b] of pm.edges()) {
+      const wa = pm.verts[a].clone().applyMatrix4(mw), wb = pm.verts[b].clone().applyMatrix4(mw);
+      const sa = toScreen(wa), sb = toScreen(wb);
+      const dx = sb.x - sa.x, dy = sb.y - sa.y, L = dx * dx + dy * dy || 1;
+      const t = THREE.MathUtils.clamp(((x - sa.x) * dx + (y - sa.y) * dy) / L, 0, 1);
+      const d = Math.hypot(sa.x + t * dx - x, sa.y + t * dy - y);
+      if (d < best && vertVisible(wa.clone().lerp(wb, t))) { best = d; found = [a, b]; }
+    }
+  } else {
+    raycaster.setFromCamera(ndc(x, y), nav.camera);
+    const h = raycaster.intersectObject(editPick, false)[0];
+    if (h) { const fi = editPick.geometry.userData.faceOfTri[h.faceIndex]; found = pm.faces[fi].slice(); }
+  }
+  if (!extend) S.editSel.clear();
+  if (found) {
+    const allSel = found.every(i => S.editSel.has(i));
+    if (extend && allSel) found.forEach(i => S.editSel.delete(i));
+    else found.forEach(i => S.editSel.add(i));
+  }
+  rebuildEditOverlay();
+  changed();
+  pushUndo('Seç');
+}
+
+function boxSelect(r, mode /* set|add|sub */) {
+  const inRect = s => s.x >= r.x0 && s.x <= r.x1 && s.y >= r.y0 && s.y <= r.y1 && s.z < 1;
+  if (S.mode === 'edit') {
+    const o = S.active, pm = o.userData.pm;
+    syncEditOverlayMatrix(); editOverlay.updateMatrixWorld(true);
+    if (mode === 'set') S.editSel.clear();
+    const check = pm.verts.length < 4000;
+    if (S.selectMode === 'face') {
+      pm.faces.forEach(f => {
+        const w = pm.faceCenter(f).applyMatrix4(o.matrixWorld);
+        if (inRect(toScreen(w)) && (!check || vertVisible(w))) f.forEach(i => mode === 'sub' ? S.editSel.delete(i) : S.editSel.add(i));
+      });
+    } else {
+      pm.verts.forEach((v, i) => {
+        const w = v.clone().applyMatrix4(o.matrixWorld);
+        if (inRect(toScreen(w)) && (!check || vertVisible(w))) mode === 'sub' ? S.editSel.delete(i) : S.editSel.add(i);
+      });
+    }
+    rebuildEditOverlay();
+  } else {
+    if (mode === 'set') S.selected.clear();
+    for (const o of S.objects) {
+      if (!o.visible) continue;
+      let hit = false;
+      if (o.userData.kind === 'mesh') {
+        const pos = o.geometry.attributes.position, v = new THREE.Vector3();
+        const step = Math.max(1, Math.floor(pos.count / 3000));
+        for (let i = 0; i < pos.count && !hit; i += step) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); hit = inRect(toScreen(v)); }
+      } else hit = inRect(toScreen(o.getWorldPosition(new THREE.Vector3())));
+      if (hit) { if (mode === 'sub') S.selected.delete(o); else { S.selected.add(o); if (!S.active || !S.selected.has(S.active)) S.active = o; } }
+    }
+    if (S.active && !S.selected.has(S.active) && mode === 'sub') { /* etkin kalabilir */ }
+  }
+  changed({ outliner: true });
+  pushUndo('Kutu seçimi');
+}
+
+/* ======================= Dönüşüm (G / R / S) ======================= */
+let T = null;
+const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+const AXIS_COL = { x: 0xff3352, y: 0x8bdc00, z: 0x2890ff, n: 0xffcc33 };
+
+function selectionPivot() {
+  if (S.mode === 'edit') {
+    const o = S.active, pm = o.userData.pm;
+    if (!S.editSel.size) return null;
+    const c = new THREE.Vector3(); S.editSel.forEach(i => c.add(pm.verts[i])); c.divideScalar(S.editSel.size);
+    return c.applyMatrix4(o.matrixWorld);
+  }
+  const objs = [...S.selected].filter(o => o.visible);
+  if (!objs.length) return null;
+  const c = new THREE.Vector3(); objs.forEach(o => c.add(o.position)); return c.divideScalar(objs.length);
+}
+
+function captureOriginals() {
+  if (S.mode === 'edit') {
+    const o = S.active; o.updateMatrixWorld();
+    const pm = o.userData.pm, verts = new Map();
+    S.editSel.forEach(i => verts.set(i, pm.verts[i].clone()));
+    return { kind: 'edit', obj: o, verts, mw: o.matrixWorld.clone(), inv: o.matrixWorld.clone().invert() };
+  }
+  return { kind: 'object', items: [...S.selected].filter(o => o.visible).map(o => ({ o, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() })) };
+}
+function restoreOriginals(orig) {
+  if (orig.kind === 'edit') { const pm = orig.obj.userData.pm; orig.verts.forEach((v, i) => pm.verts[i].copy(v)); rebuildMesh(orig.obj); }
+  else orig.items.forEach(it => { it.o.position.copy(it.p); it.o.quaternion.copy(it.q); it.o.scale.copy(it.s); });
+}
+
+function beginTransform(kind, opts = {}) {
+  if (T) return;
+  const pivot = selectionPivot();
+  if (!pivot) return toast('Önce bir şey seçin');
+  const m = opts.mouse || lastMouse;
+  T = {
+    kind, pivot, orig: captureOriginals(), axis: null, axisName: null, num: '', label: opts.label || null,
+    startMouse: { x: m.x, y: m.y }, mouse: { x: m.x, y: m.y }, pivotScreen: toScreen(pivot), onCancel: opts.onCancel, undoLabel: opts.undoLabel,
+  };
+  if (opts.axis) setConstraint(opts.axis, opts.axisName || 'n');
+  T.startPoint = grabPoint(T.startMouse);
+  T.prevAngle = screenAngle(T.startMouse); T.angle = 0;
+  tc.enabled = false; tcHelper.visible = false;
+  updateTransform();
+}
+function setConstraint(axis, name) {
+  T.axis = axis ? axis.clone().normalize() : null; T.axisName = axis ? name : null;
+  if (axis) {
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), T.axis);
+    constraintLine.matrix.compose(T.pivot, q, new THREE.Vector3(1, 1, 1));
+    constraintLine.material.color.set(AXIS_COL[name] || 0xffffff);
+    constraintLine.visible = true;
+  } else constraintLine.visible = false;
+  T.startPoint = grabPoint(T.startMouse);
+}
+function grabPoint(m) {
+  const ray = rayAt(m.x, m.y);
+  if (T.axis) {
+    // Fare ışınına en yakın eksen noktası
+    const w0 = T.pivot.clone().sub(ray.origin), a = T.axis, d = ray.direction;
+    const b = a.dot(d), denom = 1 - b * b;
+    if (Math.abs(denom) < 1e-6) return T.pivot.clone();
+    const t = (b * w0.dot(d) - w0.dot(a)) / denom;
+    return T.pivot.clone().addScaledVector(a, t);
+  }
+  const n = nav.camera.getWorldDirection(new THREE.Vector3());
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, T.pivot);
+  return ray.intersectPlane(plane, new THREE.Vector3()) || T.pivot.clone();
+}
+function screenAngle(m) { const p = T.pivotScreen; return Math.atan2(-(m.y - p.y), m.x - p.x); }
+
+function updateTransform() {
+  if (!T) return;
+  const ctrl = T.ctrl, numVal = T.num !== '' && T.num !== '-' ? parseFloat(T.num) : null;
+  restoreOriginals(T.orig);
+  let D = new THREE.Matrix4(), info = '';
+  const fmt = v => (Math.abs(v) < 1e-9 ? 0 : v).toFixed(4);
+  if (T.kind === 'grab') {
+    let d;
+    if (numVal !== null && !isNaN(numVal)) d = (T.axis || AXES.x).clone().multiplyScalar(numVal);
+    else {
+      d = grabPoint(T.mouse).sub(T.startPoint);
+      if (ctrl) { const st = T.shift ? 0.1 : 1; d.set(Math.round(d.x / st) * st, Math.round(d.y / st) * st, Math.round(d.z / st) * st); }
+    }
+    D.makeTranslation(d.x, d.y, d.z);
+    info = `Taşı  D: ${fmt(d.length())} m  (${fmt(d.x)}, ${fmt(d.y)}, ${fmt(d.z)})`;
+    T.delta = d;
+  } else if (T.kind === 'rotate') {
+    let ang;
+    if (numVal !== null && !isNaN(numVal)) ang = numVal * DEG;
+    else {
+      const a = screenAngle(T.mouse); let da = a - T.prevAngle;
+      if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+      T.angle += da; T.prevAngle = a; ang = T.angle;
+      if (ctrl) ang = Math.round(ang / (5 * DEG)) * 5 * DEG;
+    }
+    const toViewer = nav.camera.getWorldDirection(new THREE.Vector3()).negate();
+    let axis = T.axis ? T.axis.clone() : toViewer;
+    if (T.axis && T.axis.dot(toViewer) < 0 && numVal === null) axis.negate();
+    const q = new THREE.Quaternion().setFromAxisAngle(axis, ang);
+    D.makeTranslation(T.pivot.x, T.pivot.y, T.pivot.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(q)).multiply(new THREE.Matrix4().makeTranslation(-T.pivot.x, -T.pivot.y, -T.pivot.z));
+    info = `Döndür  ${(ang / DEG).toFixed(2)}°`;
+    T.rot = { q, axis };
+  } else {
+    let f;
+    if (numVal !== null && !isNaN(numVal)) f = numVal;
+    else {
+      const p = T.pivotScreen, d0 = Math.hypot(T.startMouse.x - p.x, T.startMouse.y - p.y) || 1;
+      f = Math.hypot(T.mouse.x - p.x, T.mouse.y - p.y) / d0;
+      if (ctrl) f = Math.round(f * 10) / 10;
+    }
+    const sv = T.axis ? new THREE.Vector3(1, 1, 1).addScaledVector(new THREE.Vector3(Math.abs(T.axis.x), Math.abs(T.axis.y), Math.abs(T.axis.z)), f - 1) : new THREE.Vector3(f, f, f);
+    D.makeTranslation(T.pivot.x, T.pivot.y, T.pivot.z).multiply(new THREE.Matrix4().makeScale(sv.x, sv.y, sv.z)).multiply(new THREE.Matrix4().makeTranslation(-T.pivot.x, -T.pivot.y, -T.pivot.z));
+    info = `Ölçekle  ${fmt(f)}`;
+    T.scaleF = f; T.scaleV = sv;
+  }
+  applyDelta(T.orig, D, T);
+  const axisTxt = T.axisName ? { x: '  X ekseni', y: '  Y ekseni', z: '  Z ekseni', n: '  Normal' }[T.axisName] : '';
+  const head = $('#op-header');
+  head.hidden = false;
+  head.textContent = info + axisTxt + (T.num ? `   [${T.num}]` : '') + '\nX/Y/Z: eksen  •  sayı: değer  •  Ctrl: adım  •  Tık/Enter: onayla  •  Sağ tık/Esc: iptal';
+  changed();
+}
+
+// D: dünya uzayında birleşik dönüşüm. Nesnelerde kayma olmaması için bileşenlere ayrılarak uygulanır.
+function applyDelta(orig, D, info) {
+  if (orig.kind === 'edit') {
+    const pm = orig.obj.userData.pm, M = new THREE.Matrix4().multiplyMatrices(orig.inv, D).multiply(orig.mw);
+    orig.verts.forEach((v, i) => pm.verts[i].copy(v).applyMatrix4(M));
+    rebuildMesh(orig.obj);
+    return;
+  }
+  for (const it of orig.items) {
+    const o = it.o;
+    if (!info || info.kind === 'gizmo') {
+      const wm = new THREE.Matrix4().compose(it.p, it.q, it.s).premultiply(D);
+      wm.decompose(o.position, o.quaternion, o.scale);
+      continue;
+    }
+    o.position.copy(it.p).applyMatrix4(D);
+    if (info.kind === 'rotate') o.quaternion.copy(it.q).premultiply(info.rot.q);
+    if (info.kind === 'scale') {
+      if (!info.axis) o.scale.copy(it.s).multiplyScalar(info.scaleF);
+      else {
+        // Dünya eksenine en çok hizalı yerel ekseni ölçekle
+        const m = new THREE.Matrix4().makeRotationFromQuaternion(it.q);
+        let best = 0, bi = 0;
+        for (let k = 0; k < 3; k++) { const d = Math.abs(new THREE.Vector3().setFromMatrixColumn(m, k).dot(info.axis)); if (d > best) { best = d; bi = k; } }
+        o.scale.copy(it.s).setComponent(bi, it.s.getComponent(bi) * info.scaleF);
+      }
+    }
+  }
+}
+
+function confirmTransform() {
+  if (!T) return;
+  const label = T.undoLabel || { grab: 'Taşı', rotate: 'Döndür', scale: 'Ölçekle' }[T.kind];
+  endTransform();
+  pushUndo(label);
+}
+function cancelTransform() {
+  if (!T) return;
+  restoreOriginals(T.orig);
+  const cb = T.onCancel;
+  endTransform();
+  if (cb) cb();
+  changed();
+}
+function endTransform() {
+  T = null;
+  constraintLine.visible = false;
+  $('#op-header').hidden = true;
+  tc.enabled = true;
+  updateGizmo();
+  changed();
+}
+function transformKey(e) {
+  const k = e.key.toLowerCase();
+  if (k === 'escape') { cancelTransform(); return true; }
+  if (k === 'enter') { confirmTransform(); return true; }
+  if (k === 'x' || k === 'y' || k === 'z') {
+    if (T.axisName === k) setConstraint(null);
+    else setConstraint(AXES[k], k);
+    updateTransform(); return true;
+  }
+  if (/^[0-9.]$/.test(e.key)) { T.num += e.key; updateTransform(); return true; }
+  if (e.key === '-') { T.num = T.num.startsWith('-') ? T.num.slice(1) : '-' + T.num; updateTransform(); return true; }
+  if (k === 'backspace') { T.num = T.num.slice(0, -1); updateTransform(); return true; }
+  if (k === 'g' || k === 'r' || k === 's') {
+    const kind = { g: 'grab', r: 'rotate', s: 'scale' }[k];
+    if (kind !== T.kind) { const m = T.mouse; const orig = T.orig; restoreOriginals(orig); T = null; constraintLine.visible = false; beginTransform(kind, { mouse: m }); }
+    return true;
+  }
+  return true;
+}
+
+/* ---------- Gizmo (araç çubuğundaki Taşı/Döndür/Ölçekle) ---------- */
+let gizmoState = null;
+function updateGizmo() {
+  const toolMode = { move: 'translate', rotate: 'rotate', scale: 'scale' }[S.tool];
+  const pivot = toolMode && !T ? selectionPivot() : null;
+  if (!pivot) { tc.detach(); tcHelper.visible = false; return; }
+  if (gizmoState) return; // sürükleme sırasında özet nesnesine dokunma
+  pivotProxy.position.copy(pivot); pivotProxy.quaternion.identity(); pivotProxy.scale.set(1, 1, 1);
+  pivotProxy.updateMatrixWorld();
+  tc.setMode(toolMode);
+  if (tc.object !== pivotProxy) tc.attach(pivotProxy);
+  tcHelper.visible = true;
+}
+tc.addEventListener('mouseDown', () => {
+  pivotProxy.updateMatrixWorld();
+  gizmoState = { orig: captureOriginals(), start: pivotProxy.matrixWorld.clone() };
+});
+tc.addEventListener('objectChange', () => {
+  if (!gizmoState) return;
+  pivotProxy.updateMatrixWorld();
+  const D = pivotProxy.matrixWorld.clone().multiply(gizmoState.start.clone().invert());
+  restoreOriginals(gizmoState.orig);
+  applyDelta(gizmoState.orig, D, { kind: 'gizmo' });
+  changed();
+});
+tc.addEventListener('mouseUp', () => {
+  if (!gizmoState) return;
+  gizmoState = null;
+  pushUndo({ translate: 'Taşı', rotate: 'Döndür', scale: 'Ölçekle' }[tc.mode]);
+  updateGizmo();
+});
+
+/* ======================= Nesne işlemleri ======================= */
+function uniqueName(base) {
+  const names = new Set(S.objects.map(o => o.name));
+  if (!names.has(base)) return base;
+  for (let i = 1; ; i++) { const n = `${base}.${String(i).padStart(3, '0')}`; if (!names.has(n)) return n; }
+}
+
+function addPrimitive(type, params) {
+  const info = PM.PRIMITIVES[type];
+  if (S.mode === 'edit') {
+    // Düzenleme modunda ilkel şekil mevcut mesh'e eklenir
+    const o = S.active, pm = o.userData.pm;
+    const add = PM.makePrimitive(type, params);
+    const local = new THREE.Matrix4().copy(o.matrixWorld).invert().multiply(new THREE.Matrix4().makeTranslation(S.cursor.x, S.cursor.y, S.cursor.z));
+    add.applyMatrix4(local);
+    const base = pm.verts.length;
+    pm.verts.push(...add.verts); pm.faces.push(...add.faces.map(f => f.map(i => i + base)));
+    S.editSel = new Set(add.verts.map((_, i) => base + i));
+    rebuildMesh(o); changed();
+    pushUndo(info.label + ' ekle');
+    return;
+  }
+  const p = { ...info.params, ...(params || {}) };
+  const o = createObject({ kind: 'mesh', name: uniqueName(info.label), mesh: PM.makePrimitive(type, p), p: S.cursor.toArray(), smooth: false });
+  selectOnly(o);
+  pushUndo(info.label + ' ekle');
+  lastOp = { kind: 'add', type, params: p, id: o.userData.id, title: info.label + ' Ekle' };
+  renderLastOp();
+}
+function addLight(type) {
+  const label = { point: 'Nokta Işık', sun: 'Güneş', spot: 'Spot Işık' }[type];
+  const o = createObject({ kind: 'light', name: uniqueName(label), light: { type, power: type === 'sun' ? 3 : 1000 }, p: S.cursor.toArray() });
+  if (type !== 'point') o.position.z += 3;
+  selectOnly(o); pushUndo(label + ' ekle');
+}
+function addCamera() {
+  const o = createObject({ kind: 'camera', name: uniqueName('Kamera'), p: S.cursor.toArray() });
+  // Görünüm yönüne bak
+  o.quaternion.copy(nav.camera.quaternion);
+  if (!S.sceneCamera) S.sceneCamera = o.userData.id;
+  selectOnly(o); pushUndo('Kamera ekle');
+}
+
+function deleteSelected() {
+  if (S.mode === 'edit') return editDelete();
+  if (!S.selected.size) return;
+  for (const o of S.selected) {
+    scene.remove(o); o.geometry?.dispose();
+    S.objects.splice(S.objects.indexOf(o), 1);
+    if (o.userData.id === S.sceneCamera) S.sceneCamera = S.objects.find(x => x.userData.kind === 'camera')?.userData.id ?? null;
+    if (nav.lookThrough === o) nav.exitCameraView();
+  }
+  const n = S.selected.size;
+  S.selected.clear(); S.active = null;
+  changed({ outliner: true }); pushUndo('Sil');
+  toast(`${n} nesne silindi`);
+}
+
+function duplicateSelected() {
+  if (S.mode === 'edit') {
+    const o = S.active, pm = o.userData.pm;
+    const fIdx = PM.selectedFaces(pm, S.editSel);
+    if (!fIdx.length) return toast('Çoğaltmak için yüz seçin');
+    const map = new Map();
+    const dup = i => { if (!map.has(i)) { map.set(i, pm.verts.length); pm.verts.push(pm.verts[i].clone()); } return map.get(i); };
+    fIdx.forEach(fi => pm.faces.push(pm.faces[fi].map(dup)));
+    S.editSel = new Set(map.values());
+    rebuildMesh(o); changed();
+    pushUndo('Çoğalt');
+    beginTransform('grab', { undoLabel: 'Çoğalt ve taşı' });
+    return;
+  }
+  if (!S.selected.size) return;
+  const news = [];
+  for (const o of S.selected) {
+    const d = serializeObject(o); delete d.id; d.name = uniqueName(o.name.replace(/\.\d{3}$/, ''));
+    const n = createObject(d); news.push([o, n]);
+  }
+  S.selected.clear();
+  news.forEach(([o, n]) => { S.selected.add(n); if (o === S.active) S.active = n; });
+  changed({ outliner: true });
+  pushUndo('Çoğalt');
+  beginTransform('grab', { undoLabel: 'Çoğalt ve taşı' });
+}
+
+function setVisible(o, v) { o.visible = v; if (!v) S.selected.delete(o); }
+function hideSelected(others = false) {
+  if (S.mode === 'edit') return toast('Düzenleme modunda gizleme desteklenmiyor');
+  for (const o of S.objects) if (others ? !S.selected.has(o) : S.selected.has(o)) setVisible(o, false);
+  changed({ outliner: true }); pushUndo('Gizle');
+}
+function unhideAll() {
+  for (const o of S.objects) if (!o.visible) { o.visible = true; S.selected.add(o); }
+  changed({ outliner: true }); pushUndo('Göster');
+}
+
+function joinSelected() {
+  const a = S.active;
+  const meshes = [...S.selected].filter(o => o.userData.kind === 'mesh' && o !== a);
+  if (!a || a.userData.kind !== 'mesh' || !meshes.length) return toast('Birleştirmek için en az iki mesh seçin (etkin olan da mesh olmalı)');
+  a.updateMatrixWorld();
+  const inv = a.matrixWorld.clone().invert(), pm = a.userData.pm;
+  for (const o of meshes) {
+    o.updateMatrixWorld();
+    const add = o.userData.pm.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld));
+    const base = pm.verts.length;
+    pm.verts.push(...add.verts); pm.faces.push(...add.faces.map(f => f.map(i => i + base)));
+    scene.remove(o); S.objects.splice(S.objects.indexOf(o), 1); S.selected.delete(o);
+  }
+  rebuildMesh(a); changed({ outliner: true }); pushUndo('Birleştir');
+}
+
+function applyTransforms() {
+  for (const o of S.selected) {
+    if (o.userData.kind !== 'mesh') continue;
+    o.updateMatrixWorld();
+    o.userData.pm.applyMatrix4(o.matrixWorld);
+    o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
+    rebuildMesh(o);
+  }
+  changed(); pushUndo('Dönüşümleri uygula');
+}
+function originToGeometry() {
+  for (const o of S.selected) {
+    if (o.userData.kind !== 'mesh') continue;
+    const pm = o.userData.pm;
+    const c = new THREE.Box3().setFromPoints(pm.verts).getCenter(new THREE.Vector3());
+    pm.verts.forEach(v => v.sub(c));
+    o.updateMatrixWorld();
+    const wc = c.clone().applyMatrix4(o.matrixWorld);
+    o.position.copy(wc);
+    rebuildMesh(o);
+  }
+  changed(); pushUndo('Orijini geometriye taşı');
+}
+function setSmooth(v) {
+  for (const o of S.selected) if (o.userData.kind === 'mesh') { o.userData.smooth = v; rebuildMesh(o); }
+  changed(); pushUndo(v ? 'Yumuşak gölgele' : 'Düz gölgele');
+}
+function clearTransform(kind) {
+  for (const o of S.selected) {
+    if (kind === 'g') o.position.set(0, 0, 0);
+    if (kind === 'r') o.rotation.set(0, 0, 0);
+    if (kind === 's') o.scale.set(1, 1, 1);
+  }
+  changed(); pushUndo({ g: 'Konumu sıfırla', r: 'Dönüşü sıfırla', s: 'Ölçeği sıfırla' }[kind]);
+}
+function applyModifiersPermanently(o) {
+  if (o.userData.kind !== 'mesh' || !o.userData.mods.length) return;
+  o.userData.pm = evaluated(o); o.userData.mods = [];
+  rebuildMesh(o); changed(); pushUndo('Düzenleyicileri uygula');
+}
+
+/* ---------- Düzenleme modu işlemleri ---------- */
+function needEdit() { if (S.mode !== 'edit') { toast('Bu işlem düzenleme modunda çalışır (Tab)'); return false; } return true; }
+function editDelete(kind) {
+  if (!needEdit()) return;
+  const o = S.active, pm = o.userData.pm;
+  if (!S.editSel.size) return;
+  kind = kind || (S.selectMode === 'face' ? 'faces' : 'verts');
+  if (kind === 'faces') PM.deleteFacesOnly(pm, S.editSel); else PM.deleteVerts(pm, S.editSel);
+  S.editSel.clear(); rebuildMesh(o); changed(); pushUndo('Sil');
+}
+function editExtrude() {
+  if (!needEdit()) return;
+  const o = S.active, pm = o.userData.pm;
+  const before = pm.clone(), beforeSel = new Set(S.editSel);
+  const r = PM.extrude(pm, S.editSel);
+  if (!r) return toast('Ekstrüzyon için yüz ya da kenar seçin');
+  S.editSel = r.sel; rebuildMesh(o); changed();
+  let axis = null;
+  if (r.dir) { o.updateMatrixWorld(); axis = r.dir.clone().transformDirection(o.matrixWorld); }
+  beginTransform('grab', {
+    axis, axisName: 'n', undoLabel: 'Ekstrüde',
+    onCancel: () => { o.userData.pm = before; S.editSel = beforeSel; rebuildMesh(o); changed(); },
+  });
+}
+function editInset(amount = 0.2) {
+  if (!needEdit()) return;
+  const o = S.active;
+  if (!PM.selectedFaces(o.userData.pm, S.editSel).length) return toast('İçe kaydırma için yüz seçin');
+  lastOp = { kind: 'inset', title: 'Yüzleri İçe Kaydır', base: o.userData.pm.clone(), sel: new Set(S.editSel), params: { amount }, id: o.userData.id };
+  runInset(); pushUndo('İçe kaydır'); renderLastOp();
+}
+function runInset() {
+  const o = S.active; o.userData.pm = lastOp.base.clone();
+  S.editSel = PM.insetFaces(o.userData.pm, new Set(lastOp.sel), THREE.MathUtils.clamp(lastOp.params.amount, 0, 1));
+  rebuildMesh(o); changed();
+}
+function editFill() {
+  if (!needEdit()) return;
+  const o = S.active;
+  if (!PM.fillFace(o.userData.pm, S.editSel)) return toast('Yüz oluşturmak için en az 3 köşe seçin');
+  rebuildMesh(o); changed(); pushUndo('Yüz oluştur');
+}
+function editMerge() {
+  if (!needEdit()) return;
+  const o = S.active, k = PM.mergeAtCenter(o.userData.pm, S.editSel);
+  if (k == null) return toast('Birleştirmek için en az 2 köşe seçin');
+  S.editSel = new Set(k >= 0 ? [k] : []); rebuildMesh(o); changed(); pushUndo('Merkezde birleştir');
+}
+function editSubdivide() {
+  if (!needEdit()) return;
+  const o = S.active;
+  if (!PM.selectedFaces(o.userData.pm, S.editSel).length) return toast('Bölmek için yüz seçin');
+  S.editSel = PM.subdivideSelected(o.userData.pm, S.editSel);
+  rebuildMesh(o); changed(); pushUndo('Böl');
+}
+function editFlip() {
+  if (!needEdit()) return;
+  PM.flipNormals(S.active.userData.pm, S.editSel.size ? S.editSel : null);
+  rebuildMesh(S.active); changed(); pushUndo('Normalleri çevir');
+}
+function editSelectLinked() {
+  if (!needEdit()) return;
+  S.editSel = PM.selectLinked(S.active.userData.pm, S.editSel);
+  rebuildEditOverlay(); changed(); pushUndo('Bağlıları seç');
+}
+
+/* ======================= Animasyon ======================= */
+function sortedKeys(o) { return Object.keys(o.userData.keys).map(Number).sort((a, b) => a - b); }
+function insertKey(objs = [...S.selected]) {
+  if (!objs.length) return toast('Anahtar kare için nesne seçin');
+  for (const o of objs) o.userData.keys[S.frame] = { p: o.position.toArray(), r: [o.rotation.x, o.rotation.y, o.rotation.z], s: o.scale.toArray() };
+  changed(); pushUndo('Anahtar kare ekle');
+  toast(`Kare ${S.frame}: anahtar eklendi`);
+}
+function deleteKey() {
+  let n = 0;
+  for (const o of S.selected) if (o.userData.keys[S.frame]) { delete o.userData.keys[S.frame]; n++; }
+  if (!n) return toast('Bu karede anahtar yok');
+  changed(); pushUndo('Anahtar kareyi sil');
+}
+function evaluateAnimation() {
+  const f = S.frame;
+  for (const o of S.objects) {
+    const ks = sortedKeys(o);
+    if (!ks.length) continue;
+    let a = ks[0], b = ks[ks.length - 1];
+    for (const k of ks) { if (k <= f) a = k; if (k >= f) { b = k; break; } }
+    const A = o.userData.keys[a], B = o.userData.keys[b];
+    let t = f <= a ? 0 : f >= b ? 1 : (f - a) / (b - a);
+    if (a === b) t = 0;
+    t = t * t * (3 - 2 * t); // Bezier benzeri yumuşak geçiş
+    const lerp = (x, y) => x.map((v, i) => v + (y[i] - v) * t);
+    o.position.fromArray(lerp(A.p, B.p));
+    const r = lerp(A.r, B.r); o.rotation.set(r[0], r[1], r[2]);
+    o.scale.fromArray(lerp(A.s, B.s));
+  }
+}
+function setFrame(f) {
+  S.frame = Math.round(THREE.MathUtils.clamp(f, -10000, 100000));
+  evaluateAnimation();
+  if (S.mode === 'edit') syncEditOverlayMatrix();
+  changed();
+}
+function jumpKey(dir) {
+  const all = new Set();
+  for (const o of (S.selected.size ? [...S.selected] : S.objects)) sortedKeys(o).forEach(k => all.add(k));
+  const ks = [...all].sort((a, b) => a - b);
+  const k = dir > 0 ? ks.find(k => k > S.frame) : ks.reverse().find(k => k < S.frame);
+  if (k !== undefined) setFrame(k);
+}
+let playClock = 0;
+function togglePlay() {
+  S.playing = !S.playing; playClock = performance.now();
+  $('#tl-play').textContent = S.playing ? '⏸' : '▶';
+  if (!S.playing) pushUndo('Kare değiştir');
+}
+
+/* ======================= Render ======================= */
+function getSceneCamera() { return S.objects.find(o => o.userData.id === S.sceneCamera && o.userData.kind === 'camera') || S.objects.find(o => o.userData.kind === 'camera'); }
+
+function renderImage() {
+  const camObj = getSceneCamera();
+  if (!camObj) return toast('Sahnede kamera yok — Ekle › Kamera');
+  if (T) confirmTransform();
+  const w = Math.round(S.render.w * S.render.scale / 100), h = Math.round(S.render.h * S.render.scale / 100);
+  const prevSel = new Set(S.selected); S.selected.clear();
+  const prevShade = S.shading, prevSize = renderer.getSize(new THREE.Vector2()), prevPR = renderer.getPixelRatio();
+  S.shading = 'rendered'; applyShading();
+  const hidden = [tcHelper, editOverlay, constraintLine].filter(o => o.visible);
+  hidden.forEach(o => (o.visible = false));
+  const src = camObj.userData.cam; camObj.updateMatrixWorld(true);
+  const cam = new THREE.PerspectiveCamera(src.fov, w / h, src.near, src.far);
+  src.matrixWorld.decompose(cam.position, cam.quaternion, cam.scale);
+  cam.layers.set(0);
+  const t0 = performance.now();
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  renderer.render(scene, cam);
+  const url = renderer.domElement.toDataURL('image/png');
+  renderer.setPixelRatio(prevPR);
+  renderer.setSize(prevSize.x, prevSize.y, false);
+  hidden.forEach(o => (o.visible = true));
+  prevSel.forEach(o => S.selected.add(o));
+  S.shading = prevShade; applyShading(); resize();
+  const ms = Math.round(performance.now() - t0);
+  const body = el('div');
+  const img = el('img'); img.src = url; body.append(img);
+  const row = el('div', 'btnrow');
+  const dl = el('button', null, 'PNG olarak indir'); dl.onclick = () => downloadURL(url, `render_${String(S.frame).padStart(4, '0')}.png`);
+  row.append(el('span', 'dim', `${w}×${h} • ${esc(camObj.name)} • kare ${S.frame} • ${ms} ms`), dl);
+  body.append(row);
+  openModal('Render Sonucu', body);
+}
+
+/* ======================= Dosya işlemleri ======================= */
+function downloadURL(url, name) { const a = el('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); }
+function downloadBlob(data, name, type) { const url = URL.createObjectURL(new Blob([data], { type })); downloadURL(url, name); setTimeout(() => URL.revokeObjectURL(url), 2000); }
+
+function newScene(empty = false) {
+  if (T) cancelTransform();
+  clearScene();
+  S.nextId = 1; S.frame = 1; S.cursor.set(0, 0, 0); S.mode = 'object'; S.editSel = new Set();
+  if (!empty) {
+    const cube = createObject({ kind: 'mesh', name: 'Küp', mesh: PM.makePrimitive('cube') });
+    createObject({ kind: 'light', name: 'Işık', p: [4.08, 1.0, 5.9], light: { type: 'point', power: 1000 } });
+    const cam = createObject({ kind: 'camera', name: 'Kamera', p: [7.36, -6.93, 4.96] });
+    const t = new THREE.PerspectiveCamera(); t.up.set(0, 0, 1); t.position.copy(cam.position); t.lookAt(0, 0, 0);
+    cam.quaternion.copy(t.quaternion);
+    S.sceneCamera = cam.userData.id;
+    S.selected.add(cube); S.active = cube;
+  }
+  Object.assign(nav, { target: new THREE.Vector3(), dist: 14, yaw: -62 * DEG, pitch: 26 * DEG, viewName: 'Kullanıcı', ortho: false, lookThrough: null });
+  nav.update();
+  applyShading(); syncModeUI();
+  lastOp = null; renderLastOp();
+  undo.stack = []; undo.idx = -1;
+  changed({ outliner: true }); pushUndo('Yeni sahne');
+}
+
+function saveProject() {
+  downloadBlob(JSON.stringify(serialize()), 'sahne.bicim.json', 'application/json');
+  toast('Proje indirildi (sahne.bicim.json)');
+}
+
+function exportGroup() {
+  const g = new THREE.Group();
+  g.rotation.x = -Math.PI / 2; // Z-yukarı → Y-yukarı
+  for (const o of S.objects) {
+    if (!o.visible || o.userData.kind !== 'mesh') continue;
+    const m = new THREE.Mesh(PM.toGeometry(evaluated(o), o.userData.smooth), o.material.clone());
+    Object.assign(m.material, { visible: true, transparent: o.userData.mat.opacity < 1, opacity: o.userData.mat.opacity, depthWrite: true, polygonOffset: false });
+    m.name = o.name; m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale);
+    g.add(m);
+  }
+  g.updateMatrixWorld(true);
+  return g;
+}
+async function exportGLB() {
+  const g = exportGroup();
+  if (!g.children.length) return toast('Dışa aktarılacak mesh yok');
+  const data = await new GLTFExporter().parseAsync(g, { binary: true });
+  downloadBlob(data, 'sahne.glb', 'model/gltf-binary');
+}
+function exportOBJ() {
+  const g = exportGroup();
+  if (!g.children.length) return toast('Dışa aktarılacak mesh yok');
+  downloadBlob(new OBJExporter().parse(g), 'sahne.obj', 'text/plain');
+}
+
+function importObject3D(root, baseName) {
+  root.updateMatrixWorld(true);
+  const yToZ = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+  const added = [];
+  root.traverse(m => {
+    if (!m.isMesh || !m.geometry?.attributes.position) return;
+    const pm = PM.fromBufferGeometry(m.geometry, yToZ.clone().multiply(m.matrixWorld));
+    const c = new THREE.Box3().setFromPoints(pm.verts).getCenter(new THREE.Vector3());
+    pm.verts.forEach(v => v.sub(c));
+    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+    const md = { ...MAT_DEFAULT };
+    if (mat?.color) md.color = '#' + mat.color.getHexString();
+    if (mat?.metalness !== undefined) md.metal = mat.metalness;
+    if (mat?.roughness !== undefined) md.rough = mat.roughness;
+    added.push(createObject({ kind: 'mesh', name: uniqueName(m.name || baseName), mesh: pm, p: c.toArray(), smooth: !!m.geometry.attributes.normal, mat: md }));
+  });
+  if (!added.length) return toast('Dosyada mesh bulunamadı');
+  S.selected.clear(); added.forEach(o => S.selected.add(o)); S.active = added[added.length - 1];
+  changed({ outliner: true }); pushUndo('İçe aktar');
+  toast(`${added.length} nesne içe aktarıldı`);
+}
+function openFile(accept) {
+  const inp = $('#file-input');
+  inp.accept = accept; inp.value = '';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    const name = f.name.toLowerCase(), base = f.name.replace(/\.[^.]+$/, '');
+    try {
+      if (name.endsWith('.json')) {
+        const data = JSON.parse(await f.text());
+        if (data.app !== 'bicim') throw new Error('Biçim proje dosyası değil');
+        undo.stack = []; undo.idx = -1;
+        deserialize(data); pushUndo('Proje aç'); toast('Proje açıldı: ' + f.name);
+      } else if (name.endsWith('.obj')) {
+        importObject3D(new OBJLoader().parse(await f.text()), base);
+      } else if (name.endsWith('.glb') || name.endsWith('.gltf')) {
+        const buf = name.endsWith('.glb') ? await f.arrayBuffer() : await f.text();
+        const gltf = await new GLTFLoader().parseAsync(buf, '');
+        importObject3D(gltf.scene, base);
+      } else toast('Desteklenmeyen dosya türü');
+    } catch (err) { console.error(err); toast('Dosya açılamadı: ' + err.message); }
+  };
+  inp.click();
+}
+
+/* ======================= Arayüz: menüler ======================= */
+let popup = null;
+function closePopup() { if (popup) { popup.el.remove(); popup.onClose?.(); popup = null; } }
+function showPopup(x, y, title, items, opts = {}) {
+  closePopup();
+  const p = el('div', 'popup');
+  if (title) p.append(el('div', 'pt', esc(title)));
+  const rows = [];
+  for (const it of items) {
+    if (it === '-') { p.append(el('div', 'ps')); continue; }
+    const r = el('div', 'pi' + (it.disabled ? ' disabled' : ''), `<span class="ic">${it.icon || ''}</span><span class="lb">${esc(it.label)}</span><span class="sc">${esc(it.key || '')}${it.sub ? ' ▸' : ''}</span>`);
+    r.addEventListener('pointerup', e => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      if (it.sub) { const rc = r.getBoundingClientRect(); const parent = popup; showPopup(rc.right - 4, rc.top - 4, it.label, it.sub); return; }
+      closePopup(); it.action?.();
+    });
+    r.addEventListener('pointerdown', e => e.stopPropagation());
+    if (it.sub) r.addEventListener('pointerenter', () => { /* alt menü tıkla açılır */ });
+    p.append(r); rows.push(r);
+  }
+  $('#popup-layer').append(p);
+  const w = p.offsetWidth, h = p.offsetHeight;
+  p.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+  p.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
+  popup = { el: p, onClose: opts.onClose };
+}
+document.addEventListener('pointerdown', e => { if (popup && !popup.el.contains(e.target) && !e.target.closest?.('[data-menu]')) closePopup(); }, true);
+document.addEventListener('click', e => { const b = e.target.closest?.('button'); if (b) b.blur(); });
+
+const addMeshItems = () => Object.entries(PM.PRIMITIVES).map(([k, v]) => ({ label: v.label, icon: '▲', action: () => addPrimitive(k) }));
+function menuItems(name) {
+  const edit = S.mode === 'edit';
+  switch (name) {
+    case 'file': return [
+      { label: 'Yeni', icon: '🗋', key: 'Ctrl N', action: () => newScene() },
+      { label: 'Yeni (boş sahne)', action: () => newScene(true) },
+      { label: 'Aç…', icon: '📂', key: 'Ctrl O', action: () => openFile('.json') },
+      { label: 'Kaydet (indir)', icon: '💾', key: 'Ctrl S', action: saveProject },
+      '-',
+      { label: 'İçe Aktar', sub: [
+        { label: 'Wavefront (.obj)', action: () => openFile('.obj') },
+        { label: 'glTF 2.0 (.glb/.gltf)', action: () => openFile('.glb,.gltf') }] },
+      { label: 'Dışa Aktar', sub: [
+        { label: 'Wavefront (.obj)', action: exportOBJ },
+        { label: 'glTF 2.0 (.glb)', action: exportGLB }] },
+    ];
+    case 'edit': return [
+      { label: 'Geri Al', key: 'Ctrl Z', action: doUndo, disabled: undo.idx <= 0 },
+      { label: 'Yinele', key: 'Ctrl Shift Z', action: doRedo, disabled: undo.idx >= undo.stack.length - 1 },
+      '-',
+      { label: 'Tümünü Seç', key: 'A', action: () => selectAll(true) },
+      { label: 'Seçimi Kaldır', key: 'Alt A', action: () => selectAll(false) },
+      { label: 'Seçimi Ters Çevir', key: 'Ctrl I', action: invertSelection },
+    ];
+    case 'add': return [
+      { label: 'Mesh', icon: '▲', sub: addMeshItems() },
+      { label: 'Işık', icon: '✹', disabled: edit, sub: [
+        { label: 'Nokta', action: () => addLight('point') }, { label: 'Güneş', action: () => addLight('sun') }, { label: 'Spot', action: () => addLight('spot') }] },
+      { label: 'Kamera', icon: '🎥', disabled: edit, action: addCamera },
+    ];
+    case 'object': return [
+      { label: 'Çoğalt', key: 'Shift D', action: duplicateSelected },
+      { label: 'Sil', key: 'X', action: deleteSelected },
+      { label: 'Birleştir', key: 'Ctrl J', action: joinSelected, disabled: edit },
+      '-',
+      { label: 'Dönüşümleri Uygula', key: 'Ctrl A', action: applyTransforms, disabled: edit },
+      { label: 'Orijini Geometriye Taşı', action: originToGeometry, disabled: edit },
+      { label: 'Konumu Sıfırla', key: 'Alt G', action: () => clearTransform('g'), disabled: edit },
+      { label: 'Dönüşü Sıfırla', key: 'Alt R', action: () => clearTransform('r'), disabled: edit },
+      { label: 'Ölçeği Sıfırla', key: 'Alt S', action: () => clearTransform('s'), disabled: edit },
+      '-',
+      { label: 'Yumuşak Gölgele', action: () => setSmooth(true) },
+      { label: 'Düz Gölgele', action: () => setSmooth(false) },
+      '-',
+      { label: 'Gizle', key: 'H', action: () => hideSelected() },
+      { label: 'Diğerlerini Gizle', key: 'Shift H', action: () => hideSelected(true) },
+      { label: 'Tümünü Göster', key: 'Alt H', action: unhideAll },
+      '-',
+      { label: 'Anahtar Kare Ekle', key: 'I', action: () => insertKey() },
+      { label: 'Anahtar Kareyi Sil', key: 'Alt I', action: deleteKey },
+    ];
+    case 'mesh': return [
+      { label: edit ? 'Nesne Moduna Geç' : 'Düzenleme Moduna Geç', key: 'Tab', action: () => setMode(edit ? 'object' : 'edit') },
+      '-',
+      { label: 'Ekstrüde', key: 'E', action: editExtrude, disabled: !edit },
+      { label: 'Yüzleri İçe Kaydır', key: 'I', action: () => editInset(), disabled: !edit },
+      { label: 'Böl', action: editSubdivide, disabled: !edit },
+      { label: 'Yüz Oluştur', key: 'F', action: editFill, disabled: !edit },
+      { label: 'Merkezde Birleştir', key: 'M', action: editMerge, disabled: !edit },
+      { label: 'Çoğalt', key: 'Shift D', action: duplicateSelected, disabled: !edit },
+      '-',
+      { label: 'Köşeleri Sil', key: 'X', action: () => editDelete('verts'), disabled: !edit },
+      { label: 'Yüzleri Sil', action: () => editDelete('faces'), disabled: !edit },
+      '-',
+      { label: 'Normalleri Çevir', action: editFlip, disabled: !edit },
+      { label: 'Bağlıları Seç', key: 'Ctrl L', action: editSelectLinked, disabled: !edit },
+    ];
+    case 'view': return [
+      { label: 'Tümünü Çerçevele', key: 'Home', action: frameAll },
+      { label: 'Seçiliyi Çerçevele', key: 'Numpad .', action: frameSelected },
+      '-',
+      { label: 'Kamera', key: 'Numpad 0', action: toggleCameraView },
+      { label: 'Ön', key: 'Numpad 1', action: () => nav.setView('front') },
+      { label: 'Sağ', key: 'Numpad 3', action: () => nav.setView('right') },
+      { label: 'Üst', key: 'Numpad 7', action: () => nav.setView('top') },
+      { label: 'Arka', key: 'Ctrl Numpad 1', action: () => nav.setView('back') },
+      { label: 'Sol', key: 'Ctrl Numpad 3', action: () => nav.setView('left') },
+      { label: 'Alt', key: 'Ctrl Numpad 7', action: () => nav.setView('bottom') },
+      { label: 'Perspektif / Ortografik', key: 'Numpad 5', action: toggleOrtho },
+      '-',
+      { label: 'İmleci Sıfırla ve Tümünü Gör', key: 'Shift C', action: () => { S.cursor.set(0, 0, 0); frameAll(); } },
+      { label: 'İmleci Seçiliye Taşı', action: () => { const p = selectionPivot(); if (p) S.cursor.copy(p); } },
+      { label: (grid.visible ? '✓ ' : '') + 'Zemin Izgarası', action: () => { grid.visible = !grid.visible; } },
+      { label: 'Kenar Panelini Aç/Kapat', key: 'N', action: () => document.body.classList.toggle('show-side') },
+    ];
+    case 'render': return [
+      { label: 'Görüntü İşle', icon: '📷', key: 'F12', action: renderImage },
+      { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
+    ];
+    case 'help': return [
+      { label: 'Klavye Kısayolları', key: 'F1', action: showHelp },
+      { label: 'Hakkında', action: () => openModal('Biçim hakkında', el('div', 'note', 'Biçim, tamamen tarayıcıda çalışan Blender benzeri bir 3B modelleme aracıdır. Kurulum ya da sunucu gerekmez; projeler tarayıcıda otomatik kaydedilir ve JSON olarak indirilebilir. Görselleştirme: three.js (MIT).')) },
+    ];
+  }
+  return [];
+}
+document.querySelectorAll('[data-menu]').forEach(b => {
+  b.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    const wasOpen = b.classList.contains('open');
+    closePopup();
+    document.querySelectorAll('[data-menu].open').forEach(x => x.classList.remove('open'));
+    if (wasOpen) return;
+    const r = b.getBoundingClientRect();
+    b.classList.add('open');
+    showPopup(r.left, r.bottom + 2, null, menuItems(b.dataset.menu), { onClose: () => b.classList.remove('open') });
+  });
+});
+
+function contextMenu(x, y) {
+  if (S.mode === 'edit') {
+    showPopup(x, y, { vert: 'Köşe', edge: 'Kenar', face: 'Yüz' }[S.selectMode] + ' Menüsü', [
+      { label: 'Ekstrüde', key: 'E', action: editExtrude },
+      { label: 'İçe Kaydır', key: 'I', action: () => editInset() },
+      { label: 'Böl', action: editSubdivide },
+      { label: 'Yüz Oluştur', key: 'F', action: editFill },
+      { label: 'Merkezde Birleştir', key: 'M', action: editMerge },
+      { label: 'Çoğalt', key: 'Shift D', action: duplicateSelected },
+      '-',
+      { label: 'Sil', key: 'X', action: () => editDelete() },
+      { label: 'Normalleri Çevir', action: editFlip },
+    ]);
+  } else {
+    showPopup(x, y, 'Nesne', [
+      { label: 'Yumuşak Gölgele', action: () => setSmooth(true) },
+      { label: 'Düz Gölgele', action: () => setSmooth(false) },
+      '-',
+      { label: 'Çoğalt', key: 'Shift D', action: duplicateSelected },
+      { label: 'Birleştir', key: 'Ctrl J', action: joinSelected },
+      { label: 'Anahtar Kare Ekle', key: 'I', action: () => insertKey() },
+      '-',
+      { label: 'Sil', key: 'X', action: deleteSelected },
+    ]);
+  }
+}
+
+/* ======================= Arayüz: alanlar ======================= */
+function numField(get, set, o = {}) {
+  const step = o.step ?? 0.1, prec = o.prec ?? 3, unit = o.unit || '';
+  const box = el('div', 'num' + (o.label ? ' labeled' : ''));
+  const show = () => {
+    const v = get();
+    box.innerHTML = (o.label ? `<span class="nl">${esc(o.label)}</span>` : '') + `<span>${(o.int ? Math.round(v) : (+v).toFixed(prec)) + unit}</span>`;
+  };
+  show();
+  const clamp = v => { if (o.min !== undefined) v = Math.max(o.min, v); if (o.max !== undefined) v = Math.min(o.max, v); return o.int ? Math.round(v) : v; };
+  let drag = null;
+  box.addEventListener('pointerdown', e => {
+    if (box.querySelector('input')) return;
+    e.preventDefault(); box.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, v0: +get(), moved: false };
+    box.dataset.active = '1';
+  });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 3) drag.moved = true;
+    if (drag.moved) {
+      let v = drag.v0 + dx * step * (e.shiftKey ? 0.1 : 1) * (o.int ? 0.1 : 1);
+      if (e.ctrlKey) v = Math.round(v / (step * 10)) * step * 10;
+      set(clamp(v)); show(); o.live?.();
+    }
+  });
+  box.addEventListener('pointerup', () => {
+    if (!drag) return;
+    const moved = drag.moved; drag = null; delete box.dataset.active;
+    if (moved) { o.commit?.(); return; }
+    // Tıklama: değer yazma
+    const inp = el('input'); inp.value = o.int ? Math.round(get()) : +(+get()).toFixed(6);
+    box.innerHTML = ''; box.append(inp); inp.focus(); inp.select();
+    const done = ok => {
+      if (ok) {
+        const txt = inp.value.replace(',', '.').trim();
+        let v = Number(txt);
+        if (isNaN(v) && /^[-+*/().\d\s]+$/.test(txt)) { try { v = Number(Function('"use strict";return (' + txt + ')')()); } catch { v = NaN; } }
+        if (!isNaN(v)) { set(clamp(v)); o.live?.(); o.commit?.(); }
+      }
+      show();
+    };
+    inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.onblur = null; done(false); } });
+    inp.onblur = () => done(true);
+  });
+  box.refresh = show;
+  return box;
+}
+function row(label, ...content) { const r = el('div', 'row'); r.append(el('label', null, esc(label))); const c = el('div'); c.append(...content); r.append(c); return r; }
+function vec3Row(label, obj, prop, o = {}) {
+  const r3 = el('div', 'col3');
+  const keyed = S.active && S.active.userData.keys[S.frame];
+  const animated = S.active && Object.keys(S.active.userData.keys).length;
+  ['X', 'Y', 'Z'].forEach((ax, i) => {
+    const k = 'xyz'[i];
+    const f = numField(() => (o.deg ? obj[prop][k] / DEG : obj[prop][k]), v => { obj[prop][k] = o.deg ? v * DEG : v; }, { ...o, label: ax, live: () => { if (S.mode === 'edit') syncEditOverlayMatrix(); changed(); }, commit: () => pushUndo(label) });
+    if (keyed) f.classList.add('keyed'); else if (animated) f.classList.add('animated');
+    r3.append(f);
+  });
+  return row(label, r3);
+}
+function section(title, build, closedKey) {
+  const s = el('div', 'sec' + (sectionClosed[closedKey || title] ? ' closed' : ''));
+  const h = el('div', 'st', `<span class="tg">${sectionClosed[closedKey || title] ? '▸' : '▾'}</span>${esc(title)}`);
+  h.onclick = () => { sectionClosed[closedKey || title] = !sectionClosed[closedKey || title]; dirty.props = true; };
+  const b = el('div', 'sb'); build(b);
+  s.append(h, b); return s;
+}
+const sectionClosed = {};
+function checkbox(get, set, label) {
+  const l = el('label', null); l.style.display = 'flex'; l.style.gap = '6px'; l.style.alignItems = 'center';
+  const c = el('input'); c.type = 'checkbox'; c.checked = !!get();
+  c.onchange = () => { set(c.checked); c.blur(); };
+  l.append(c, document.createTextNode(label)); return l;
+}
+function colorInput(get, set, commitLabel) {
+  const c = el('input'); c.type = 'color'; c.value = get();
+  c.oninput = () => set(c.value);
+  c.onchange = () => { pushUndo(commitLabel); c.blur(); };
+  return c;
+}
+function selectInput(options, get, set) {
+  const s = el('select'); s.style.width = '100%';
+  for (const [v, l] of options) { const o = el('option', null, esc(l)); o.value = v; s.append(o); }
+  s.value = get(); s.onchange = () => { set(s.value); s.blur(); }; return s;
+}
+
+/* ======================= Arayüz: sahne ağacı ======================= */
+function renderOutliner() {
+  const list = $('#outliner-list');
+  list.innerHTML = '';
+  list.append(el('div', 'ol-coll', '▾ 🗀 Sahne Koleksiyonu'));
+  for (const o of S.objects) {
+    const kind = o.userData.kind;
+    const r = el('div', 'ol-row' + (S.selected.has(o) ? ' sel' : '') + (o === S.active ? ' active' : '') + (o.visible ? '' : ' hidden'));
+    const icon = { mesh: '▲', light: '✹', camera: '🎥' }[kind];
+    const isSceneCam = kind === 'camera' && o.userData.id === S.sceneCamera;
+    r.innerHTML = `<span class="ic ${kind}">${icon}</span><span class="nm">${esc(o.name)}${o.userData.mods?.length ? ' <span class="dim">🔧</span>' : ''}${isSceneCam ? ' <span class="dim">(etkin kamera)</span>' : ''}</span><span class="eye" title="Görünürlük">${o.visible ? '👁' : '◌'}</span>`;
+    r.querySelector('.eye').addEventListener('click', e => { e.stopPropagation(); if (S.mode === 'edit' && o === S.active) return; setVisible(o, !o.visible); changed({ outliner: true }); pushUndo('Görünürlük'); });
+    r.addEventListener('click', e => {
+      if (S.mode === 'edit') { if (o !== S.active) toast('Önce nesne moduna dönün (Tab)'); return; }
+      if (!o.visible) return;
+      if (e.ctrlKey || e.shiftKey) { if (S.selected.has(o) && S.active === o) S.selected.delete(o); else { S.selected.add(o); S.active = o; } }
+      else selectOnly(o);
+      changed({ outliner: true }); pushUndo('Seç');
+    });
+    r.addEventListener('dblclick', () => {
+      const nm = r.querySelector('.nm'), inp = el('input'); inp.value = o.name;
+      nm.innerHTML = ''; nm.append(inp); inp.focus(); inp.select();
+      const done = ok => { const nn = inp.value.trim(); if (ok && nn && nn !== o.name) { o.name = uniqueName(nn); pushUndo('Yeniden adlandır'); } changed({ outliner: true }); };
+      inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.onblur = null; done(false); } });
+      inp.onblur = () => done(true);
+    });
+    list.append(r);
+  }
+}
+
+/* ======================= Arayüz: özellikler ======================= */
+const TABS = [
+  ['render', '📷', 'Render'], ['world', '🌐', 'Dünya'], ['object', '🟧', 'Nesne'],
+  ['modifiers', '🔧', 'Düzenleyiciler'], ['data', '▲', 'Nesne Verisi'], ['material', '⬤', 'Malzeme'],
+];
+function renderProps() {
+  const tabs = $('#prop-tabs'), body = $('#prop-body');
+  const o = S.active && S.selected.has(S.active) ? S.active : S.active;
+  const kind = o?.userData.kind;
+  const avail = TABS.filter(([k]) => {
+    if (k === 'modifiers' || k === 'material') return kind === 'mesh';
+    if (k === 'object' || k === 'data') return !!o;
+    return true;
+  });
+  if (!avail.find(t => t[0] === S.propTab)) S.propTab = o ? 'object' : 'render';
+  tabs.innerHTML = '';
+  for (const [k, ic, title] of avail) {
+    const b = el('button', k === S.propTab ? 'on' : '', ic); b.title = title;
+    if (k === 'data') b.textContent = { mesh: '▲', light: '💡', camera: '🎥' }[kind] || '▲';
+    b.onclick = () => { S.propTab = k; dirty.props = true; };
+    tabs.append(b);
+  }
+  const scroll = body.scrollTop;
+  body.innerHTML = '';
+  const tab = S.propTab;
+  if (tab === 'render') {
+    body.append(el('div', 'ph', '📷 Render'));
+    body.append(section('Çıktı', b => {
+      b.append(row('Çözünürlük X', numField(() => S.render.w, v => (S.render.w = v), { int: true, min: 16, max: 8192, step: 10, unit: ' px', commit: () => pushUndo('Çözünürlük') })));
+      b.append(row('Y', numField(() => S.render.h, v => (S.render.h = v), { int: true, min: 16, max: 8192, step: 10, unit: ' px', commit: () => pushUndo('Çözünürlük') })));
+      b.append(row('Oran', numField(() => S.render.scale, v => (S.render.scale = v), { int: true, min: 1, max: 200, step: 1, unit: ' %', commit: () => pushUndo('Çözünürlük oranı') })));
+      b.append(row('Kare aralığı', numField(() => S.start, v => (S.start = v), { int: true, label: 'Baş', step: 1, commit: () => pushUndo('Kare aralığı') })));
+      b.append(row('', numField(() => S.end, v => (S.end = v), { int: true, label: 'Son', step: 1, commit: () => pushUndo('Kare aralığı') })));
+      b.append(row('Kare hızı', numField(() => S.fps, v => (S.fps = v), { int: true, min: 1, max: 120, step: 1, unit: ' fps', commit: () => pushUndo('Kare hızı') })));
+    }));
+    body.append(section('Işıklandırma', b => {
+      b.append(row('', checkbox(() => S.render.shadows, v => { S.render.shadows = v; applyShading(); pushUndo('Gölgeler'); }, 'Gölgeler')));
+      const cams = S.objects.filter(x => x.userData.kind === 'camera');
+      b.append(row('Kamera', cams.length ? selectInput(cams.map(c => [c.userData.id, c.name]), () => S.sceneCamera, v => { S.sceneCamera = +v; changed({ outliner: true }); pushUndo('Etkin kamera'); }) : el('span', 'dim', 'Sahnede kamera yok')));
+    }));
+    const btn = el('button', null, '📷 Görüntü İşle (F12)'); btn.style.width = '100%'; btn.onclick = renderImage;
+    body.append(btn);
+  } else if (tab === 'world') {
+    body.append(el('div', 'ph', '🌐 Dünya'));
+    body.append(section('Yüzey', b => {
+      b.append(row('Renk', colorInput(() => S.world.color, v => { S.world.color = v; applyShading(); }, 'Dünya rengi')));
+      b.append(row('Güç', numField(() => S.world.strength, v => { S.world.strength = v; applyShading(); }, { min: 0, max: 20, step: 0.01, commit: () => pushUndo('Dünya gücü') })));
+      b.append(row('', checkbox(() => S.world.useEnv, v => { S.world.useEnv = v; applyShading(); pushUndo('Ortam ışığı'); }, 'Stüdyo ortam yansıması (HDRI)')));
+      b.append(el('div', 'note', 'Dünya ayarları “Render önizleme” görünümünde ve F12 çıktısında kullanılır.'));
+    }));
+  } else if (tab === 'object' && o) {
+    body.append(el('div', 'ph', `🟧 ${esc(o.name)}`));
+    body.append(section('Dönüşüm', b => {
+      b.append(vec3Row('Konum', o, 'position', { step: 0.05, prec: 3, unit: ' m' }));
+      b.append(vec3Row('Dönüş', o, 'rotation', { step: 1, prec: 1, deg: true, unit: '°' }));
+      b.append(vec3Row('Ölçek', o, 'scale', { step: 0.02, prec: 3 }));
+      const dims = el('div', 'note');
+      if (kind === 'mesh') {
+        const box = new THREE.Box3().setFromPoints(evaluated(o).verts), s = box.getSize(new THREE.Vector3()).multiply(o.scale);
+        dims.textContent = `Boyutlar: ${s.x.toFixed(3)} × ${s.y.toFixed(3)} × ${s.z.toFixed(3)} m`;
+        b.append(dims);
+      }
+    }));
+    body.append(section('Görünürlük', b => {
+      b.append(row('Ad', (() => { const i = el('input'); i.value = o.name; i.style.width = '100%'; i.onchange = () => { o.name = i.value.trim() || o.name; changed({ outliner: true }); pushUndo('Yeniden adlandır'); }; i.onkeydown = e => e.stopPropagation(); return i; })()));
+      b.append(row('', checkbox(() => o.visible, v => { setVisible(o, v); changed({ outliner: true }); pushUndo('Görünürlük'); }, 'Görünümde göster')));
+    }));
+    body.append(section('Animasyon', b => {
+      const ks = sortedKeys(o);
+      b.append(el('div', 'note', ks.length ? `Anahtar kareler: ${ks.join(', ')}` : 'Anahtar kare yok. Zaman çizelgesinde kare seçip I tuşuna basın.'));
+      const r = el('div', 'btnrow');
+      const add = el('button', null, '◆ Anahtar ekle'); add.onclick = () => insertKey([o]);
+      const del = el('button', null, 'Bu kareyi sil'); del.onclick = deleteKey;
+      const clr = el('button', null, 'Tümünü temizle'); clr.onclick = () => { o.userData.keys = {}; changed(); pushUndo('Animasyonu temizle'); };
+      r.append(add, del, clr); b.append(r);
+    }));
+  } else if (tab === 'modifiers' && o) {
+    body.append(el('div', 'ph', `🔧 Düzenleyiciler — ${esc(o.name)}`));
+    const addSel = selectInput([['', 'Düzenleyici ekle…'], ...Object.entries(PM.MODIFIERS).map(([k, v]) => [k, v.label])], () => '', v => {
+      if (!v) return;
+      o.userData.mods.push({ type: v, enabled: true, ...PM.MODIFIERS[v].defaults });
+      rebuildMesh(o); changed({ outliner: true }); pushUndo('Düzenleyici ekle');
+    });
+    body.append(addSel);
+    o.userData.mods.forEach((m, i) => {
+      const box = el('div', 'mod');
+      const h = el('div', 'mod-h');
+      const en = el('input'); en.type = 'checkbox'; en.checked = m.enabled !== false; en.title = 'Görünümde etkin';
+      en.onchange = () => { m.enabled = en.checked; rebuildMesh(o); pushUndo('Düzenleyici'); };
+      h.append(en, el('span', 'nm', esc(PM.MODIFIERS[m.type].label)));
+      const mk = (t, title, fn) => { const b = el('button', null, t); b.title = title; b.onclick = fn; h.append(b); };
+      const swap = j => { const a = o.userData.mods; [a[i], a[j]] = [a[j], a[i]]; rebuildMesh(o); changed(); pushUndo('Düzenleyici sırası'); };
+      if (i > 0) mk('↑', 'Yukarı', () => swap(i - 1));
+      if (i < o.userData.mods.length - 1) mk('↓', 'Aşağı', () => swap(i + 1));
+      mk('Uygula', 'Mesh’e kalıcı uygula', () => {
+        const before = o.userData.mods.slice(0, i + 1), after = o.userData.mods.slice(i + 1);
+        o.userData.pm = PM.applyModifiers(o.userData.pm, before); o.userData.mods = after;
+        rebuildMesh(o); changed({ outliner: true }); pushUndo('Düzenleyiciyi uygula');
+      });
+      mk('✕', 'Kaldır', () => { o.userData.mods.splice(i, 1); rebuildMesh(o); changed({ outliner: true }); pushUndo('Düzenleyiciyi kaldır'); });
+      const b = el('div', 'mod-b');
+      const live = () => rebuildMesh(o), commit = () => pushUndo('Düzenleyici ayarı');
+      if (m.type === 'subsurf') b.append(row('Seviye', numField(() => m.levels, v => (m.levels = v), { int: true, min: 0, max: 4, step: 1, live, commit })));
+      if (m.type === 'mirror') {
+        b.append(row('Eksen', selectInput([['x', 'X'], ['y', 'Y'], ['z', 'Z']], () => m.axis, v => { m.axis = v; live(); commit(); })));
+        b.append(row('', checkbox(() => m.merge, v => { m.merge = v; live(); commit(); }, 'Merkezdeki köşeleri birleştir')));
+      }
+      if (m.type === 'array') {
+        b.append(row('Adet', numField(() => m.count, v => (m.count = v), { int: true, min: 1, max: 200, step: 1, live, commit })));
+        const r3 = el('div', 'row3');
+        ['ox', 'oy', 'oz'].forEach((k, j) => r3.append(numField(() => m[k], v => (m[k] = v), { label: 'XYZ'[j], step: 0.02, live, commit })));
+        b.append(row('Göreli öteleme', r3));
+      }
+      if (m.type === 'solidify') b.append(row('Kalınlık', numField(() => m.thickness, v => (m.thickness = v), { step: 0.005, unit: ' m', live, commit })));
+      box.append(h, b);
+      body.append(box);
+    });
+    if (!o.userData.mods.length) body.append(el('div', 'note', 'Düzenleyiciler mesh’i bozmadan değiştirir: Yüzey Bölümleme ile yumuşatın, Ayna ile simetrik modelleyin, Dizi ile tekrarlayın.'));
+  } else if (tab === 'data' && o) {
+    if (kind === 'mesh') {
+      const pm = o.userData.pm;
+      body.append(el('div', 'ph', `▲ Mesh — ${esc(o.name)}`));
+      body.append(section('Gölgeleme', b => {
+        b.append(row('', checkbox(() => o.userData.smooth, v => { o.userData.smooth = v; rebuildMesh(o); pushUndo('Gölgeleme'); }, 'Yumuşak gölgeleme')));
+      }));
+      body.append(section('İstatistik', b => {
+        b.append(el('div', 'note', `Köşe: ${pm.verts.length} • Kenar: ${pm.edges().length} • Yüz: ${pm.faces.length}<br>Düzenleyicilerle: ${o.userData.evalCount.v} köşe, ${o.userData.evalCount.f} yüz` + (S.mode === 'edit' ? `<br>Seçili köşe: ${S.editSel.size}` : '')));
+      }));
+    } else if (kind === 'light') {
+      const L = o.userData.lightData;
+      body.append(el('div', 'ph', `💡 Işık — ${esc(o.name)}`));
+      body.append(section('Işık', b => {
+        const typeRow = el('div', 'group');
+        for (const [t, l] of [['point', 'Nokta'], ['sun', 'Güneş'], ['spot', 'Spot']]) {
+          const bt = el('button', L.type === t ? 'on' : '', l);
+          bt.onclick = () => { L.type = t; if (t === 'sun' && L.power > 100) L.power = 3; if (t !== 'sun' && L.power < 50) L.power = 1000; buildLight(o); changed(); pushUndo('Işık türü'); };
+          typeRow.append(bt);
+        }
+        b.append(row('Tür', typeRow));
+        b.append(row('Renk', colorInput(() => L.color, v => { L.color = v; o.userData.light.color.set(v); }, 'Işık rengi')));
+        const upd = () => { o.userData.light.intensity = L.type === 'sun' ? L.power : L.power * W2CD; };
+        b.append(row(L.type === 'sun' ? 'Güç' : 'Güç (W)', numField(() => L.power, v => { L.power = v; upd(); }, { min: 0, step: L.type === 'sun' ? 0.05 : 10, prec: L.type === 'sun' ? 2 : 0, commit: () => pushUndo('Işık gücü') })));
+        if (L.type === 'spot') {
+          b.append(row('Açı', numField(() => L.angle, v => { L.angle = v; }, { min: 1, max: 180, step: 0.5, prec: 1, unit: '°', live: () => { o.userData.light.angle = L.angle * DEG / 2; }, commit: () => { buildLight(o); pushUndo('Spot açısı'); } })));
+          b.append(row('Yumuşaklık', numField(() => L.blend, v => { L.blend = v; o.userData.light.penumbra = v; }, { min: 0, max: 1, step: 0.01, commit: () => pushUndo('Spot yumuşaklığı') })));
+        }
+        b.append(row('', checkbox(() => L.shadow, v => { L.shadow = v; applyShading(); pushUndo('Gölge'); }, 'Gölge düşür')));
+        b.append(el('div', 'note', 'Işıklar “Render önizleme” (☀) görünümünde ve F12 çıktısında etkindir. Güneş ve spot, nesnenin −Z yönüne bakar; döndürerek yönlendirin.'));
+      }));
+    } else if (kind === 'camera') {
+      const C = o.userData.camData;
+      body.append(el('div', 'ph', `🎥 Kamera — ${esc(o.name)}`));
+      body.append(section('Lens', b => {
+        const cam = o.userData.cam;
+        b.append(row('Görüş açısı', numField(() => C.fov, v => { C.fov = v; cam.fov = v; cam.updateProjectionMatrix(); }, { min: 1, max: 170, step: 0.2, prec: 1, unit: '°', commit: () => pushUndo('Görüş açısı') })));
+        b.append(row('Yakın kırpma', numField(() => C.near, v => { C.near = v; cam.near = v; cam.updateProjectionMatrix(); }, { min: 0.001, step: 0.01, commit: () => pushUndo('Kırpma') })));
+        b.append(row('Uzak kırpma', numField(() => C.far, v => { C.far = v; cam.far = v; cam.updateProjectionMatrix(); }, { min: 1, step: 1, prec: 1, commit: () => pushUndo('Kırpma') })));
+        const r = el('div', 'btnrow');
+        const act = el('button', null, 'Etkin kamera yap'); act.onclick = () => { S.sceneCamera = o.userData.id; changed({ outliner: true }); pushUndo('Etkin kamera'); };
+        const look = el('button', null, 'Kameradan bak'); look.onclick = () => { S.sceneCamera = o.userData.id; nav.lookThrough = o; nav.update(); syncCameras(); };
+        const fromView = el('button', null, 'Görünüme hizala'); fromView.title = 'Kamerayı mevcut görünüme taşı (Ctrl+Alt+Numpad 0)'; fromView.onclick = () => alignCameraToView(o);
+        r.append(act, look, fromView); b.append(r);
+      }));
+    }
+  } else if (tab === 'material' && o) {
+    const M = o.userData.mat;
+    body.append(el('div', 'ph', `⬤ Malzeme — ${esc(o.name)}`));
+    body.append(section('Yüzey (İlkeli BSDF)', b => {
+      const live = () => applyMaterial(o), commit = () => pushUndo('Malzeme');
+      b.append(row('Temel renk', colorInput(() => M.color, v => { M.color = v; live(); }, 'Malzeme rengi')));
+      b.append(row('Metalik', numField(() => M.metal, v => (M.metal = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Pürüzlülük', numField(() => M.rough, v => (M.rough = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Işıma rengi', colorInput(() => M.emissive, v => { M.emissive = v; live(); }, 'Işıma rengi')));
+      b.append(row('Işıma gücü', numField(() => M.emissiveStrength, v => (M.emissiveStrength = v), { min: 0, max: 100, step: 0.05, live, commit })));
+      b.append(row('Opaklık', numField(() => M.opacity, v => (M.opacity = v), { min: 0, max: 1, step: 0.01, live: () => { live(); applyShading(); }, commit })));
+    }));
+    body.append(section('Hazır malzemeler', b => {
+      const presets = [
+        ['Kil', { color: '#c9b8a6', metal: 0, rough: 0.9 }], ['Plastik kırmızı', { color: '#d0302b', metal: 0, rough: 0.35 }],
+        ['Altın', { color: '#ffc85a', metal: 1, rough: 0.25 }], ['Krom', { color: '#eeeeee', metal: 1, rough: 0.05 }],
+        ['Cam', { color: '#bfe6ff', metal: 0, rough: 0.05, opacity: 0.35 }], ['Neon', { color: '#111111', emissive: '#3ff0ff', emissiveStrength: 4 }],
+      ];
+      const r = el('div', 'btnrow');
+      for (const [n, p] of presets) {
+        const bt = el('button', null, esc(n));
+        bt.onclick = () => { Object.assign(M, { ...MAT_DEFAULT, ...p }); applyMaterial(o); applyShading(); changed(); pushUndo('Hazır malzeme'); };
+        r.append(bt);
+      }
+      b.append(r);
+      b.append(el('div', 'note', 'Malzemeyi görmek için ◐ (malzeme önizleme) ya da ☀ (render) görünümüne geçin.'));
+    }));
+  }
+  body.scrollTop = scroll;
+}
+
+function alignCameraToView(o) {
+  const c = nav.camera;
+  if (nav.lookThrough === o) return;
+  o.position.copy(c.position); o.quaternion.copy(c.quaternion);
+  o.userData.camData.fov = nav.persp.fov; o.userData.cam.fov = nav.persp.fov; o.userData.cam.updateProjectionMatrix();
+  changed(); pushUndo('Kamerayı görünüme hizala');
+}
+
+/* ======================= Son işlem paneli ======================= */
+function renderLastOp() {
+  const box = $('#lastop');
+  if (!lastOp) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = '';
+  const h = el('div', 'lo-head', '▾ ' + esc(lastOp.title));
+  h.onclick = () => { box.classList.toggle('collapsed'); h.textContent = (box.classList.contains('collapsed') ? '▸ ' : '▾ ') + lastOp.title; };
+  const b = el('div', 'lo-body');
+  if (lastOp.kind === 'add') {
+    for (const [k, v] of Object.entries(lastOp.params)) {
+      const isInt = Number.isInteger(PM.PRIMITIVES[lastOp.type].params[k]) && !['size', 'radius', 'depth', 'major'].includes(k);
+      b.append(row(PM.PARAM_LABELS[k] || k, numField(() => lastOp.params[k], nv => (lastOp.params[k] = nv), {
+        int: isInt, min: isInt ? 1 : 0.001, step: isInt ? 1 : 0.02, live: rerunLastOp, commit: () => replaceUndoTop(),
+      })));
+    }
+  } else if (lastOp.kind === 'inset') {
+    b.append(row('Miktar', numField(() => lastOp.params.amount, v => (lastOp.params.amount = v), { min: 0, max: 1, step: 0.005, live: rerunLastOp, commit: () => replaceUndoTop() })));
+  }
+  box.append(h, b);
+}
+function rerunLastOp() {
+  const o = S.objects.find(x => x.userData.id === lastOp.id);
+  if (!o) { lastOp = null; renderLastOp(); return; }
+  if (lastOp.kind === 'add') { o.userData.pm = PM.makePrimitive(lastOp.type, lastOp.params); rebuildMesh(o); changed(); }
+  else if (lastOp.kind === 'inset') runInset();
+}
+
+/* ======================= Zaman çizelgesi ======================= */
+const tlCanvas = $('#tl-canvas'), tlCtx = tlCanvas.getContext('2d');
+let tlFields = {};
+function setupTimelineFields() {
+  const mk = (id, get, set, label) => { const f = numField(get, set, { int: true, step: 1, label, live: () => changed(), commit: () => pushUndo(label) }); $(id).append(f); return f; };
+  tlFields.frame = mk('#tl-frame', () => S.frame, v => setFrame(v), 'Kare');
+  tlFields.start = mk('#tl-startf', () => S.start, v => (S.start = Math.min(v, S.end - 1)), 'Baş');
+  tlFields.end = mk('#tl-endf', () => S.end, v => (S.end = Math.max(v, S.start + 1)), 'Son');
+}
+function drawTimeline() {
+  const dpr = window.devicePixelRatio || 1, w = tlCanvas.clientWidth, h = tlCanvas.clientHeight;
+  if (tlCanvas.width !== w * dpr || tlCanvas.height !== h * dpr) { tlCanvas.width = w * dpr; tlCanvas.height = h * dpr; }
+  const c = tlCtx; c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#282828'; c.fillRect(0, 0, w, h);
+  const pad = 14, a = S.start, b = S.end, X = f => pad + ((f - a) / Math.max(1, b - a)) * (w - 2 * pad);
+  c.fillStyle = '#2f2f2f'; c.fillRect(X(a), 0, X(b) - X(a), h);
+  const span = b - a, stepOpts = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+  const step = stepOpts.find(s => (span / s) * 40 < w) || 1000;
+  c.font = '10px system-ui,sans-serif'; c.textAlign = 'center';
+  for (let f = Math.ceil(a / step) * step; f <= b; f += step) {
+    c.strokeStyle = '#3a3a3a'; c.beginPath(); c.moveTo(X(f) + 0.5, 16); c.lineTo(X(f) + 0.5, h); c.stroke();
+    c.fillStyle = '#9a9a9a'; c.fillText(f, X(f), 11);
+  }
+  // Anahtar kareler
+  const objs = S.selected.size ? [...S.selected] : [];
+  const keys = new Set(); objs.forEach(o => sortedKeys(o).forEach(k => keys.add(k)));
+  const ky = h / 2 + 8;
+  for (const k of keys) {
+    const x = X(k);
+    c.fillStyle = k === S.frame ? '#ffcc33' : '#d8d8d8'; c.strokeStyle = '#000';
+    c.beginPath(); c.moveTo(x, ky - 6); c.lineTo(x + 6, ky); c.lineTo(x, ky + 6); c.lineTo(x - 6, ky); c.closePath(); c.fill(); c.stroke();
+  }
+  // Geçerli kare
+  const fx = X(S.frame);
+  c.strokeStyle = '#4772b3'; c.lineWidth = 2; c.beginPath(); c.moveTo(fx, 0); c.lineTo(fx, h); c.stroke(); c.lineWidth = 1;
+  c.fillStyle = '#4772b3'; const tw = c.measureText(S.frame).width + 10;
+  c.beginPath(); c.roundRect(fx - tw / 2, 1, tw, 14, 4); c.fill();
+  c.fillStyle = '#fff'; c.fillText(S.frame, fx, 11.5);
+  tlFields.frame?.refresh(); tlFields.start?.refresh(); tlFields.end?.refresh();
+}
+{
+  let drag = false;
+  const toFrame = e => {
+    const r = tlCanvas.getBoundingClientRect(), pad = 14;
+    return Math.round(S.start + ((e.clientX - r.left - pad) / (r.width - 2 * pad)) * (S.end - S.start));
+  };
+  tlCanvas.addEventListener('pointerdown', e => { drag = true; tlCanvas.setPointerCapture(e.pointerId); setFrame(toFrame(e)); });
+  tlCanvas.addEventListener('pointermove', e => { if (drag) setFrame(toFrame(e)); });
+  tlCanvas.addEventListener('pointerup', () => { if (drag) { drag = false; pushUndo('Kare değiştir'); } });
+  $('#tl-play').onclick = togglePlay;
+  $('#tl-start').onclick = () => setFrame(S.start);
+  $('#tl-end').onclick = () => setFrame(S.end);
+  $('#tl-prevkey').onclick = () => jumpKey(-1);
+  $('#tl-nextkey').onclick = () => jumpKey(1);
+  $('#tl-key').onclick = () => insertKey();
+}
+
+/* ======================= Görünüm işlemleri ======================= */
+function frameObjects(objs) {
+  const box = new THREE.Box3();
+  for (const o of objs) {
+    if (o.userData.kind === 'mesh') { o.updateMatrixWorld(); box.expandByObject(o); }
+    else box.expandByPoint(o.getWorldPosition(new THREE.Vector3()));
+  }
+  if (box.isEmpty()) return;
+  nav.frameSphere(box.getBoundingSphere(new THREE.Sphere()));
+}
+function frameAll() { frameObjects(S.objects.filter(o => o.visible)); }
+function frameSelected() {
+  if (S.mode === 'edit' && S.editSel.size) {
+    const o = S.active, pts = [...S.editSel].map(i => o.userData.pm.verts[i].clone().applyMatrix4(o.matrixWorld));
+    const sp = new THREE.Sphere().setFromPoints(pts); sp.radius = Math.max(sp.radius, 0.5); nav.frameSphere(sp); return;
+  }
+  frameObjects([...S.selected]);
+}
+function toggleOrtho() { nav.exitCameraView(); nav.ortho = !nav.ortho; nav._autoOrtho = false; nav.update(); syncCameras(); }
+function toggleCameraView() {
+  if (nav.lookThrough) { nav.exitCameraView(); syncCameras(); return; }
+  const c = getSceneCamera();
+  if (!c) return toast('Sahnede kamera yok');
+  nav.lookThrough = c; nav.update(); syncCameras();
+}
+function syncCameras() {
+  const cam = nav.camera;
+  tc.camera = cam;
+  $('#nav-ortho').classList.toggle('on', nav.ortho && !nav.lookThrough);
+  $('#nav-cam').classList.toggle('on', !!nav.lookThrough);
+}
+
+/* ======================= Görünüm girişi (fare/dokunma) ======================= */
+let lastMouse = { x: innerWidth / 2, y: innerHeight / 2 };
+let navDrag = null, leftDown = null;
+const touches = new Map();
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => {
+  closePopup();
+  canvas.focus?.();
+  lastMouse = { x: e.clientX, y: e.clientY };
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) { leftDown = null; $('#boxsel').hidden = true; navDrag = { kind: 'touch' }; return; }
+  }
+  if (T) {
+    if (e.button === 0) confirmTransform();
+    else if (e.button === 2) cancelTransform();
+    e.preventDefault(); return;
+  }
+  if (e.button === 1 || (e.button === 0 && e.altKey)) {
+    e.preventDefault();
+    navDrag = { kind: e.shiftKey ? 'pan' : e.ctrlKey ? 'zoom' : 'orbit', x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId); return;
+  }
+  if (e.button === 2) {
+    if (e.shiftKey) placeCursor(e.clientX, e.clientY);
+    else contextMenu(e.clientX, e.clientY);
+    return;
+  }
+  if (e.button === 0) {
+    if (tc.axis !== null && tcHelper.visible) return; // gizmo tutamacı
+    if (S.tool === 'cursor') { placeCursor(e.clientX, e.clientY); return; }
+    leftDown = { x: e.clientX, y: e.clientY, shift: e.shiftKey, ctrl: e.ctrlKey, box: false };
+    canvas.setPointerCapture(e.pointerId);
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  lastMouse = { x: e.clientX, y: e.clientY };
+  if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+    const prev = [...touches.values()].map(p => ({ ...p }));
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2 && navDrag?.kind === 'touch') {
+      const now = [...touches.values()];
+      const d0 = Math.hypot(prev[0].x - prev[1].x, prev[0].y - prev[1].y), d1 = Math.hypot(now[0].x - now[1].x, now[0].y - now[1].y);
+      const mx = (now[0].x + now[1].x) / 2 - (prev[0].x + prev[1].x) / 2, my = (now[0].y + now[1].y) / 2 - (prev[0].y + prev[1].y) / 2;
+      if (d0 > 0) nav.zoom(d0 / d1);
+      nav.pan(mx, my, canvas.clientHeight);
+      syncCameras(); return;
+    }
+  }
+  if (T) { T.mouse = { x: e.clientX, y: e.clientY }; T.ctrl = e.ctrlKey; T.shift = e.shiftKey; updateTransform(); return; }
+  if (navDrag && navDrag.kind !== 'touch') {
+    const dx = e.clientX - navDrag.x, dy = e.clientY - navDrag.y;
+    navDrag.x = e.clientX; navDrag.y = e.clientY;
+    if (navDrag.kind === 'orbit') nav.orbit(dx, dy);
+    else if (navDrag.kind === 'pan') nav.pan(dx, dy, canvas.clientHeight);
+    else nav.zoom(Math.pow(1.01, dy));
+    syncCameras(); return;
+  }
+  if (leftDown) {
+    if (!leftDown.box && Math.hypot(e.clientX - leftDown.x, e.clientY - leftDown.y) > 5) leftDown.box = true;
+    if (leftDown.box) {
+      const r = vpBody.getBoundingClientRect(), b = $('#boxsel');
+      b.hidden = false;
+      Object.assign(b.style, { left: Math.min(e.clientX, leftDown.x) - r.left + 'px', top: Math.min(e.clientY, leftDown.y) - r.top + 'px', width: Math.abs(e.clientX - leftDown.x) + 'px', height: Math.abs(e.clientY - leftDown.y) + 'px' });
+    }
+  }
+});
+canvas.addEventListener('pointerup', e => {
+  touches.delete(e.pointerId);
+  if (navDrag) { if (navDrag.kind !== 'touch' || touches.size === 0) navDrag = null; return; }
+  if (!leftDown) return;
+  const d = leftDown; leftDown = null;
+  if (d.box) {
+    $('#boxsel').hidden = true;
+    boxSelect({ x0: Math.min(d.x, e.clientX), x1: Math.max(d.x, e.clientX), y0: Math.min(d.y, e.clientY), y1: Math.max(d.y, e.clientY) }, d.ctrl ? 'sub' : d.shift ? 'add' : 'set');
+    return;
+  }
+  if (S.mode === 'edit') { editClick(e.clientX, e.clientY, d.shift); return; }
+  const hit = pickObject(e.clientX, e.clientY);
+  if (hit) {
+    const o = hit.obj;
+    if (d.shift) {
+      if (S.selected.has(o) && S.active === o) { S.selected.delete(o); }
+      else { S.selected.add(o); S.active = o; }
+    } else selectOnly(o);
+  } else if (!d.shift) { S.selected.clear(); }
+  changed({ outliner: true }); pushUndo('Seç');
+});
+canvas.addEventListener('pointercancel', e => { touches.delete(e.pointerId); navDrag = null; leftDown = null; $('#boxsel').hidden = true; });
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (T) return;
+  if (e.ctrlKey && !e.deltaMode && Math.abs(e.deltaY) < 50) nav.zoom(Math.pow(1.01, e.deltaY)); // dokunmatik yüzey kıstırma
+  else if (e.shiftKey) nav.pan(-e.deltaY * 0.5, 0, canvas.clientHeight);
+  else if (e.ctrlKey) nav.pan(0, -e.deltaY * 0.5, canvas.clientHeight);
+  else nav.zoom(e.deltaY > 0 ? 1.1 : 1 / 1.1);
+  syncCameras();
+}, { passive: false });
+
+function placeCursor(x, y) {
+  const hit = pickObject(x, y);
+  if (hit) S.cursor.copy(hit.point);
+  else {
+    const ray = rayAt(x, y), p = new THREE.Vector3();
+    const plane = Math.abs(ray.direction.z) > 0.05 ? new THREE.Plane(new THREE.Vector3(0, 0, 1), 0) : new THREE.Plane().setFromNormalAndCoplanarPoint(nav.camera.getWorldDirection(new THREE.Vector3()), S.cursor);
+    if (ray.intersectPlane(plane, p)) S.cursor.copy(p);
+  }
+  changed();
+}
+
+// Gezinme düğmeleri (sürükle)
+function dragButton(btn, fn) {
+  let last = null;
+  btn.addEventListener('pointerdown', e => { e.stopPropagation(); btn.setPointerCapture(e.pointerId); last = { x: e.clientX, y: e.clientY }; });
+  btn.addEventListener('pointermove', e => { if (!last) return; fn(e.clientX - last.x, e.clientY - last.y); last = { x: e.clientX, y: e.clientY }; syncCameras(); });
+  btn.addEventListener('pointerup', () => { last = null; });
+}
+dragButton($('#nav-zoom'), (dx, dy) => nav.zoom(Math.pow(1.01, dy)));
+dragButton($('#nav-pan'), (dx, dy) => nav.pan(dx, dy, canvas.clientHeight));
+$('#nav-cam').onclick = toggleCameraView;
+$('#nav-ortho').onclick = toggleOrtho;
+const gizmo = new NavGizmo($('#navgizmo'), nav, syncCameras);
+
+/* ======================= Klavye ======================= */
+window.addEventListener('keydown', e => {
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+  if (!$('#modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
+  if (popup && e.key === 'Escape') { closePopup(); return; }
+  if (T) { if (transformKey(e)) e.preventDefault(); return; }
+  const k = e.key.toLowerCase(), code = e.code, ctrl = e.ctrlKey || e.metaKey, alt = e.altKey, shift = e.shiftKey;
+  const edit = S.mode === 'edit';
+  const handled = () => { e.preventDefault(); e.stopPropagation(); };
+
+  // Sayısal tuş takımı görünümleri
+  if (code.startsWith('Numpad')) {
+    const n = code.slice(6);
+    if (n === '1') nav.setView(ctrl ? 'back' : 'front');
+    else if (n === '3') nav.setView(ctrl ? 'left' : 'right');
+    else if (n === '7') nav.setView(ctrl ? 'bottom' : 'top');
+    else if (n === '5') toggleOrtho();
+    else if (n === '0') { if (ctrl && alt && S.active?.userData.kind === 'camera') alignCameraToView(S.active); else toggleCameraView(); }
+    else if (n === 'Decimal') frameSelected();
+    else if (n === '4') nav.orbit(-15 / 0.008 * DEG, 0);
+    else if (n === '6') nav.orbit(15 / 0.008 * DEG, 0);
+    else if (n === '8') nav.orbit(0, -15 / 0.008 * DEG);
+    else if (n === '2') nav.orbit(0, 15 / 0.008 * DEG);
+    else if (n === 'Add') nav.zoom(1 / 1.2);
+    else if (n === 'Subtract') nav.zoom(1.2);
+    else return;
+    syncCameras(); return handled();
+  }
+  if (ctrl) {
+    if (k === 'z' && shift) { doRedo(); return handled(); }
+    if (k === 'z') { doUndo(); return handled(); }
+    if (k === 'y') { doRedo(); return handled(); }
+    if (k === 's') { saveProject(); return handled(); }
+    if (k === 'o') { openFile('.json'); return handled(); }
+    if (k === 'n') { newScene(); return handled(); }
+    if (k === 'j') { joinSelected(); return handled(); }
+    if (k === 'a' && !edit) { applyTransforms(); return handled(); }
+    if (k === 'i') { invertSelection(); return handled(); }
+    if (k === 'l' && edit) { editSelectLinked(); return handled(); }
+    return;
+  }
+  switch (k) {
+    case 'tab': setMode(edit ? 'object' : 'edit'); return handled();
+    case 'f1': showHelp(); return handled();
+    case 'f12': renderImage(); return handled();
+    case 'home': frameAll(); syncCameras(); return handled();
+    case ' ': togglePlay(); return handled();
+    case 'escape': return;
+    case 'n': document.body.classList.toggle('show-side'); return handled();
+  }
+  if (k === 'a' && shift) { const r = canvas.getBoundingClientRect(); const m = lastMouse.x > r.left && lastMouse.y > r.top ? lastMouse : { x: r.left + 40, y: r.top + 40 }; showPopup(m.x, m.y, 'Ekle', menuItems('add')); return handled(); }
+  if (k === 'a') { selectAll(!alt); return handled(); }
+  if (k === 'z' && alt) { S.xray = !S.xray; applyShading(); return handled(); }
+  if (k === 'z' && !shift) { showPopup(lastMouse.x, lastMouse.y, 'Görünüm Gölgeleme', [['wire', 'Tel kafes', '◯'], ['solid', 'Katı', '●'], ['material', 'Malzeme önizleme', '◐'], ['rendered', 'Render önizleme', '☀']].map(([v, l, i]) => ({ label: l, icon: i, action: () => setShading(v) }))); return handled(); }
+  if (k === 'c' && shift) { S.cursor.set(0, 0, 0); frameAll(); syncCameras(); changed(); return handled(); }
+  if (k === 'd' && shift) { duplicateSelected(); return handled(); }
+  if (k === 'h') { if (alt) unhideAll(); else hideSelected(shift); return handled(); }
+  if (k === 'x' || k === 'delete') {
+    if (edit && k === 'x') showPopup(lastMouse.x, lastMouse.y, 'Sil', [{ label: 'Köşeler', action: () => editDelete('verts') }, { label: 'Yüzler', action: () => editDelete('faces') }]);
+    else deleteSelected();
+    return handled();
+  }
+  if (k === 'g' || k === 'r' || k === 's') {
+    if (alt && !edit) { clearTransform(k); return handled(); }
+    if (!edit && !S.selected.size) return;
+    beginTransform({ g: 'grab', r: 'rotate', s: 'scale' }[k]); return handled();
+  }
+  if (k === 'i') { if (edit) editInset(); else if (alt) deleteKey(); else insertKey(); return handled(); }
+  if (k === 'w') { setTool('select'); return handled(); }
+  if (edit) {
+    if (k === '1' || k === '2' || k === '3') { setSelectMode({ 1: 'vert', 2: 'edge', 3: 'face' }[k]); return handled(); }
+    if (k === 'e') { editExtrude(); return handled(); }
+    if (k === 'f') { editFill(); return handled(); }
+    if (k === 'm') { editMerge(); return handled(); }
+    if (k === 'l') { editSelectLinked(); return handled(); }
+  }
+  if (k === 'arrowright' && shift) { setFrame(S.end); return handled(); }
+  if (k === 'arrowleft' && shift) { setFrame(S.start); return handled(); }
+  if (k === 'arrowright') { setFrame(S.frame + 1); return handled(); }
+  if (k === 'arrowleft') { setFrame(S.frame - 1); return handled(); }
+  if (k === 'arrowup') { jumpKey(1); return handled(); }
+  if (k === 'arrowdown') { jumpKey(-1); return handled(); }
+});
+window.addEventListener('keyup', e => { if (T && (e.key === 'Control' || e.key === 'Shift')) { T.ctrl = e.ctrlKey; T.shift = e.shiftKey; updateTransform(); } });
+
+/* ======================= Araçlar, gölgeleme düğmeleri ======================= */
+function setTool(t) {
+  S.tool = t;
+  document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  updateGizmo(); updateHints();
+}
+function setShading(m) { S.shading = m; applyShading(); }
+document.querySelectorAll('[data-tool]').forEach(b => (b.onclick = () => setTool(b.dataset.tool)));
+document.querySelectorAll('[data-op]').forEach(b => (b.onclick = () => ({ extrude: editExtrude, inset: () => editInset(), subdivide: editSubdivide })[b.dataset.op]()));
+document.querySelectorAll('[data-shade]').forEach(b => (b.onclick = () => setShading(b.dataset.shade)));
+document.querySelectorAll('[data-sel]').forEach(b => (b.onclick = () => setSelectMode(b.dataset.sel)));
+$('#mode-select').onchange = e => setMode(e.target.value);
+$('#xray').onclick = () => { S.xray = !S.xray; applyShading(); };
+
+/* ======================= Modal, ipuçları, bildirim ======================= */
+function openModal(title, body) { $('#modal-title').textContent = title; const b = $('#modal-body'); b.innerHTML = ''; b.append(body); $('#modal').hidden = false; }
+function closeModal() { $('#modal').hidden = true; }
+$('#modal-close').onclick = closeModal;
+$('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
+let toastTimer = 0;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2200); }
+
+function updateHints() {
+  const H = (pairs) => pairs.map(([k, v]) => `<b>${k}</b>${v}`).join('');
+  $('#hints').innerHTML = S.mode === 'edit'
+    ? H([['Tık', 'Seç'], ['Sürükle', 'Kutu seç'], ['G/R/S', 'Dönüştür'], ['E', 'Ekstrüde'], ['I', 'İçe kaydır'], ['1/2/3', 'Köşe/Kenar/Yüz'], ['Tab', 'Nesne modu']])
+    : H([['Tık', 'Seç'], ['Orta tuş', 'Döndür'], ['Shift+Orta', 'Kaydır'], ['Shift+A', 'Ekle'], ['G/R/S', 'Dönüştür'], ['Tab', 'Düzenle'], ['F1', 'Kısayollar']]);
+}
+
+function showHelp() {
+  const groups = [
+    ['Görünüm', [['Orta tuş sürükle / Alt+Sol', 'Yörünge'], ['Shift+Orta tuş', 'Kaydır'], ['Tekerlek / Ctrl+Orta', 'Yakınlaştır'], ['Numpad 1 / 3 / 7', 'Ön / Sağ / Üst (Ctrl: ters)'], ['Numpad 5', 'Perspektif ↔ Ortografik'], ['Numpad 0', 'Kamera görünümü'], ['Numpad .', 'Seçiliyi çerçevele'], ['Home', 'Tümünü çerçevele'], ['Z', 'Gölgeleme menüsü'], ['Alt+Z', 'X-ışını'], ['Shift+Sağ tık', '3B imleci yerleştir'], ['Shift+C', 'İmleci sıfırla, tümünü gör']]],
+    ['Nesne Modu', [['Sol tık / Shift+tık', 'Seç / seçime ekle'], ['Sol sürükle', 'Kutu seçimi (Ctrl: çıkar)'], ['A / Alt+A', 'Tümünü seç / kaldır'], ['Shift+A', 'Ekle menüsü'], ['G / R / S', 'Taşı / Döndür / Ölçekle'], ['…sonra X / Y / Z', 'Eksene kısıtla'], ['…sonra sayı', 'Tam değer gir'], ['Alt+G / R / S', 'Sıfırla'], ['Shift+D', 'Çoğalt'], ['X / Delete', 'Sil'], ['H / Shift+H / Alt+H', 'Gizle / diğerlerini gizle / göster'], ['Ctrl+J', 'Birleştir'], ['Ctrl+A', 'Dönüşümleri uygula'], ['Sağ tık', 'Bağlam menüsü']]],
+    ['Düzenleme Modu', [['Tab', 'Mod değiştir'], ['1 / 2 / 3', 'Köşe / Kenar / Yüz seçimi'], ['E', 'Ekstrüde'], ['I', 'İçe kaydır'], ['F', 'Yüz oluştur'], ['M', 'Merkezde birleştir'], ['L / Ctrl+L', 'Bağlıları seç'], ['Ctrl+I', 'Seçimi ters çevir'], ['X', 'Sil menüsü']]],
+    ['Animasyon ve Dosya', [['I / Alt+I', 'Anahtar kare ekle / sil'], ['Boşluk', 'Oynat / durdur'], ['← / →', 'Önceki / sonraki kare'], ['↑ / ↓', 'Sonraki / önceki anahtar'], ['Ctrl+Z / Ctrl+Shift+Z', 'Geri al / yinele'], ['Ctrl+S / Ctrl+O', 'Projeyi indir / aç'], ['F12', 'Görüntü işle']]],
+  ];
+  const d = el('div', 'help-cols');
+  for (const [g, rows] of groups) {
+    const s = el('section'); s.append(el('h4', null, esc(g)));
+    const t = el('table', 'keys');
+    for (const [a, b] of rows) t.append(el('tr', null, `<td>${esc(a)}</td><td>${esc(b)}</td>`));
+    s.append(t); d.append(s);
+  }
+  d.append(el('div', 'note', 'Numpad’i olmayan klavyelerde sağ üstteki eksen gizmosuna tıklayın ya da sürükleyin. Dokunmatik ekranda iki parmakla yakınlaştırıp kaydırabilirsiniz.'));
+  openModal('Klavye Kısayolları', d);
+}
+
+/* ======================= Döngü ======================= */
+function resize() {
+  const w = vpBody.clientWidth, h = vpBody.clientHeight;
+  renderer.setSize(w, h, false);
+  outlineRes.set(w, h);
+  nav.resize(w, h);
+  syncCameras();
+}
+new ResizeObserver(resize).observe(vpBody);
+
+function updateInfo() {
+  const o = S.active;
+  $('#vp-info').innerHTML = `${esc(nav.label())}<br><span class="dim">(${S.frame}) Sahne Koleksiyonu | ${o ? esc(o.name) : '—'}</span>`;
+  let v = 0, f = 0;
+  for (const x of S.objects) if (x.visible && x.userData.kind === 'mesh') { v += x.userData.evalCount.v; f += x.userData.evalCount.f; }
+  const sel = S.mode === 'edit' ? `Köşe ${S.editSel.size}/${S.active.userData.pm.verts.length}` : `Nesne ${S.selected.size}/${S.objects.length}`;
+  $('#stats').textContent = `${sel}  •  Köşe ${v.toLocaleString('tr-TR')}  •  Yüz ${f.toLocaleString('tr-TR')}  •  Biçim 1.0`;
+}
+
+let lastT = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = now - lastT; lastT = now;
+  if (S.playing) {
+    const step = 1000 / S.fps;
+    if (now - playClock >= step) {
+      playClock += step * Math.floor((now - playClock) / step);
+      let f = S.frame + 1; if (f > S.end) f = S.start;
+      setFrame(f);
+    }
+  }
+  // Stüdyo ışığını görünüm kamerasına bağla
+  updateCamFrame();
+  const cam = nav.camera;
+  cam.updateMatrixWorld();
+  studioKey.position.copy(cam.position).add(new THREE.Vector3(2, 0, 4).applyQuaternion(cam.quaternion));
+  studioKey.target.position.copy(nav.target);
+  // İmleç görünüme dönük
+  cursorObj.position.copy(S.cursor);
+  cursorObj.quaternion.copy(cam.quaternion);
+  const cd = nav.ortho ? nav.dist * 0.15 : cam.position.distanceTo(S.cursor) * 0.06;
+  cursorObj.scale.setScalar(Math.max(0.01, cd));
+  if (S.mode === 'edit') syncEditOverlayMatrix();
+  for (const o of S.objects) if (o.userData.kind === 'camera') o.userData.icon.visible = nav.lookThrough !== o;
+  if (dirty.outliner) { renderOutliner(); dirty.outliner = false; }
+  if (dirty.props && !$('#prop-body [data-active]') && document.activeElement?.closest?.('#prop-body') == null) { renderProps(); dirty.props = false; }
+  drawTimeline();
+  updateInfo();
+  gizmo.draw();
+  gridMat.uniforms.camPos.value.copy(cam.position);
+  gridMat.uniforms.fadeDist.value = nav.ortho ? nav.dist * 4 : Math.max(30, Math.abs(cam.position.z) * 12 + nav.dist * 2);
+  for (const o of S.objects) if (o.userData.kind === 'light') {
+    // Işık simgesinin halkaları görünüme dönük
+    const bb = o.userData.billboard; o.getWorldQuaternion(bb.quaternion).invert().multiply(cam.quaternion);
+  }
+  renderer.render(scene, cam);
+}
+// Kamera görünümünde render karesini göster (dışı karartılır)
+function updateCamFrame() {
+  const f = $('#camframe');
+  if (!nav.lookThrough) { f.hidden = true; return; }
+  const vw = vpBody.clientWidth, vh = vpBody.clientHeight, ra = S.render.w / S.render.h;
+  const frac = nav.syncCamView(ra), h = vh * frac, w = h * ra;
+  f.hidden = false;
+  Object.assign(f.style, { width: w + 'px', height: h + 'px', left: (vw - w) / 2 + 'px', top: (vh - h) / 2 + 'px' });
+}
+
+/* ======================= Başlangıç ======================= */
+setupTimelineFields();
+updateHints();
+resize();
+let restored = false;
+try {
+  const saved = localStorage.getItem('bicim.autosave');
+  if (saved) { const data = JSON.parse(saved); if (data.app === 'bicim') { deserialize(data); pushUndo('Oturumu geri yükle'); restored = true; toast('Önceki oturum geri yüklendi'); } }
+} catch (err) { console.warn('Otomatik kayıt okunamadı', err); }
+if (!restored) newScene();
+syncCameras();
+requestAnimationFrame(loop);
+
+// Test ve hata ayıklama için
+window.bicim = { S, nav, scene, PM, addPrimitive, setMode, beginTransform, confirmTransform, renderImage, serialize, deserialize, newScene, setShading, editExtrude, selectAll, insertKey, setFrame, pushUndo, doUndo, doRedo, rebuildMesh, changed };

@@ -1,0 +1,39 @@
+# Biçim — tarayıcıda 3B modelleme
+
+Blender'ın iş akışından esinlenen, tamamen tarayıcıda çalışan bir 3B modelleme, animasyon ve render aracı.
+Kurulum, sunucu tarafı kod ya da internet bağlantısı gerekmez: three.js `vendor/` klasöründe yerel olarak gelir.
+
+## Çalıştırma
+
+ES modülleri `file://` üzerinden yüklenmediği için herhangi bir statik sunucu yeterlidir:
+
+```bash
+cd bicim && python3 -m http.server 8080
+```
+
+Ardından tarayıcıda `http://localhost:8080` adresini açın. Çalışmanız tarayıcıda otomatik kaydedilir (localStorage).
+
+## Özellikler
+
+| Alan | Neler var |
+|---|---|
+| Görünüm | Z-yukarı sahne, turntable yörünge, kaydırma, yakınlaştırma, Numpad görünümleri, perspektif/ortografik, kamera görünümü ve render karesi, eksen gizmosu, solan zemin ızgarası, 3B imleç |
+| Gölgeleme | Tel kafes, Katı (stüdyo ışığı), Malzeme önizleme (HDRI), Render önizleme (sahne ışıkları ve gölgeler), X-ışını |
+| Nesne modu | Tıkla/kutu seçimi, G/R/S modal dönüşümler (eksen kısıtı, sayısal giriş, Ctrl ile adım), Taşı/Döndür/Ölçekle gizmoları, çoğalt, sil, gizle/göster, birleştir (Ctrl+J), dönüşümleri uygula, orijini geometriye taşı, düz/yumuşak gölgeleme |
+| Ekle | Küp, düzlem, ızgara, daire, UV küre, ikoküre, silindir, koni, simit; nokta/güneş/spot ışık; kamera. “Son işlemi ayarla” paneliyle parametreler sonradan değişir |
+| Düzenleme modu | Köşe/kenar/yüz seçimi, görünürlük duyarlı seçim, kutu seçimi, G/R/S, ekstrüzyon (E), içe kaydırma (I), bölme, yüz oluşturma (F), merkezde birleştirme (M), silme, normalleri çevirme, bağlıları seçme |
+| Düzenleyiciler | Yüzey Bölümleme (Catmull-Clark), Ayna, Dizi, Kalınlaştır — sıralanabilir, açılıp kapatılabilir, kalıcı uygulanabilir |
+| Malzeme | İlkeli BSDF benzeri: temel renk, metalik, pürüzlülük, ışıma, opaklık ve hazır malzemeler |
+| Animasyon | Konum/dönüş/ölçek anahtar kareleri (I), zaman çizelgesi, oynatma, anahtarlar arası atlama |
+| Render | Etkin kameradan PNG çıktısı (F12), çözünürlük ve oran ayarları, dünya rengi/gücü, gölgeler |
+| Dosya | Proje kaydet/aç (.json), glTF (.glb) ve OBJ içe/dışa aktarma, 100 adımlık geri al/yinele |
+
+Tüm kısayollar uygulamada **F1** ile görülebilir.
+
+## Kod yapısı
+
+- `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)
+- `js/polymesh.js` — çokgen mesh veri yapısı, ilkel şekiller, düzenleyiciler ve düzenleme modu işlemleri
+- `js/viewport.js` — görünüm kamerası ve eksen gizmosu
+- `js/app.js` — sahne, seçim, dönüşümler, arayüz panelleri, animasyon, render, dosya işlemleri
+- `vendor/` — three.js r187 ve kullanılan eklentiler (MIT lisansı, `vendor/LICENSE`)
