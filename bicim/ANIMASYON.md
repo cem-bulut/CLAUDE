@@ -189,6 +189,38 @@ Karakter hiçbir zaman tamamen donmamalı.
   kullanılır. Yazılım renderında 4K karesi 1080p'den ≈4 kat yavaştır. Uzun 4K60 işler için gerçek GPU
   (`--gl gpu`) önerilir.
 
+## 10. Gerçekçi insan (`films/lib/insan.js`)
+
+Stilize karakter (bölüm 7) yuvarlak ilkellerle iyi çalışır. Gerçekçi bir yüz ise **sürekli bir yüzey**
+ister: ayrı küreler birleşim yerlerinde dikiş ve "oyuncak" görünümü verir.
+
+- **Heykel = SDF**: kafatası, alın, kaş kemeri, elmacık (ve kulağa uzanan kemeri), çiğneme kası, çene,
+  burun ve dudaklar elipsoit/kapsül olarak yazılır ve `smin` (yumuşak birleşim) ile kaynaştırılır.
+  Göz çukurları `smax` ile oyulur; kapaklar göz küresine yumuşakça sarılır. Ağ yüzeye ışın yürütmeyle
+  oturtulur; ince ayrıntılar (ağız çizgisi, filtrum, burun delikleri, nazolabiyal kıvrım, kapak kıvrımı)
+  yüzey normali yönünde ötelemedir.
+- **Önce kesitleri inceleyin**: yatay (z sabit) ve dikey (y sabit) SDF kesitlerini PNG'ye çizin. Ağız
+  hizasında kesit **U/at nalı** biçiminde olmalı. Kafatasına yapışık dar bir "burun" görüyorsanız yanak
+  dolgunluğu eksiktir (çiğneme kası + bukkal dolgu ekleyin).
+- **Oranlar** (yetişkin erkek, yaklaşık): baş eni ≈15 cm, elmacık arası ≈14 cm, çene açısı arası ≈10–12 cm,
+  ağız eni ≈5 cm, burun kanadı eni ≈3,5 cm, göz yarığı ≈2,8 cm, iris çapı ≈11,7 mm, burun ucunun üst
+  dudaktan çıkıntısı ≈2 cm, gözler başın dikey ortasında. Kulak, kaş ile burun tabanı arasındadır.
+- **Gözler**: iris göz akının önünde olmalı (göz akında iris açıklığı). Göz bebeği mat siyah, kornea çok
+  saydam ve yalnız yansıma için. Üst kapak irisin üst 1–2 mm'sini örter. Kapağın göz küresine düşürdüğü
+  gölgeyi kapakla birlikte hareket eden yarı saydam bir şeritle taklit edin: gölge haritası milimetrik
+  ayrıntıyı çözemez.
+- **Kıl**: kirpikler kapak kenarı eğrisinden köklenir, öne ve yukarı kıvrılır, ortada ve dışta uzundur.
+  Saç ve kaş şeritleri deriye **yatık** konur ve yansıması kısılır (`specular` ≈0), yoksa ince şeritler
+  Fresnel ile beyaz parlar. Saç dibine, saç çizgisi boyunca kırpılmış koyu bir katman konur.
+- **Deri bağlama (LBS)**: her köşe bir ya da iki kemiğe ağırlıkla bağlanır; geçişler eklem çevresinde
+  ≈1 cm'lik `smoothstep` ile yapılır. Parmaklar tek tüp olmalı; boğumda sırtta kemik çıkıntısı, avuç
+  tarafında kıvrım, boğum aralarında yastık. Omuz başı (deltoid) kol tüpünün gövdenin içinden kubbe
+  olarak başlamasıyla elde edilir.
+- **Jestler**: eli belirli bir noktaya (alın, çene, nesne) götürmek için açı tahmin etmeyin; `h.reach()`
+  ile sayısal çözün, sonra bilek ve önkol dönüşüyle avucun yönünü ayarlayın.
+- **Işık**: yüz için kısa ışıklandırma (anahtar ışık yüzün kameradan uzak yanında) hacmi gösterir.
+  Altın saatte alçak güneş, gökten mavi dolgu ve hafif bir yüz dolgusu yeterlidir.
+
 ## Kaynaklar
 
 - Blender Kılavuzu — F-Curves: <https://docs.blender.org/manual/en/2.90/editors/graph_editor/fcurves/introduction.html>, <https://docs.blender.org/manual/en/3.3/editors/graph_editor/fcurves/properties.html>
@@ -210,3 +242,6 @@ Karakter hiçbir zaman tamamen donmamalı.
 - Çam ormanı ve LOD kayalar: <https://www.udemy.com/course/creating-a-fir-and-pine-forest-in-blender/>
 - Kare hızı ve 180° obtüratör: <https://fiveable.me/advanced-cinematography/unit-1/frame-rates-shutter-angles/study-guide/hwxrSMctaGXKniFs>
 - 24'ten 60 fps'ye geçiş: <https://community.adobe.com/t5/character-animator-discussions/are-any-downsides-to-changing-fps-from-24-to-60/m-p/13010413>
+- Íñigo Quílez — SDF ilkelleri ve yumuşak birleşim (smooth min): <https://iquilezles.org/articles/distfunctions/>, <https://iquilezles.org/articles/smin/>
+- L. G. Farkas, *Anthropometry of the Head and Face* (2. bs., Raven Press, 1994): yüz ölçüleri
+- three.js — MeshPhysicalMaterial (specularIntensity, sheen): <https://threejs.org/docs/#api/en/materials/MeshPhysicalMaterial>
