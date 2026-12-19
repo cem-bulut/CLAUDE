@@ -105,7 +105,89 @@ for (let f = S; f <= E; f++) {
    ```bash
    node tools/render.mjs films/atesbocegi.js --frame 300 --width 640 --height 360 -o deneme.png
    node tools/render.mjs films/atesbocegi.js -o atesbocegi.mp4
+   node tools/render.mjs films/filiz.js --1080p -o filiz.mp4                      # 60 fps film
+   node tools/render.mjs films/filiz.js --engine path --spp 256 --frame 900 -o k.png   # ışın izlenmiş kare
    ```
+8. **Kalite listesi** (her film için): göz ışığı var mı, kırpma düzensiz mi, ayaklar kaymıyor mu,
+   karakter arka plandan ayrışıyor mu (kontur ışığı, değer farkı), her planda bir odak noktası var mı,
+   kesmeler hareket ortasında mı, ön/orta/arka plan katmanları dolu mu, uzun planlarda hareketli
+   bekleme var mı.
+
+## 7. Karakter: görünüş ve canlılık (`films/lib/karakter.js`)
+
+**Gözler** karakterin ruhudur. Gerçekçi göz katmanları (Blender göz eğitimlerindeki yapı):
+
+- **Göz akı**: hafif deri altı saçılımı (kırmızımsı), tamamen beyaz değil (`#f6f2ec`).
+- **İris**: göz akından taşan basık bir elipsoit. Kenarı doğal bir halka oluşturur, hafif ışıma alır.
+- **Göz bebeği**: irisin önünde, çok koyu.
+- **Kornea**: dışta kırılma indisi 1,33 olan saydam kabuk (`transmission:1, ior:1.33, clearcoat:1`).
+  Işın izlemede gerçek kırılma ve yansıma verir. Raster önizlemede küçük, sönük bir parıltı noktası
+  "göz ışığını" taklit eder. Bu nokta parlak olursa bloom ile patlar, sönük tutun.
+- **Kapaklar**: göz küresinden %10 büyük yarım küre kabuklar. Üst kapak Y ekseninde −58° (açık)
+  ile +88° (kapalı) arasında döner. Alt kapak az hareket eder. Göz aşağı bakınca üst kapak onu izler.
+
+**Göz kırpma**:
+
+- Kapanış 2–3 kare (24 fps'de), kısa tutuş, açılış 4–5 kare (açılış daha yavaştır).
+- Aralar düzensizdir (2,2–5 sn). Bazen çift kırpılır.
+- Her bakış değişiminde bir kırpma olur: beyin sıçrama sırasında kırpar.
+
+**Bakış**:
+
+- Önce **gözler** hedefe sıçrar (saccade: birkaç karede hızla varır ve durur).
+- **Baş** yaklaşık 0,3 sn gecikmeyle ve yumuşakça gelir. Açının %60'ını baş, kalanını gözler yapar.
+- Gözler hiç tam durmaz: çok küçük mikro hareketler ekleyin.
+
+**İfadeler**: göz kapağı açıklığı, alt kapak (gülümseyen gözler), kaş yüksekliği ve eğimi, ağız
+açıklığı/genişliği/köşeler. İfadeler `easeOutBack` ile hafif aşarak oturur. Şaşkınlık hızlı girer
+(0,12 sn). Mutluluk ve hayranlık yavaş girer (0,4–0,5 sn).
+
+**Yürüyüş döngüsü** (Richard Williams'ın temas–çöküş–geçiş–yükselme pozları):
+
+- Destek fazında ayak **yerde sabit kalır**. Ayak hızı kök hızına eşittir: faz = yol / (2·adım).
+- Salınım fazında ayak yükselir, öne gelir, iniş öncesi burnu kalkar.
+- Kalça adım başına iki kez iner ve kalkar: temasta en alçak, geçişte en yüksek. Destek bacağına
+  doğru yana salınır.
+- Kollar karşı bacakla salınır, biraz gecikmeyle (devam eden hareket).
+- Kalkış ve duruş rampalı olmalı: yürüme ağırlığı 0 → 1 → 0.
+- Bacaklar IK ile kalçadan ayağa yönelir ve gerektiğinde esner (çizgi film esnekliği).
+- Eğimli zeminde ayak yüksekliği `H(x,y)`'den alınır.
+
+**İkincil hareket**: baştaki filiz/anten **sönümlü yay** (≈2 Hz, sönüm oranı ≈0,2) olarak benzetilir.
+Kök ivmesinin tersine eğilir, durunca salınarak yerleşir. Benzetim saniye cinsinden yazılmalıdır ki
+24 ve 60 fps'de aynı davransın.
+
+**Hareketli bekleme**: nefes (0,28 Hz gövde ölçeği), yavaş baş sapmaları, ara sıra kırpma.
+Karakter hiçbir zaman tamamen donmamalı.
+
+## 8. Çevre ayrıntısı (`films/lib/doga.js`)
+
+Çevre sanatçılarının kuralları:
+
+- **Katmanlı yoğunluk**: ön planda ayrıntı (tek tek çimen yaprakları, çakıl, düşmüş yaprak), orta
+  planda kümeler (çiçek öbekleri, kayalar), arka planda kütle (orman silueti). Sis hava perspektifi verir.
+- **Tekrarı kırın**: her öğede boy, eğim, renk tonu çeşitliliği. Çimen 4 renk tonuna bölünmüş ayrı
+  meshlerdir.
+- **Kümeli dağıtım** (`clusters`): doğada bitkiler öbek halinde büyür. Düzgün rastgele dağılım yapay görünür.
+- **Okunabilirlik**: karakterin yürüdüğü patikada çimeni seyreltin ve kısaltın (`density`), yoksa
+  ayaklar kaybolur. Kahramanın etkileşeceği nesne (ana çiçek) elle, daha büyük ve doygun renkte yapılır.
+- **Ölçek ipuçları**: çakıl, çiçek, düşmüş yaprak sahnenin boyutunu okutur.
+- **Canlılık**: rüzgâr (`wind`) çimen ve çiçeklerde esinti cephesi olarak dalga dalga geçer. Havada
+  polen süzülür (`motes`). Polen ışıması düşük tutulmalı (≈1,5), yoksa kameraya yakın olanlar bloomla
+  büyük altıgenlere dönüşür.
+- **Maliyet**: rüzgâr her kare köşe deformasyonu demektir. Uzak çimende kapatın (`wind: null`).
+  Hareket farkedilmez, render süresi belirgin düşer.
+
+## 9. 60 fps ve 4K
+
+- **Doğrudan 60 fps canlandırma** (`scene({fps: 60})`): zamanlamayı saniye cinsinden yazın:
+  `const F = t => Math.round(t * 60) + 1`. Prosedürel her şey (yay, rüzgâr, göz) saniye tabanlı olmalı.
+- **24 fps animasyonu 60 fps'ye çıkarma**: `--out-fps 60` ya da `scene({outFps: 60})`. Anahtarlar ara
+  karelerde değerlendirilir. Obtüratör süresi otomatik ölçeklenir (180° kuralı: 1/(2·fps) sn).
+- **Hareket bulanıklığı**: 60 fps'de 180° obtüratör 1/120 sn'dir. 2 alt kare yeterlidir (24 fps'de 4–8).
+- **4K**: `--4k` (3840×2160). Bit hızı otomatik ölçeklenir (≈ g·y·fps·0,07 / 10⁶ Mbps). VP9 seviye 5.x
+  kullanılır. Yazılım renderında 4K karesi 1080p'den ≈4 kat yavaştır. Uzun 4K60 işler için gerçek GPU
+  (`--gl gpu`) önerilir.
 
 ## Kaynaklar
 
@@ -121,3 +203,10 @@ for (let f = S; f <= E; f++) {
 - BlenderNation — el kamerası: <https://www.blendernation.com/2020/01/06/animate-handheld-cameras-in-blender-lazy-tutorials/>
 - No Film School — kadraj ve kompozisyon: <https://www.nofilmschool.com/rules-of-cinematic-framing-and-composition>
 - Videomaker — kompozisyon: <https://www.videomaker.com/?p=17000>
+- Blender gerçekçi göz eğitimi: <https://en.wikibooks.org/wiki/Blender_3D:_Noob_to_Pro/Realistic_Eyes_In_Blender>
+- 3D World — kornea kırılması: <https://www.pressreader.com/australia/3d-world/20171004/283089889341778>
+- Poliigon — geometri düğümleriyle çevre dağıtımı: <https://www.blog.poliigon.com/blog/environment-scattering-with-geometry-nodes-in-blender>
+- Scatter5 — rüzgâr ve kümeler: <https://sites.google.com/view/scatter5docs/manual/example-files>
+- Çam ormanı ve LOD kayalar: <https://www.udemy.com/course/creating-a-fir-and-pine-forest-in-blender/>
+- Kare hızı ve 180° obtüratör: <https://fiveable.me/advanced-cinematography/unit-1/frame-rates-shutter-angles/study-guide/hwxrSMctaGXKniFs>
+- 24'ten 60 fps'ye geçiş: <https://community.adobe.com/t5/character-animator-discussions/are-any-downsides-to-changing-fps-from-24-to-60/m-p/13010413>

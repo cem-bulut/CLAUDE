@@ -1,0 +1,100 @@
+# Biçim: asistan için bilgi tabanı
+
+Biçim, tamamen tarayıcıda çalışan, Blender benzeri bir 3B modelleme, animasyon ve render uygulamasıdır.
+Kullanıcı Türkçe konuşur. Arayüz, belgeler ve kod yorumları Türkçedir. Amaç: bu programla, en
+güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumda biraz daha geliştirmek.
+
+## Önce bunları okuyun
+
+| Belge | İçerik |
+|---|---|
+| [ANIMASYON.md](ANIMASYON.md) | Animasyon zanaatı: eğriler, 12 ilke, kamera dili, ışık, son işlem. Karakter canlılığı (gözler, kırpma, bakış, ifadeler, yürüyüş, yay fiziği), çevre ayrıntısı, 60 fps/4K. Kalite listesi. Kaynaklar |
+| [ISIN.md](ISIN.md) | Işın izleme motoru: mimari, BSDF, NEE, gürültü giderme, kullanım, llvmpipe/SwiftShader bulgusu, sınırlamalar, yol haritası |
+| [BETIK.md](BETIK.md) | Betik API'si başvurusu, komut satırı render, `films/lib` kütüphaneleri |
+| [README.md](README.md) | Özellik listesi ve kod yapısı |
+
+Örnek filmler (betik + işlenmiş çıktı):
+
+- `films/fener.js`: ortam ve kamera.
+- `films/atesbocegi.js`: 24 fps karakter animasyonu, elle yapılmış.
+- `films/filiz.js`: 60 fps. Kütüphanelerle yapılmış, en güncel yöntem. **Yeni filme bundan başlayın.**
+
+## Ortam bilgileri (bulut kapsayıcısı)
+
+- Statik sunucu: `cd bicim && python3 -m http.server 8765`. Render aracının kendi sunucusu var, onun için gerekmez.
+- Playwright global kurulu: betikleri `NODE_PATH=$(npm root -g) node …` ile çalıştırın.
+- Başlıklı tarayıcı gerektiren testler için `xvfb-run -a -s "-screen 0 1920x1080x24" node test.js` kullanın.
+- `tools/render.mjs` varsayılan `--gl auto` ile Xvfb + **llvmpipe** kullanır. **SwiftShader yol
+  izleyiciyi yanlış derler** (beyaz/çöp çıktı). Kullanıcının GPU'lu makinesinde `--gl gpu` kullanılır.
+- Hız (4 çekirdek, llvmpipe):
+  - 1080p raster: ≈3,5–5 sn/kare.
+  - Işın izleme, 640×480, 64 spp: ≈36 sn.
+  - 1441 karelik 1080p60 film ≈ 1,5–2 saat sürer. Arka plan komut sınırı 2 saattir, bu yüzden
+    `--start/--end` ile parçalara bölüp `ffmpeg -f concat -c copy` ile birleştirin.
+- Chromium'un www.google.com isteklerinin proxy tarafından reddedilmesi zararsızdır.
+
+## Film yapım akışı (kanıtlanmış)
+
+1. Tek cümlelik hikâye. Saniye cinsinden plan listesi yazın: kamera, süre, eylem.
+2. `films/<ad>.js` dosyası:
+   - `scene({fps: 60})` ve `F = t => Math.round(t*60)+1`.
+   - Çevre `D.*` ile kurulur: arazi → çimen (patikada seyrek) → çiçek kümeleri → orman → kayalar →
+     çakıl → döküntü → polen.
+   - Elle yapılmış bir kahraman nesnesi ekleyin.
+3. Karakter: `createCharacter`, sonra `place/walk/look/expr/reach/hop/wave`, en sonda `bake(1, END, H)`.
+4. Kameralar: `camKeys` deseni (her 6–12 karede `p` + `aim` anahtarı). Takip planlarında karakterin
+   yönüne göre dik konum ve yumuşatılmış yön kullanın. `dof: {focus: karakter.head}`.
+5. Önizleme:
+   - `node tools/render.mjs films/<ad>.js --720p --frame N -o /scratch/fN.png` ile her plandan 1–2 kare alın.
+   - PIL ile kontak sayfası yapıp **görsel olarak inceleyin**.
+   - Kalite listesine göre düzeltin (ANIMASYON.md §6.8).
+6. Tam render arka planda alınır. Ardından kontak sayfası çıkarılır ve kullanıcıya gönderilir.
+7. Işın izlenmiş vitrin kareleri: `--engine path --spp 256 --frame N`.
+8. Uygulamadaki Render menüsüne "Örnek Film: …" girdisi ekleyin (`js/app.js`, `loadFilm`).
+
+## Öğrenilen dersler (hata yapmayın)
+
+- Göz parıltısı (emissive nokta) parlak olursa bloom onu büyük bir lekeye çevirir. ≈0,45'te tutun.
+- Polen/parçacık ışıması ≈1,5 ve en az `subdivisions: 1` olmalı. Kameraya yakın olanlar büyük altıgen olur.
+- Yanak gibi yüz yamaları baş yüzeyinin dışına taşarsa küpe gibi görünür. Yarıçap içinde kalsın.
+- İris disk (silindir) olursa kenarı korneadan taşar. Basık elipsoit kullanın.
+- Tekrarlanan Euler yaw anahtarlarında ±180° sarmalamayı açın, yoksa nesne ters döner.
+- Prosedürel yaylar ve yumuşatmalar saniye tabanlı olmalı: `1 - pow(k, 24/fps)`. Kare tabanlı
+  sabitler 60 fps'de farklı davranır.
+- Rüzgâr deformasyonu pahalıdır. Uzak çimende `wind: null`.
+- Ana kahraman nesnesine (çiçek, fener) kamera yakın plan girecekse onu elle, ayrıntılı yapın.
+- Arkadan çekilen planlarda yüz görünmez. Duygu anlarında kamerayı yüzün 30–60° önüne koyun ve el
+  sallama gibi jestlerde kameraya yakın kolu kullanın.
+- `api.mesh('cone')` parametrelerinde radius2 yok. Daralan boru için `D.tube` kullanın.
+- Denoiser: albedo yalnız ilk À-Trous adımında bölünmeli (`first`). Her adımda bölmek patlamaya yol açar.
+
+## Regresyon testleri
+
+`films/test/pt_test.js` Cornell kutusu ışın izleme testidir: cam, altın, kadife ve ışıyan panel içerir.
+
+```bash
+node tools/render.mjs films/test/pt_test.js --engine path --spp 64 --width 640 --height 480 --frame 1 -o pt.png
+```
+
+Arayüz akış testleri için Playwright betikleri yazın: menüleri açın, ✦ kipini seçin, malzeme
+hazırlarını uygulayın ve konsolda hata olmadığını doğrulayın.
+
+## Sürekli gelişim
+
+Her oturumun sonunda:
+
+1. Yeni öğrenilen teknikleri ANIMASYON.md ya da ISIN.md'ye kaynaklarıyla ekleyin.
+2. Yeni hataları/dersleri bu dosyanın "Öğrenilen dersler" bölümüne yazın.
+3. Yeniden kullanılabilir kodu `films/lib/` altına taşıyın.
+4. Değişiklikleri commit edip itin.
+
+Yol haritası:
+
+- Doku haritaları.
+- Hacimsel ışık huzmeleri.
+- ReSTIR.
+- Zamansal birikim + SVGF.
+- TLAS/BLAS ile animasyonda hızlı BVH.
+- Karakter için gerçek iskelet ve deri (skinning).
+- Dudak senkronu.
+- Ses kanalı.

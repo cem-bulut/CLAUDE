@@ -35,7 +35,14 @@ node tools/render.mjs films/fener.js --frame 180 -o kare.png
 node tools/render.mjs films/fener.js --start 1 --end 48 --width 640 --height 360 -o deneme.webm
 node tools/render.mjs films/fener.js --project fener.bicim.json   # yalnızca proje dosyası
 node tools/render.mjs sahne.bicim.json -o sahne.mp4               # uygulamada kaydedilmiş proje
+node tools/render.mjs films/filiz.js --1080p -o filiz.mp4         # 1920×1080 (--720p, --1440p, --4k)
+node tools/render.mjs films/atesbocegi.js --out-fps 60 -o a60.mp4  # 24 fps animasyonu 60 fps işle
+node tools/render.mjs films/filiz.js --engine path --spp 256 --frame 900 -o k.png
 ```
+
+`--gl auto|llvmpipe|swiftshader|gpu`: varsayılan Linux'ta Xvfb + llvmpipe'tır (ışın izleyici
+SwiftShader'da yanlış derleniyor, bkz. [ISIN.md](ISIN.md)). GPU'lu makinede `--gl gpu` kullanın.
+Uzun işleri `--start/--end` ile parçalara bölüp `ffmpeg -f concat -c copy` ile birleştirebilirsiniz.
 
 Gerekenler: Node 18+, Playwright (`npm i -D playwright && npx playwright install chromium`),
 MP4 için `ffmpeg`. Araç kendi küçük HTTP sunucusunu açar; ayrıca sunucu gerekmez.
@@ -50,7 +57,9 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 | İşlev | Açıklama |
 |---|---|
 | `clear()` | Boş sahne; dünya, kesmeler ve yazılar sıfırlanır |
-| `scene({start, end, fps, w, h, scale, shadows, mbps})` | Kare aralığı ve çıktı ayarları |
+| `scene({start, end, fps, w, h, scale, shadows, mbps, engine, spp, bounces, denoise, clamp, outFps})` | Kare aralığı ve çıktı ayarları. `engine: 'path'` ışın izleme ([ISIN.md](ISIN.md)), `outFps` çıktı kare hızı (ör. 24 fps animasyonu 60 fps olarak işler) |
+| `onFrame(fn)` | Her kare (kesirli olabilir) çağrılır: prosedürel animasyon, rüzgâr |
+| `deform(nesne, (rest, out) => …)` | Hızlı köşe deformasyonu (genelde `onFrame` içinde) |
 | `world({color, strength, env, fog, fogColor, sky})` | Gökyüzü rengi, ortam ışığı, stüdyo yansıması, üstel sis; `sky` ile prosedürel gök (aşağıya bakın) |
 | `post({...})` | Sinematik son işlem: `samples` (MSAA), `motionBlur` (alt kare sayısı), `shutter`, `bloom`, `bloomThreshold`, `bloomRadius`, `exposure` (EV), `contrast`, `saturation`, `temperature`, `tint`, `lift`/`gain` (`[r,g,b]`), `vignette`, `grain`, `enabled` |
 | `dof(kamera, {focus, fstop})` | Alan derinliği; `focus` metre ya da takip edilecek nesne |
@@ -59,7 +68,7 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 | `empty(seç)` | Görünmez pivot/ebeveyn (karakter iskeleti kurmak için) |
 | `mesh(tür, seç)` | İlkel şekil: `cube plane grid circle uvsphere icosphere cylinder cone torus`; `params` ile boyutlar (ör. `{radius, depth, vertices}`) |
 | `meshFrom(verts, faces, seç)` | Köşe `[[x,y,z],…]` ve yüz `[[i,j,k,…],…]` listesinden mesh; `{verts, faces}` nesnesi de olur |
-| `light(tür, seç)` | `point`, `sun`, `spot`; `power` (W, güneşte şiddet), `color`, `angle`, `blend`, `shadow` |
+| `light(tür, seç)` | `point`, `sun`, `spot`; `power` (W, güneşte şiddet), `color`, `angle`, `blend`, `shadow`, `radius` (yumuşak gölge, ışın izleme), `sunAngle` (güneş açısal çapı, derece), `shadowSize` |
 | `camera(seç)` | `fov` (dikey, derece), `near`, `far`, `active`, `dof: {focus, fstop}`; ilk kamera etkin olur |
 | `parent(çocuk, ebeveyn, dünyayıKoru=false)` | Hiyerarşi; çocuk ebeveynle birlikte hareket eder |
 | `aim(nesne, hedef)` | Kamerayı/ışığı hedef noktaya çevirir |
@@ -77,6 +86,7 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 (Euler, derece), `s` (sayı ya da `[x,y,z]`), `target` (bakılacak nokta), `parent`, `visible`.
 **Malzeme**: `color`, `metal`, `rough`, `emissive`, `emissiveStrength`, `opacity`,
 `blend: 'add'` (ışık huzmesi/parıltı için toplamalı karışım), `castShadow`, `smooth`,
+Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `sheenRough`, `transmission`, `ior`, `thickness`, `subsurface`, `subsurfaceColor`,
 `mods: [{type:'subsurf', levels:2}, {type:'mirror', axis:'x'}, {type:'array', count:5, ox:1.2}, {type:'solidify', thickness:0.05}]`.
 
 **Anahtar kare kanalları** (`key`): `p`, `rot`, `s`, `aim` (o karedeki konumdan hedefe bakış,
@@ -98,3 +108,32 @@ ya da birden çok parıltı için `glows: [...]`. Gök hem arka plan hem ortam a
 - Render sekmesi: **Kamera kesmeleri**, **Yazı kartları**, video bit hızı; **Ctrl+F12** animasyonu
   işler ve WebM olarak indirir. **Son işlem** bölümü hareket bulanıklığı, parlama ve renk ayarlarını;
   kamera verisi sekmesindeki **Alan derinliği** bölümü odak ve f-durağını düzenler. Dünya sekmesinde sis.
+
+## Kütüphaneler
+
+Filmler `films/lib/` altındaki yeniden kullanılabilir modülleri içe aktarabilir:
+
+```js
+import * as D from './lib/doga.js';
+import { createCharacter } from './lib/karakter.js';
+```
+
+**doga.js**:
+
+- Yardımcılar: `hills` (fbm tepeler, düz merkez), `terrain`, `ring`, `rect`, `clusters` (kümeli
+  dağıtım), `addPrim`, `tube`.
+- Bitki örtüsü: `grass` (kıvrık yapraklar, renk tonları, `density`, rüzgâr), `flowers`, `tree`,
+  `forest` (`'yayvan'` ya da `'çam'`).
+- Zemin ayrıntısı: `rocks` (yosunlu), `litter` (yaprak döküntüsü).
+- Hareket: `motes` (süzülen polen), `wind(api, mesh, ağırlıklar, {strength, freq, dir, gust})`.
+
+**karakter.js**: `createCharacter(api, {name, palette, fps, scale})` ifadeli bir karakter kurar ve
+katmanlı animasyon komutları verir. Komutlar kare cinsindendir. Hareket komutları bitiş karesini döndürür.
+
+- Yer ve hareket: `place(f, [x,y], yaw)`, `walk(f, yol, {speed, stride})`, `turn(f, yaw, süre)`,
+  `hop(f, hedef|null, {height, air})`.
+- Yüz ve bakış: `look(f0, f1, nokta | f => nokta)`, `expr(f, 'mutlu'|'şaşkın'|'meraklı'|'üzgün'|'kararlı'|'hayran'|'nötr', süre)`,
+  `blink(f)`.
+- Jestler: `wave(f, süre, taraf)`, `reach(f, süre, taraf)`, `cheer(f, süre)`.
+- `bake(f0, f1, H)`: tüm katmanları kare kare anahtarlara döker. Bunu en son çağırın.
+- Konum sorguları: `posAt(f, H, z)`, `yawAt(f)` (kamera takibi için).

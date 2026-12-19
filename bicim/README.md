@@ -23,9 +23,10 @@ Ardından tarayıcıda `http://localhost:8080` adresini açın. Çalışmanız t
 | Ekle | Küp, düzlem, ızgara, daire, UV küre, ikoküre, silindir, koni, simit; nokta/güneş/spot ışık; kamera. “Son işlemi ayarla” paneliyle parametreler sonradan değişir |
 | Düzenleme modu | Köşe/kenar/yüz seçimi, görünürlük duyarlı seçim, kutu seçimi, G/R/S, ekstrüzyon (E), içe kaydırma (I), bölme, yüz oluşturma (F), merkezde birleştirme (M), silme, normalleri çevirme, bağlıları seçme |
 | Düzenleyiciler | Yüzey Bölümleme (Catmull-Clark), Ayna, Dizi, Kalınlaştır — sıralanabilir, açılıp kapatılabilir, kalıcı uygulanabilir |
-| Malzeme | İlkeli BSDF benzeri: temel renk, metalik, pürüzlülük, ışıma, opaklık ve hazır malzemeler |
+| Malzeme | İlkeli BSDF benzeri: temel renk, metalik, pürüzlülük, ışıma, opaklık; vernik, kumaş parlaklığı (sheen), cam/su geçirgenliği ve kırılma, deri altı saçılımı; hazır malzemeler (Cam, Cilt, Kadife, Araba boyası, Su…) |
 | Animasyon | Konum/dönüş/ölçek, malzeme rengi/ışıması/opaklığı, ışık rengi/gücü ve kamera lensi anahtar kareleri; geçiş türleri (Blender'daki gibi otomatik sınırlı Bezier, yumuşak, doğrusal, sabit, hızlanan, yavaşlayan, geri tepme, elastik, sekme); gürültü (Noise) düzenleyicisiyle el kamerası; yol boyunca hareket; ebeveyn–çocuk hiyerarşisi (Ctrl+P); zaman çizelgesi ve oynatma |
-| Render | PNG (F12) ve **video** (Ctrl+F12, WebCodecs ile kare-doğru WebM), kamera kesmeleri, başlık/alt yazı/karartma kartları, sis, gölgeler, prosedürel gökyüzü; **sinematik son işlem**: MSAA, hareket bulanıklığı, alan derinliği (bokeh), parlama (bloom), pozlama ve renk derecelendirme, vinyet, film greni |
+| Işın izleme | GPU'da ilerlemeli yol izleyici (BVH, GGX/VNDF, cam kırılması, yumuşak gölgeler, alan derinliği, À-Trous gürültü giderme); görünümde gerçek zamanlı ✦ kipi ve render motoru olarak — bkz. [ISIN.md](ISIN.md) |
+| Render | 720p–**4K**, **60 fps** (doğrudan ya da 24→60 ara kare), PNG (F12) ve **video** (Ctrl+F12, WebCodecs ile kare-doğru WebM), kamera kesmeleri, başlık/alt yazı/karartma kartları, sis, gölgeler, prosedürel gökyüzü; **sinematik son işlem**: MSAA, hareket bulanıklığı, alan derinliği (bokeh), parlama (bloom), pozlama ve renk derecelendirme, vinyet, film greni |
 | Betik | JavaScript API'si ile sahne kurma ve canlandırma (Render › Betik Çalıştır…), komut satırından başsız render: `node tools/render.mjs films/fener.js -o fener.mp4` — bkz. [BETIK.md](BETIK.md) |
 | Dosya | Proje kaydet/aç (.json), glTF (.glb) ve OBJ içe/dışa aktarma, 100 adımlık geri al/yinele |
 
@@ -44,14 +45,24 @@ oturan küçük yaratık Pıt, bir ateşböceğinin peşine düşer ve sonunda b
 hazırlık, yaylanarak yerleşme, göz takibi, anten için yay fiziği, alan derinliği ve hareket bulanıklığı
 içerir. İşlenmiş hâli: `films/atesbocegi.mp4`. Kullanılan animasyon ilkeleri: [ANIMASYON.md](ANIMASYON.md).
 
+## Örnek film: Filiz (60 fps)
+
+`films/filiz.js` doğrudan 60 fps olarak canlandırılmış 24 saniyelik bir filmdir: sabah sisinde bir
+orman çayırında Filiz bir kelebeğin peşine düşer. Yeniden kullanılabilir iki kütüphaneyi gösterir:
+`films/lib/karakter.js` (göz kapakları, kornea, ifadeler, IK'lı yürüyüş döngüsü, sıçramalı bakış,
+yay fiziği) ve `films/lib/doga.js` (rüzgârda dalgalanan çimen, çiçekler, orman, kayalar, polen).
+İşlenmiş hâli: `films/filiz.mp4` (1920×1080, 60 fps).
+
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)
 - `js/polymesh.js` — çokgen mesh veri yapısı, ilkel şekiller, düzenleyiciler ve düzenleme modu işlemleri
 - `js/viewport.js` — görünüm kamerası ve eksen gizmosu
 - `js/app.js` — sahne, seçim, dönüşümler, arayüz panelleri, animasyon, render, dosya işlemleri, betik API'si (`window.bicim.api`)
+- `js/pathtracer.js` — GPU yol izleyici ve À-Trous gürültü giderici (bkz. [ISIN.md](ISIN.md))
 - `js/post.js` — son işlem: MSAA, hareket bulanıklığı birikimi, alan derinliği, bloom, renk derecelendirme
 - `js/webm.js` — WebCodecs video kodlayıcı ve küçük WebM yazıcı
 - `tools/render.mjs` — komut satırı render aracı (Playwright + ffmpeg)
-- `films/` — betikle yapılmış örnek filmler ve çıktıları
-- `vendor/` — three.js r187 ve kullanılan eklentiler (MIT lisansı, `vendor/LICENSE`)
+- `films/` — betikle yapılmış örnek filmler ve çıktıları; `films/lib/` karakter ve doğa kütüphaneleri; `films/test/` ışın izleme deney sahneleri
+- `CLAUDE.md` — bu projede çalışacak yapay zekâ asistanı için bilgi tabanı ve çalışma yöntemi
+- `vendor/` — three.js r187, three-mesh-bvh 0.10.1 ve kullanılan eklentiler (MIT lisansı, `vendor/LICENSE*`)

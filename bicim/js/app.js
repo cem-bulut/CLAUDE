@@ -406,6 +406,7 @@ function serialize() {
 function clearScene() {
   for (const o of S.objects) { o.removeFromParent(); o.geometry?.dispose(); }
   S.objects = []; S.selected.clear(); S.active = null;
+  frameHooks.length = 0;
 }
 
 function deserialize(data, keepView = true) {
@@ -1398,8 +1399,12 @@ function evalKeys(o, f, keys, ks) {
     }
   }
 }
+// Betik kancaları: her kare değerlendirmesinden sonra çağrılır (rüzgâr, su, prosedürel deformasyon).
+// Proje dosyasına kaydedilmez; betikten (film dosyasından) kurulan sahnelerde çalışır.
+const frameHooks = [];
 function evaluateAnimation(f = S.frame) {
   for (const o of S.objects) evaluateObject(o, f);
+  for (const h of frameHooks) { try { h(f); } catch (err) { console.error('Kare kancası hatası', err); } }
 }
 function setFrame(f) {
   S.frame = Math.round(THREE.MathUtils.clamp(f, -10000, 100000));
@@ -1891,6 +1896,7 @@ function menuItems(name) {
       { label: 'Betik Çalıştır…', icon: '⌨', action: scriptUI },
       { label: 'Örnek Film: Fener', icon: '🌊', action: () => loadFilm('films/fener.js') },
       { label: 'Örnek Film: Ateşböceği', icon: '✨', action: () => loadFilm('films/atesbocegi.js') },
+      { label: 'Örnek Film: Filiz (60 fps)', icon: '🌱', action: () => loadFilm('films/filiz.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];
@@ -2917,6 +2923,15 @@ const api = {
   THREE, PM, S, DEG,
   /** Sahneyi boşaltır (dünya, kesmeler ve yazılar sıfırlanır). */
   clear() { newScene(true); return api; },
+  /** Her kare için çağrılacak işlev: fn(kare). Kare kesirli olabilir (60 fps çıktı, hareket bulanıklığı).
+   *  Geometriyi değiştirmek için api.deform kullanın. */
+  onFrame(fn) { frameHooks.push(fn); return api; },
+  /** Hızlı köşe deformasyonu: rest = başlangıç köşeleri, fn(rest, out) out dizisini doldurur. */
+  deform(obj, fn) {
+    const o = findObj(obj), pm = o.userData.pm;
+    if (!o.userData.restVerts) o.userData.restVerts = pm.verts.map(v => v.clone());
+    fn(o.userData.restVerts, pm.verts); rebuildMesh(o); return api;
+  },
   /** İlkel şekil: cube, plane, grid, circle, uvsphere, icosphere, cylinder, cone, torus */
   mesh(type, opt = {}) {
     const info = PM.PRIMITIVES[type];
