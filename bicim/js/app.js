@@ -347,6 +347,7 @@ function applyMaterial(obj) {
   m.clearcoat = d.clearcoat || 0; m.clearcoatRoughness = d.clearcoatRough ?? 0.05;
   m.sheen = d.sheen || 0; m.sheenColor.set(d.sheenColor || '#ffffff'); m.sheenRoughness = d.sheenRough ?? 0.5;
   m.transmission = d.transmission || 0; m.ior = d.ior ?? 1.45; m.thickness = d.thickness ?? 0.5;
+  m.specularIntensity = d.specular ?? 1;   // yansıma şiddeti (saç teli gibi ince yüzeylerde kısılır)
   // Yüzey altı saçılma yaklaşımı: ışığın yüzeyin altından sızdığı yumuşak, renkli "sarma" aydınlatma
   const sss = d.subsurface || 0;
   if ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor) {
@@ -1898,6 +1899,7 @@ function menuItems(name) {
       { label: 'Örnek Film: Ateşböceği', icon: '✨', action: () => loadFilm('films/atesbocegi.js') },
       { label: 'Örnek Film: Filiz (60 fps)', icon: '🌱', action: () => loadFilm('films/filiz.js') },
       { label: 'Örnek Film: Çırak (60 fps)', icon: '🔮', action: () => loadFilm('films/cirak.js') },
+      { label: 'Örnek Film: Deniz — gerçekçi insan (60 fps)', icon: '🧑', action: () => loadFilm('films/deniz.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];
@@ -2918,7 +2920,7 @@ function applyCommon(o, opt) {
   return o;
 }
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
-const MAT_KEYS = ['color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor'];
+const MAT_KEYS = ['color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular'];
 
 const api = {
   THREE, PM, S, DEG,

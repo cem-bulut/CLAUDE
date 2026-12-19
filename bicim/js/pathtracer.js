@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { MeshBVH, MeshBVHUniformStruct, FloatVertexAttributeTexture, SAH, BVHShaderGLSL } from '../vendor/three-mesh-bvh.module.js';
 
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-const MAT_TEXELS = 6, LIGHT_TEXELS = 4, TEX_W = 1024;
+const MAT_TEXELS = 7, LIGHT_TEXELS = 4, TEX_W = 1024;
 
 export const PT_DEFAULTS = { spp: 64, bounces: 5, denoise: true, clamp: 8, dofScale: 2 };
 
@@ -49,12 +49,12 @@ vec2 rand2(){ return vec2(rand(), rand()); }
 float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 struct Mat { vec3 color; float opacity; vec3 emissive; float rough; float metal; float flags; float ior; float transmission;
-             float clearcoat; float ccRough; float sheen; float sheenRough; vec3 sheenColor; float thickness; vec3 sssColor; float sss; };
+             float clearcoat; float ccRough; float sheen; float sheenRough; vec3 sheenColor; float thickness; vec3 sssColor; float sss; float spec; };
 Mat getMat(float id){
   uint b = uint(id + 0.5) * ${MAT_TEXELS}u; Mat m;
-  vec4 a = texelFetch1D(matTex, b), c = texelFetch1D(matTex, b + 1u), d = texelFetch1D(matTex, b + 2u), e = texelFetch1D(matTex, b + 3u), f = texelFetch1D(matTex, b + 4u), g = texelFetch1D(matTex, b + 5u);
+  vec4 a = texelFetch1D(matTex, b), c = texelFetch1D(matTex, b + 1u), d = texelFetch1D(matTex, b + 2u), e = texelFetch1D(matTex, b + 3u), f = texelFetch1D(matTex, b + 4u), g = texelFetch1D(matTex, b + 5u), k = texelFetch1D(matTex, b + 6u);
   m.color = a.rgb; m.opacity = a.a; m.emissive = c.rgb; m.rough = c.a; m.metal = d.x; m.flags = d.y; m.ior = d.z; m.transmission = d.w;
-  m.clearcoat = e.x; m.ccRough = e.y; m.sheen = e.z; m.sheenRough = e.w; m.sheenColor = f.rgb; m.thickness = f.a; m.sssColor = g.rgb; m.sss = g.a;
+  m.clearcoat = e.x; m.ccRough = e.y; m.sheen = e.z; m.sheenRough = e.w; m.sheenColor = f.rgb; m.thickness = f.a; m.sssColor = g.rgb; m.sss = g.a; m.spec = k.x;
   return m;
 }
 bool isAdd(Mat m){ return mod(m.flags, 2.0) > 0.5; }
@@ -150,7 +150,7 @@ float sheenD(float NoH, float r){ float a = max(r * r, 0.07), inv = 1.0 / a, s2 
 struct Lobes { float pd, ps, pc; };
 Lobes lobes(Mat m, float NoV){
   vec3 f0 = mix(vec3(0.04), m.color, m.metal);
-  float s = lum(F_Schlick(f0, NoV)), d = (1.0 - m.metal) * max(lum(m.color), 0.05), c = m.clearcoat * 0.25;
+  float s = lum(F_Schlick(f0, NoV)) * mix(m.spec, 1.0, m.metal), d = (1.0 - m.metal) * max(lum(m.color), 0.05), c = m.clearcoat * 0.25;
   s = max(s, 0.05); float t = s + d + c; Lobes l; l.pd = d / t; l.ps = s / t; l.pc = c / t; return l;
 }
 // f·cosθ ve karma olasılık yoğunluğu
@@ -159,7 +159,7 @@ void evalBSDF(Mat m, vec3 n, vec3 V, vec3 L, out vec3 f, out float pdf){
   float NoL = dot(n, L), NoV = max(dot(n, V), 1e-4); if (NoL <= 0.0) return;
   vec3 H = normalize(V + L); float NoH = max(dot(n, H), 0.0), VoH = max(dot(V, H), 0.0);
   float a = max(m.rough * m.rough, 0.002), ac = max(m.ccRough * m.ccRough, 0.002);
-  vec3 f0 = mix(vec3(0.04), m.color, m.metal), F = F_Schlick(f0, VoH);
+  vec3 f0 = mix(vec3(0.04), m.color, m.metal), F = F_Schlick(f0, VoH) * mix(m.spec, 1.0, m.metal);   // yansıma şiddeti (specular)
   float D = D_GGX(NoH, a), G1v = G1(NoV, a);
   vec3 spec = F * D * G1v * G1(NoL, a) / (4.0 * NoV);           // ·NoL içerilmiş
   vec3 diff = (1.0 - m.metal) * (1.0 - F) * m.color / PI * NoL;
@@ -401,7 +401,8 @@ export class PathTracer {
         M.metalness ?? 0, flags, M.ior ?? 1.5, M.transmission ?? 0,
         M.clearcoat ?? 0, Math.max(0.02, M.clearcoatRoughness ?? 0.05), M.sheen ?? 0, M.sheenRoughness ?? 0.5,
         sc.r, sc.g, sc.b, M.thickness ?? 0,
-        ...new THREE.Color(M.userData.sssColor || '#ff6a4a').toArray(), M.userData.sss || 0]);
+        ...new THREE.Color(M.userData.sssColor || '#ff6a4a').toArray(), M.userData.sss || 0,
+        M.specularIntensity ?? 1, 0, 0, 0]);
       return i;
     };
     const matIds = meshes.map(matOf);

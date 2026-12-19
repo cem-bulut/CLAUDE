@@ -18,6 +18,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/fener.js`: ortam ve kamera.
 - `films/atesbocegi.js`: 24 fps karakter animasyonu, elle yapılmış.
 - `films/filiz.js`: 60 fps. Kütüphanelerle yapılmış, en güncel yöntem. **Yeni filme bundan başlayın.**
+- `films/deniz.js`: gerçekçi insan (`lib/insan.js`), deri bağlama, sayısal kol çözümü.
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -72,6 +73,20 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   öldürür: çıktı **bembeyaz** olur ve günlükte `VALIDATE_STATUS false` görünür. `render.mjs` artık
   `--disable-gpu-watchdog` ile açılıyor. Beyaz kare görürseniz önce bunu kontrol edin.
 - Uzun render'ı asla dönüştürme (ffmpeg) aşamasında öldürmeyin. Parçaları `.webm` olarak alıp sonra birleştirin.
+- Gerçekçi insan (`films/lib/insan.js`): baş, ilkel cisimlerin üst üste konmasıyla değil, **SDF heykel + ışın
+  yürütme** ile yapılır. Şekli ağa dökmeden önce yatay/dikey SDF kesitlerini PNG olarak çizip inceleyin
+  (yanak çukuru, "burun ucu" gibi hatalar kesitte hemen görünür). Işın yürütme dıştan içe yapılmalı.
+- Göz: iris, göz akının **önünde** olmalı. Göz akına iris için açıklık bırakın, yoksa gözler bembeyaz görünür.
+- İnce şeritler (saç teli, kaş, kirpik) Fresnel yansımasıyla **beyaza** döner. Bunlarda `specular: 0–0,1`
+  kullanın. Kaş ve saç şeritlerini deriye yatık yerleştirin: deriye dik şerit önden görünmez.
+- Kirpikleri kapak kenarı eğrisinden köklendirin. Kapak kabuğunun yayından köklendirilirse yukarıda yüzer.
+- Saç dibi katmanı yüz yüz seçilirse kenarı basamaklı olur. Yüzleri saç çizgisi boyunca kırpın.
+- Ayrı parçalı parmaklar dikiş gösterir. Her parmak tek tüp olmalı ve eklem kemiklerine yumuşak ağırlıkla bağlanmalı
+  (`addSkinBone`). `finish()` her `boneList` kemiğini sıfıra anahtarladığı için ek kemikler oraya eklenmez.
+- El pozunu açıyla tahmin etmeyin. `h.reach()` ile hedef noktaya sayısal çözüm yapın.
+- Sahne betikleri yalnız kendi klasöründen ya da kökten içe aktarabilir. `films/test/` içindeki sahne `../lib`
+  kullanamaz, bu yüzden test sahnelerini `films/` altına koyun.
+- Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri
 
@@ -100,6 +115,6 @@ Yol haritası:
 - ReSTIR.
 - Zamansal birikim + SVGF.
 - TLAS/BLAS ile animasyonda hızlı BVH.
-- Karakter için gerçek iskelet ve deri (skinning).
+- Yüz ifadeleri için şekil anahtarları (blend shapes) ve dudak hareketi.
 - Dudak senkronu.
 - Ses kanalı.

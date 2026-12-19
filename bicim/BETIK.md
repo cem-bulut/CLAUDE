@@ -86,7 +86,7 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 (Euler, derece), `s` (sayı ya da `[x,y,z]`), `target` (bakılacak nokta), `parent`, `visible`.
 **Malzeme**: `color`, `metal`, `rough`, `emissive`, `emissiveStrength`, `opacity`,
 `blend: 'add'` (ışık huzmesi/parıltı için toplamalı karışım), `castShadow`, `smooth`,
-Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `sheenRough`, `transmission`, `ior`, `thickness`, `subsurface`, `subsurfaceColor`,
+Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `sheenRough`, `transmission`, `ior`, `thickness`, `subsurface`, `subsurfaceColor`, `specular` (yansıma şiddeti, varsayılan 1; saç teli ve kirpikte 0–0,1),
 `mods: [{type:'subsurf', levels:2}, {type:'mirror', axis:'x'}, {type:'array', count:5, ox:1.2}, {type:'solidify', thickness:0.05}]`.
 
 **Anahtar kare kanalları** (`key`): `p`, `rot`, `s`, `aim` (o karedeki konumdan hedefe bakış,
@@ -116,6 +116,7 @@ Filmler `films/lib/` altındaki yeniden kullanılabilir modülleri içe aktarabi
 ```js
 import * as D from './lib/doga.js';
 import { createCharacter } from './lib/karakter.js';
+import { createHuman } from './lib/insan.js';
 ```
 
 **doga.js**:
@@ -137,3 +138,23 @@ katmanlı animasyon komutları verir. Komutlar kare cinsindendir. Hareket komutl
 - Jestler: `wave(f, süre, taraf)`, `reach(f, süre, taraf)`, `cheer(f, süre)`.
 - `bake(f0, f1, H)`: tüm katmanları kare kare anahtarlara döker. Bunu en son çağırın.
 - Konum sorguları: `posAt(f, H, z)`, `yawAt(f)` (kamera takibi için).
+
+**insan.js**: `createHuman(api, {name, fps, skin, hair, hair2, brows, iris, iris2, lips, sweater, trousers, boots})`
+gerçekçi oranlı bir yetişkin kurar (Z yukarı, yüz +x, boy ≈1,76 m). `SKIN_TONES` hazır ten renkleridir.
+
+- Baş: SDF heykelden (elipsoit ve kapsüllerin yumuşak birleşimi) ışın yürütmeyle çıkarılan ağ. Gerçek göz
+  yarığı, ayrı dudak ağı, kulak, tel tel saç (≈22 bin şerit), kaş, alt/üst kirpik.
+- Gözler: göz akı, lifli iris, göz bebeği, kornea, karünkül; üst kapak kabuğu kırpmada ve bakışta iner.
+- Gövde: kemik empty'leri (`pelvis, spine, chest, neck, head, upperArm/forearm/hand.L|R, thigh/shin/foot.L|R`)
+  ve doğrusal karışımlı deri bağlama (LBS). Parmaklar tek parça tüp olup boğumlarından bükülür.
+- Komutlar (kare cinsinden, zincirlenebilir):
+  - `place(f, [x,y,z], yaw)`, `torso(f, {bend, side, twist})`
+  - `arm(L|'R', f, {raise, forward, twist, elbow, wrist, wristSide, foreTwist})`, `leg(L, f, {forward, out, knee, ankle})`
+  - `reach(L, f, [x,y,z], {wrist, wristSide, foreTwist, twistBias})`: avucu karakterin yerel uzayındaki
+    noktaya götüren omuz/dirsek açılarını sayısal olarak çözer. `solveArm` yalnız açıları döndürür.
+  - `fingers(L, f, {curl, spread, thumb})`: 0 gevşek, 1 yumruk.
+  - `lookAt(f0, f1, nokta | f => nokta, {headAmount})`, `blink(f, süre)`.
+  - `finish(f0, f1, {breath, idle})`: en sonda çağırın. Nefes, salınım, kendiliğinden kırpma, sakkad,
+    bakışı izleyen kapaklar ve deri bağlama kancası eklenir.
+- Kamera odağı için `dof: { focus: h.bones.head }` kullanın. Örnek: `films/deniz.js`; test sahneleri
+  `films/insan_test.js` (yüz/beden kameraları) ve `films/insan_poz.js` (poz/deri testi).
