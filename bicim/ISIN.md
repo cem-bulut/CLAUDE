@@ -65,6 +65,13 @@ makinede `--gl gpu` en hızlısıdır (ışın izleme ve 4K için önerilir).
 
 - Cornell kutusu, 640×480: 64 spp ≈ 36 sn.
 - `filiz.js`, 1080p raster, 2 alt kare hareket bulanıklığı: ≈ 3,7 sn/kare.
+- `filiz.js`, 4K (3840×2160) raster: ≈ 17–20 sn/kare.
+- `filiz.js`, 1280×720 ışın izleme, 64 spp (≈735 bin üçgen): ≈ 470 sn. Çıktı: `films/filiz_isin_1070.png`.
+
+**İkinci bulgu, GPU gözetimcisi**: Büyük sahnede tek bir tam ekran geçiş llvmpipe'ta ≈10 sn sürer.
+Chromium'un GPU gözetimcisi bunu askıda sanıp bağlamı öldürür. Sonuç bembeyaz kare ve konsolda
+`Shader Error … VALIDATE_STATUS false` olur. Düşük spp ile çalışıp yüksek spp ile bozulması bunun işaretidir.
+Çözüm: `--disable-gpu-watchdog` (render.mjs'de varsayılan).
 
 Gerçek bir GPU'da aynı işler 10–100 kat hızlıdır.
 

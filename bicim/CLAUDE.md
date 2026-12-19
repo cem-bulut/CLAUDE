@@ -28,7 +28,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   izleyiciyi yanlış derler** (beyaz/çöp çıktı). Kullanıcının GPU'lu makinesinde `--gl gpu` kullanılır.
 - Hız (4 çekirdek, llvmpipe):
   - 1080p raster: ≈3,5–5 sn/kare.
-  - Işın izleme, 640×480, 64 spp: ≈36 sn.
+  - Işın izleme, 640×480, 64 spp: ≈36 sn. Filiz sahnesi, 1280×720, 64 spp: ≈470 sn.
+  - 4K raster: ≈17–20 sn/kare.
   - 1441 karelik 1080p60 film ≈ 1,5–2 saat sürer. Arka plan komut sınırı 2 saattir, bu yüzden
     `--start/--end` ile parçalara bölüp `ffmpeg -f concat -c copy` ile birleştirin.
 - Chromium'un www.google.com isteklerinin proxy tarafından reddedilmesi zararsızdır.
@@ -67,6 +68,10 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   sallama gibi jestlerde kameraya yakın kolu kullanın.
 - `api.mesh('cone')` parametrelerinde radius2 yok. Daralan boru için `D.tube` kullanın.
 - Denoiser: albedo yalnız ilk À-Trous adımında bölünmeli (`first`). Her adımda bölmek patlamaya yol açar.
+- Büyük sahnede (≈735 bin üçgen) ışın izleme bir geçişte ≈10 sn sürer. Chromium GPU gözetimcisi bağlamı
+  öldürür: çıktı **bembeyaz** olur ve günlükte `VALIDATE_STATUS false` görünür. `render.mjs` artık
+  `--disable-gpu-watchdog` ile açılıyor. Beyaz kare görürseniz önce bunu kontrol edin.
+- Uzun render'ı asla dönüştürme (ffmpeg) aşamasında öldürmeyin. Parçaları `.webm` olarak alıp sonra birleştirin.
 
 ## Regresyon testleri
 
