@@ -1,10 +1,11 @@
 // Gerçekçi insan (lib/gercek.js) test sahnesi: stüdyo ışığı ve yüz/beden kameraları.
 //   node tools/render.mjs films/gercek_test.js --1080p --frame 1 -o yuz.png
-//   kareler: 1 önden yüz, 2 yüz 3/4, 3 profil, 4 tam boy, 5 göz yakın, 6 bel üstü
+//   kareler: 1 önden yüz, 2 yüz 3/4, 3 profil, 4 tam boy, 5 göz yakın, 6 bel üstü,
+//   7 kırpma (yarı kapalı), 8 gülümseme, 9 kaygı (ifade şekilleri)
 import { createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, relaxPose } from './lib/gercek.js';
 export default async function test(api) {
   api.clear();
-  api.scene({ start: 1, end: 6, fps: 24, w: 1280, h: 720, shadows: true });
+  api.scene({ start: 1, end: 9, fps: 24, w: 1280, h: 720, shadows: true });
   // Portre stüdyosu: ortam haritasında yumuşak kutular (anahtar, dolgu, kenar) + gölge için yön ışığı
   api.world({ strength: 0.45, sky: { zenith: '#15171b', horizon: '#24262b', ground: '#141414', curve: 0.8, glows: [
     { dir: [0.75, 0.55, 0.45], color: '#fff3e6', size: 22, power: 2.0, halo: 0.05 },
@@ -25,6 +26,11 @@ export default async function test(api) {
   addPants(api, h);
   addShirt(api, h);
   relaxPose(api, h);
+  const ex = { 7: { 'eye-left-closure': 0.55, 'eye-right-closure': 0.55 },
+    8: { 'mouth-corner-puller': 0.7, 'mouth-upward-retraction': 0.2, 'eye-left-slit': 0.35, 'eye-right-slit': 0.35 },
+    9: { 'eyebrows-left-inner-up': 0.8, 'eyebrows-right-inner-up': 0.8, 'mouth-depression': 0.35, 'mouth-compression': 0.3 } };
+  const used = new Set(Object.values(ex).flatMap(o => Object.keys(o)));
+  for (const n of used) for (let f = 1; f <= 9; f++) h.shape(n, f, ex[f]?.[n] || 0);
   h.finish();
   const cams = [
     ["Önden", [0.70, 0.0, 1.60], [0.0, 0.0, 1.60], 14],
@@ -33,6 +39,7 @@ export default async function test(api) {
     ['Tam boy', [3.4, -1.4, 1.0], [0, 0, 0.88], 30],
     ['Göz', [0.40, -0.08, 1.635], [0.12, 0.03, 1.625], 14],
     ['Bel üstü', [1.7, -0.95, 1.45], [0, 0, 1.3], 28],
+    ['Kırpma', [0.62, -0.30, 1.62], [0.05, 0.0, 1.59], 20], ['Gülümseme', [0.62, -0.30, 1.62], [0.05, 0.0, 1.59], 20], ['Kaygı', [0.62, -0.30, 1.62], [0.05, 0.0, 1.59], 20],
   ];
   cams.forEach(([n, p, aim, fov], i) => { const c = api.camera({ name: n, fov, p, dof: { fstop: 11, focus: h.bones['eye.R'] } }); api.key(c, 1, { p, aim }); api.cut(i + 1, c); });
   api.done({ label: 'Gerçekçi insan testi' });

@@ -1949,6 +1949,7 @@ function menuItems(name) {
       { label: 'Örnek Film: Filiz (60 fps)', icon: '🌱', action: () => loadFilm('films/filiz.js') },
       { label: 'Örnek Film: Çırak (60 fps)', icon: '🔮', action: () => loadFilm('films/cirak.js') },
       { label: 'Örnek Film: Deniz — gerçekçi insan (60 fps)', icon: '🧑', action: () => loadFilm('films/deniz.js') },
+      { label: 'Örnek Film: Bakış — tarama kalitesinde insan (60 fps)', icon: '👁', action: () => loadFilm('films/bakis.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];

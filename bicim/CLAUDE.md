@@ -19,6 +19,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/atesbocegi.js`: 24 fps karakter animasyonu, elle yapılmış.
 - `films/filiz.js`: 60 fps. Kütüphanelerle yapılmış, en güncel yöntem. **Yeni filme bundan başlayın.**
 - `films/deniz.js`: gerçekçi insan (`lib/insan.js`), deri bağlama, sayısal kol çözümü.
+- `films/bakis.js`: **en gerçekçi insan** (`lib/gercek.js` + `lib/deri.js`, MakeHuman CC0 tabanı): pişirilmiş deri,
+  saç telleri, giysi, kırpma/sakkad/göz-baş eşgüdümü, ifade şekilleri. Test: `films/gercek_test.js` (9 kare).
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -86,6 +88,16 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - El pozunu açıyla tahmin etmeyin. `h.reach()` ile hedef noktaya sayısal çözüm yapın.
 - Sahne betikleri yalnız kendi klasöründen ya da kökten içe aktarabilir. `films/test/` içindeki sahne `../lib`
   kullanamaz, bu yüzden test sahnelerini `films/` altına koyun.
+- Gerçekçi deri: gözenekler 4096 dokuya sığmaz (yüz ≈1580 px). Pişirilmiş haritada yalnız makro ayrıntı, gözenek
+  ve ince çizgiler çizim anında (`skinHook`, `rest` özniteliği + ekran türevi kabartı). `micro` ≈3; 30 çok gürültülü.
+- MakeHuman UV atlasında ağız içi adası elle çakışır: ağız içini dokuyla değil çizimde konumla koyulaştırın, yoksa
+  dudak arasında beyaz çizgi görünür. Bir çizginin hangi nesneden geldiğini bulmak için şüpheli bölgeyi
+  gölgelendiricide düz renge boyayın.
+- İki giysi aynı yardımcı ağı paylaşıyorsa bolluğu kaba köşelere değil ince ağa (`sd.disp`) verin.
+- Giysi kenarlarını yüz seçimiyle değil gölgelendiricide `discard` ile kesin (pürüzsüz kenar). Kol ağzını
+  kemik ağırlığıyla kesin, konum küresiyle değil (koltuk altını da keser).
+- Portrede alan derinliği odağı `eye.R` kemiğine; `dofScale: 1`. Ortam parıltıları zayıf (dünya gücü ≈0,45).
+- Saç: ön teller alından yukarı/yana taranmalı, yansıma ≈0,14. Kirpik `specular: 0`.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri

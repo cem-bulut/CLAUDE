@@ -221,6 +221,56 @@ ister: ayrı küreler birleşim yerlerinde dikiş ve "oyuncak" görünümü veri
 - **Işık**: yüz için kısa ışıklandırma (anahtar ışık yüzün kameradan uzak yanında) hacmi gösterir.
   Altın saatte alçak güneş, gökten mavi dolgu ve hafif bir yüz dolgusu yeterlidir.
 
+## 11. Ayırt edilemeyen insana doğru (`films/lib/gercek.js`, `films/lib/deri.js`)
+
+SDF heykel (bölüm 10) yüz hacmi için iyidir ama anatomik bir beden ve ifade topolojisi vermez. Bu bölüm
+**tarama kalitesinde bir taban ağ** üzerine kurulu yöntemi anlatır: MakeHuman'ın CC0 taban ağı, iskeleti,
+ağırlıkları ve ifade hedefleri `tools/mh2bicim.mjs` ile Biçim varlığına dönüştürülür; deri, göz, kıl ve
+giysi Biçim'de yordamsal olarak üretilir.
+
+- **Ağ ve alt bölüm**: kaba ağ (13 380 köşe, dörtgen) her karede şekil anahtarları + LBS ile deforme edilir,
+  sonra Catmull–Clark (seyrek satır matrisleri, CSR) ile 2 kez bölünür. UV'ler yüz-değişkenli doğrusal bölünür.
+  Kaba ağda deforme edip sonra bölmek, ince ağı doğrudan bağlamaktan hem hızlı hem pürüzsüzdür.
+- **Deri dokuları GPU'da pişirilir**: UV uzayında çizilen üçgenlerin her pikseli dinlenme konumunu (3B)
+  bilir. Albedo, pürüzlülük ve yükseklik bu konumun yordamsal fonksiyonlarıdır (bölge maskeleri: dudak,
+  sakal, saç dibi, kaş, göz kenarı, kulak). Dikiş izleri için birkaç genişletme (dilation) geçişi yapılır.
+  Normal haritası yükseklik gradyanından, mm/teksel ölçeğiyle hesaplanır.
+- **Gözenekler dokuya sığmaz**: yüzün ön kısmı 4096'lık atlasın yalnız ≈%15'ini alır (≈1580 piksel), yani
+  gözenek aralığından (≈0,5 mm) daha kaba. Gözenek ve ince kırışıklar bu yüzden **çizim anında** üretilir:
+  `rest` özniteliğinden Worley gözenekleri + çizgi gürültüsü, ekran türevleriyle (Mikkelsen'in
+  parametresiz kabartı yöntemi) normal bozma; piksel izdüşümü (`fwidth`) 0,1–0,3 mm'yi aşınca sönümlenir.
+- **Deri gölgelendirme**: Penner'ın ön-tümleşik deri yaklaşımının ucuz bir karşılığı: kanal başına sargı
+  (wrap) aydınlatması (kırmızı daha geniş sarar → gölge sınırında kızıllık), geometrik ve kabartılı normal
+  arasında kanal başına karışım, ikinci yansıma lobu için ince bir clearcoat (yağ tabakası). Aşırı parlak
+  deri "plastik/mum" görünür: temel pürüzlülük ≈0,66, clearcoat ≈0,07.
+- **Ağız içi**: MakeHuman UV atlasında ağız içi adası elle çakışır, pişirme bozulur. Ağız içi çizimde,
+  dinlenme konumuyla (dudak ön yüzeyinin gerisi) koyulaştırılır ve pürüzlülüğü 1 yapılır. Aksi hâlde
+  dudak arasında **beyaz bir çizgi** görünür.
+- **Göz**: iris bölgesi düzleştirilmiş göz küresi + ayrı kornea kapağı (iletim 1, ior 1,376). Göz akı saf
+  beyaz değildir: kenara doğru belirgin biçimde koyulaşır ve sarı/pembeye kayar, damarlar rastgele yürüyüşle
+  çizilir. Kirpikler `specular: 0`, koyu ve mat olmalıdır; yoksa ışıkta kırağı gibi beyazlar.
+- **Saç**: kafa derisi maskesinden alan ağırlıklı kök örnekleme (60 bin tel), tepe girdabından akış,
+  kafa elipsoidine karşı hacim, 5,5 mm hücrelerde tutamlaşma. Önde teller alından **yukarı ve yana**
+  taranmalı, saç çizgisinde kısa ve ince olmalı: aksi hâlde alına sarkan saçak "peruk" gibi görünür.
+  Yansıma ≈0,14: ince şerit uçları yüksek yansımada beyazlar.
+- **Giysi**: MakeHuman "tights" yardımcı ağından yüzler cömert seçilir; yaka, kol ağzı ve etek ucu
+  **çizimde** `discard` ile kesilir. Böylece kenarlar kaba yüzlerin basamağını değil pürüzsüz eğriyi izler.
+  Kol ağzı, kol kemiklerinin ağırlığıyla çarpılmış "omuzdan kol boyunca uzaklık" ile kesilir; konuma bağlı
+  bir küre testi koltuk altında gövdeyi de keser. Bolluk ve kıvrımlar ince ağda normal boyunca ötelemedir:
+  paylaşılan kaba köşeleri ötelemek, aynı köşeleri kullanan iki giysinin (tişört + pantolon) birbirinin
+  içinden geçmesine yol açar.
+- **Canlılık** (`films/bakis.js`):
+  - Kırpma: kapanma ≈65 ms, bekleme ≈35 ms, açılma ≈150 ms (toplam ≈250 ms). Bakış değişimine eşlik eder.
+  - Sakkad: 30–60 ms, sonda yumuşayan; 0,5–1,1 sn arayla ±1°'lik mikro sakkadlar.
+  - Göz-baş eşgüdümü: gözler hedefe önce sıçrar, baş 1–1,5 sn içinde takip eder, gözler baş dönerken ters
+    yönde döner (vestibülo-oküler refleks). Göz = dünyadaki hedef yönü − baş yönü.
+  - Aşağı bakarken üst kapak iner. Nefes ≈4 sn dönemle göğüs ve köprücük kemiği.
+  - İfadeler MakeHuman ifade birimleriyle (FACS'e yakın): `mouth-corner-puller` (gülümseme),
+    `eye-*-slit` (yanak kalkması), `eyebrows-*-inner-up` (kaygı), `mouth-compression` (temel ağın hafif
+    aralık duran dudaklarını kapatır).
+- **Çerçeve ve odak**: alan derinliği odağı göz kemiğindedir (baş kemiği yüzün gerisindedir). Portrede
+  ortam ışığı parıltıları düşük tutulmalı (dünya gücü ≈0,45): güçlü ortam yüzü düzleştirir.
+
 ## Kaynaklar
 
 - Blender Kılavuzu — F-Curves: <https://docs.blender.org/manual/en/2.90/editors/graph_editor/fcurves/introduction.html>, <https://docs.blender.org/manual/en/3.3/editors/graph_editor/fcurves/properties.html>
@@ -245,3 +295,10 @@ ister: ayrı küreler birleşim yerlerinde dikiş ve "oyuncak" görünümü veri
 - Íñigo Quílez — SDF ilkelleri ve yumuşak birleşim (smooth min): <https://iquilezles.org/articles/distfunctions/>, <https://iquilezles.org/articles/smin/>
 - L. G. Farkas, *Anthropometry of the Head and Face* (2. bs., Raven Press, 1994): yüz ölçüleri
 - three.js — MeshPhysicalMaterial (specularIntensity, sheen): <https://threejs.org/docs/#api/en/materials/MeshPhysicalMaterial>
+- MakeHuman lisansı (çekirdek varlıklar CC0): <https://static.makehumancommunity.org/about/license.html>, 2020 değişikliği: <https://static.makehumancommunity.org/oldsite/faq/what_changed_regarding_the_license_in_2020.html>
+- E. Penner, G. Borshukov, "Pre-Integrated Skin Shading", *GPU Pro 2* (2011): <https://www.gameenginegems.com/gemsdb/article.php?id=1103>, SIGGRAPH 2011 sunumu: <https://www.slideshare.net/slideshow/penner-preintegrated-skin-rendering-siggraph-2011-advances-in-realtime-rendering-course/13966747>
+- J. Jimenez vd., "Separable Subsurface Scattering", CGF 2015: <https://graphics.unizar.es/papers/Separable-Subsurface-Scattering.pdf>
+- GPU Gems 3, bölüm 14 (gerçek zamanlı deri): <https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch14.html>
+- Deri gölgelendirme notları: <https://jonmoore.squarespace.com/blog/2014/4/19/notes-on-skin-shading.html>
+- M. Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU" (2010): <https://docs.unrealengine.com/4.27/Attachments/RenderingAndGraphics/Materials/BumpMappingWithoutTangentSpace/mm_sfgrad_bump.pdf>, yüzey gradyanı: <https://zero-radiance.github.io/post/surface-gradient>
+- Kırpma ve sakkad süreleri: <https://arxiv.org/pdf/0802.2201>, <https://sites.pitt.edu/~neg8/rajimages/pdf/2005-1718.pdf>

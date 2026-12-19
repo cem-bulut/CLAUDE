@@ -53,6 +53,13 @@ orman çayırında Filiz bir kelebeğin peşine düşer. Yeniden kullanılabilir
 yay fiziği) ve `films/lib/doga.js` (rüzgârda dalgalanan çimen, çiçekler, orman, kayalar, polen).
 İşlenmiş hâli: `films/filiz.mp4` (1920×1080, 60 fps).
 
+## Örnek film: Bakış (gerçekçi insan, 60 fps)
+
+`films/bakis.js`: tarama kalitesinde bir insan portresi. Taban ağ, iskelet, ağırlıklar ve ifade hedefleri
+[MakeHuman](https://static.makehumancommunity.org/about/license.html) projesinin **CC0** lisanslı
+varlıklarından `tools/mh2bicim.mjs` ile dönüştürülmüştür (`films/varlik/mh_erkek.json`). Deri dokuları,
+gözler, saç, kaş, kirpik ve giysiler Biçim'de yordamsal olarak üretilir (`films/lib/gercek.js`, `films/lib/deri.js`).
+
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)

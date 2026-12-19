@@ -287,10 +287,16 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   c = mix(c, pow(vec3(0.60, 0.34, 0.32), vec3(2.2)), rim * 0.85);
   // dudaklar
   float lip = lipMask(p);
-  vec3 lipC = pow(vec3(0.64, 0.38, 0.35), vec3(2.2)) * (1.0 + 0.06 * gnoise(p * 900.0));
+  vec3 lipC = pow(vec3(0.62, 0.40, 0.37), vec3(2.2)) * (1.0 + 0.06 * gnoise(p * 900.0));
   lipC *= mix(1.0, 0.82, sm(0.0, 0.015, abs(p.y) - 0.012));   // köşelere doğru koyulaşır
-  lipC = mix(lipC, lipC * vec3(0.9, 0.75, 0.75), sm(0.0015, 0.0, abs(p.z - MOUTH_Z)));  // dudak çizgisi
+  lipC = mix(lipC, lipC * vec3(0.9, 0.75, 0.75), sm(0.0025, 0.0, abs(p.z - MOUTH_Z)));  // dudak çizgisi
+  // ağız yarığı: içe dönen iç dudak yüzeyleri (normal yukarı/aşağı ya da geriye bakar) gölgede ve koyu
+  float inner = max(sm(0.35, 0.75, abs(n.z)), sm(0.1, -0.3, n.x)) * sm(0.006, 0.002, abs(p.z - MOUTH_Z));
+  lipC = mix(lipC, lipC * vec3(0.20, 0.12, 0.12), inner);
   c = mix(c, lipC, lip);
+  // ağız içi (dudak maskesinin dışında kalan iç yüzeyler): koyu, kırmızımsı
+  float mouthIn = sm(0.032, 0.022, abs(p.y)) * sm(0.005, 0.0025, abs(p.z - MOUTH_Z)) * max(sm(0.35, 0.75, abs(n.z)), sm(0.25, -0.15, n.x));
+  c = mix(c, pow(vec3(0.30, 0.12, 0.11), vec3(2.2)), mouthIn);
   // sakal gölgesi + tek tek kıl dipleri
   float bm = beardMask(p);
   if (bm > 0.0) {
@@ -325,12 +331,12 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   return c;
 }
 float skinRough(vec3 p, float cav){
-  float r = 0.62;
+  float r = 0.66;
   float face = isFace(p);
   float tz = max(ell(p, vec3(0.13, 0.0, EZ + 0.045), vec3(0.04, 0.035, 0.03), 0.6), ell(p, NOSE + vec3(-0.012, 0.0, 0.0), vec3(0.025, 0.016, 0.04), 0.4));
   r = mix(r, 0.52, tz * face);
   r = mix(r, 0.54, ell(p, vec3(0.12, sign(p.y) * 0.04, EZ - 0.03), vec3(0.03, 0.03, 0.03), 0.6));
-  r = mix(r, 0.42, lipMask(p));
+  r = mix(r, 0.40, lipMask(p));
   r = mix(r, 0.40, eyeRim(p));
   r = mix(r, 0.62, scalpMask(p));
   r += 0.05 * fbm(p * 90.0, 2) + 0.10 * sat(-cav / 20.0);
@@ -372,7 +378,14 @@ export function skinHook(defs, opt = {}) {
       .replace('#include <map_fragment>', `#include <map_fragment>
         float microFw = length(fwidth(vRest)); float microFade = 1.0 - smoothstep(0.00009, 0.00030, microFw);
         vec2 microHC = microFade > 0.0 ? microH(vRest) : vec2(0.0);
-        diffuseColor.rgb *= 1.0 - 0.12 * microFade * microHC.y;`)
+        diffuseColor.rgb *= 1.0 - 0.12 * microFade * microHC.y;
+        // ağız içi adası (UV atlasında elle çakıştığı için pişirilemez): çizimde koyu kırmızı, içe doğru daha koyu
+        float mIn = 0.0;
+        { float xf = 0.1535 - 22.0 * vRest.y * vRest.y; float dep = xf - vRest.x;
+          mIn = smoothstep(0.0, 0.003, dep) * smoothstep(0.036, 0.028, abs(vRest.y)) * smoothstep(0.022, 0.014, abs(vRest.z - MOUTH_Z - 0.0015));
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.13, 0.04, 0.035), vec3(0.03, 0.008, 0.006), smoothstep(0.004, 0.02, dep)), mIn); }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 1.0, mIn);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (microFade > 0.0) {
           float hh = microHC.x * 1e-6 * microStrength * microFade;

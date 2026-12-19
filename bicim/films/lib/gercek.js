@@ -358,7 +358,7 @@ export async function applySkin(api, h, part, opt = {}) {
   part.sd.geo.setAttribute('rest', part.sd.geo.attributes.position.clone().setUsage(api.THREE.StaticDrawUsage));
   if (opt.micro !== 0) { part.m.userData.shaderHook = skinHook(t.defs, opt); part.m.userData.shaderKey = 'gercek-mikro-' + (opt.micro ?? 1); }
   api.setMaps(part.m, { map: opt.debug === 2 ? t.normalMap : t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, clearcoatNormalMap: t.normalMap, normalScale: opt.normalScale ?? 1, clearcoatNormalScale: opt.normalScale ?? 1 },
-    { color: '#ffffff', rough: 1, ior: 1.4, specular: 1, clearcoat: opt.clearcoat ?? 0.10, clearcoatRough: opt.clearcoatRough ?? 0.26, skin: { wrap: opt.wrap ?? 0.5 }, sheen: 0 });
+    { color: '#ffffff', rough: 1, ior: 1.4, specular: 1, clearcoat: opt.clearcoat ?? 0.07, clearcoatRough: opt.clearcoatRough ?? 0.30, skin: { wrap: opt.wrap ?? 0.5 }, sheen: 0 });
   return t;
 }
 
@@ -409,7 +409,7 @@ function eyeTexture(THREE, opt = {}) {
     } else {
       // göz akı: kenara doğru hafif sarı/pembe, limbusa yakın gri gölge, damarlar
       const per = Math.max(0, Math.min(1, (th - thI) / (Math.PI * 0.45)));
-      c = [206 - 22 * per, 196 - 30 * per, 186 - 34 * per];
+      c = [198 - 40 * per, 186 - 48 * per, 176 - 50 * per];
       const lim = Math.exp(-Math.pow((th - thI) / 0.06, 2));
       c = c.map((x, k) => x * (1 - 0.35 * lim) + lim * [60, 50, 45][k] * 0.35);
       const v = Math.min(1, veins[j * W + i]);
@@ -677,7 +677,7 @@ export function addLashes(api, h, opt = {}) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setIndex(idx);
-  const m = api.raw(geo, { name: `${h.name} Kirpikler`, parent: h.root, color: opt.color || '#060403', rough: 0.6, specular: 0.08, castShadow: true });
+  const m = api.raw(geo, { name: `${h.name} Kirpikler`, parent: h.root, color: opt.color || '#050302', rough: 0.85, specular: 0.0, castShadow: true });
   const C = h.coarse;
   const gp = (G, r, c) => { const v = G.cols[c][r]; return [C[v * 3], C[v * 3 + 1], C[v * 3 + 2]]; };
   const at = (G, rr, cc) => {   // r: kök→uç (0..4, dışına taşabilir), c: kapak boyunca
@@ -724,7 +724,10 @@ export function addHair(api, h, part, opt = {}) {
     // akış yönü
     let d = nrm3([p0[0] - K[0], p0[1] - K[1], p0[2] - K[2]]);
     const front = sm_(-0.02, 0.07, p0[0]) * zt;
-    d = nrm3([d[0] + front * 0.35, d[1] - front * 0.55 * (opt.part ?? 1), d[2] + front * 0.35]);   // üst ön: ileri, yukarı ve yana
+    // ön: alından yukarı kalkıp yana ve geriye taranır (alına sarkmaz)
+    d = nrm3([d[0] * (1 - front) - 0.25 * front, d[1] * (1 - front) - 0.75 * front * (opt.part ?? 1), d[2] * (1 - front) + 0.65 * front]);
+    // saç çizgisinde teller kısa ve ince (bebek tüyü)
+    const edge = 1 - sm_(0.30, 0.75, Mk.scalp(p0)); L *= 1 - 0.55 * edge;
     const sideW = sm_(0.05, 0.075, Math.abs(p0[1])) * (1 - zt);
     d = nrm3([d[0] * (1 - sideW) - 0.35 * sideW, d[1] * (1 - sideW), d[2] * (1 - sideW) - 1.0 * sideW]);
     // tutarlı gürültü (tutamlar)
@@ -772,7 +775,7 @@ export function addHair(api, h, part, opt = {}) {
       st.pts[k] = st.pts[k].map((x, j) => x + (tgt[j] - x) * c);
     }
   }
-  return strandMesh(api, h, strands, { name: `${h.name} Saç`, color: '#ffffff', vertexColors: true, rough: opt.rough ?? 0.42, specular: opt.specular ?? 0.35, castShadow: true });
+  return strandMesh(api, h, strands, { name: `${h.name} Saç`, color: '#ffffff', vertexColors: true, rough: opt.rough ?? 0.45, specular: opt.specular ?? 0.14, castShadow: true });
 }
 
 

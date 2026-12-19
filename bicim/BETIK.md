@@ -117,6 +117,7 @@ Filmler `films/lib/` altındaki yeniden kullanılabilir modülleri içe aktarabi
 import * as D from './lib/doga.js';
 import { createCharacter } from './lib/karakter.js';
 import { createHuman } from './lib/insan.js';
+import { createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, relaxPose } from './lib/gercek.js';
 ```
 
 **doga.js**:
@@ -158,3 +159,28 @@ gerçekçi oranlı bir yetişkin kurar (Z yukarı, yüz +x, boy ≈1,76 m). `SKI
     bakışı izleyen kapaklar ve deri bağlama kancası eklenir.
 - Kamera odağı için `dof: { focus: h.bones.head }` kullanın. Örnek: `films/deniz.js`; test sahneleri
   `films/insan_test.js` (yüz/beden kameraları) ve `films/insan_poz.js` (poz/deri testi).
+
+**gercek.js** (tarama kalitesinde insan; örnek: `films/bakis.js`, test: `films/gercek_test.js`):
+
+- `await createRealHuman(api, {name, asset})`: `films/varlik/mh_erkek.json` varlığını yükler; iskelet
+  (`h.bones[ad]`, MakeHuman adları: `head`, `neck01`, `eye.L`, `upperarm01.R`, `finger2-1.L`…), dinlenme
+  konumu ve ağırlıklar. `h.mk(grup, düzey, malzeme)` alt bölünmüş bir parça kurar (`'body'`).
+- `await applySkin(api, h, parça, {micro, size, debug})`: deriyi pişirir ve deri gölgelendiricisini bağlar.
+  `debug: 1` bölge maskelerini renkli gösterir.
+- `addEyes`, `addBrows(api, h, parça)`, `addLashes`, `addHair(api, h, parça, {count, top, side, color})`,
+  `addShirt(api, h, {color, neckZ, sleeve, hemZ})`, `addPants(api, h, {color, waistZ, cuffZ})`,
+  `relaxPose(api, h, kare, {arm, elbow, leg, curl})`.
+- İfade: `h.shape(ad, kare, değer)` ya da yordamsal `h.addProc(f => ({ad: değer}))`. Adlar `h.shapeNames`
+  (ör. `eye-left-closure`, `mouth-corner-puller`, `eyebrows-left-inner-up`). En sonda `h.finish()`.
+
+**deri.js**: `createBaker` (UV uzayında GPU pişirici), `bakeSkin`, `skinHook` (çizim anı mikro kabartı),
+`GLSL_NOISE`, `SKIN_REGIONS`.
+
+Ek API: `api.raw(BufferGeometry, {shaderHook, shaderKey, …})` hazır geometriyi nesne yapar;
+`api.setMaps(nesne, dokular, malzeme)` doku haritalarını bağlar; `api.touch(nesne)` köşe güncellemesini
+bildirir; `api.renderer` three.js çiziciyi verir. Malzemede `skin: {wrap, normalMix, wrapRGB}` deri
+sargı aydınlatmasını açar.
+
+**Varlık dönüştürme**: `node tools/mh2bicim.mjs --data <makehuman/data> --obj <base.obj> -o films/varlik/x.json`
+MakeHuman verisinden (CC0) tarifteki hedefleri uygular ve iskelet, ağırlık, ifade şekilleri ve UV'leri
+yazar. Kaynak: <https://github.com/makehumancommunity/makehuman>.
