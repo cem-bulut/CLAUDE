@@ -22,7 +22,16 @@ const USAGE = `Kullanım: node tools/render.mjs <sahne.js | proje.json> [seçene
   --start N --end N    Kare aralığı
   --width W --height H Çözünürlük (piksel, %100 ölçekle)
   --scale YÜZDE        Çözünürlük oranı
-  --fps N              Kare hızı
+  --fps N              Animasyonun kare hızı (anahtar kareler bu hıza göre; genelde değiştirmeyin)
+  --out-fps N          Çıktı kare hızı, ör. 60: animasyon ara karelerde değerlendirilir
+  --4k | --1440p | --1080p | --720p   Hazır çözünürlükler (3840×2160 …)
+  --engine path|raster Render motoru (path = ışın izleme)
+  --spp N --bounces N  Işın izleme örnek ve sıçrama sayısı
+  --no-denoise         Işın izleme gürültü gidermeyi kapat
+  --gl auto|llvmpipe|swiftshader|gpu
+                       WebGL sürücüsü. auto: Linux'ta Xvfb varsa Mesa llvmpipe (karmaşık
+                       gölgelendiricilerde güvenilir), yoksa SwiftShader. gpu: gerçek ekran kartı
+                       (pencere açılır; kendi bilgisayarınızda en hızlısı)
   --mbps N             Video bit hızı
   --crf N              MP4 kalitesi (ffmpeg, varsayılan 18)
   --project DOSYA      Sahneyi Biçim proje dosyası (JSON) olarak da kaydet
@@ -34,7 +43,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (x === '-o' || x === '--out') a.out = argv[++i];
-    else if (x === '--frames' || x === '--headed' || x === '-h' || x === '--help') a[x.replace(/^-+/, '')] = true;
+    else if (['--frames', '--headed', '-h', '--help', '--4k', '--1440p', '--1080p', '--720p', '--no-denoise'].includes(x)) a[x.replace(/^-+/, '')] = true;
     else if (x.startsWith('--')) a[x.slice(2)] = argv[++i];
     else a._.push(x);
   }
@@ -76,10 +85,25 @@ async function loadPlaywright() {
   process.exit(1);
 }
 const { chromium } = await loadPlaywright();
-const browser = await chromium.launch({
-  headless: !args.headed,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
-});
+// WebGL sürücüsü seçimi. SwiftShader (Subzero) büyük ışın izleme gölgelendiricilerini hatalı derleyebildiği için
+// Linux'ta mümkünse sanal ekran (Xvfb) + Mesa llvmpipe kullanılır.
+let gl = args.gl || 'auto', xvfb = null;
+const has = cmd => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0;
+if (gl === 'auto') gl = process.platform === 'linux' && (process.env.DISPLAY || has('Xvfb')) ? 'llvmpipe' : 'swiftshader';
+if (gl === 'llvmpipe' && process.platform === 'linux' && !process.env.DISPLAY) {
+  const { spawn } = await import('node:child_process');
+  const disp = ':' + (90 + (process.pid % 400));
+  xvfb = spawn('Xvfb', [disp, '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
+  process.env.DISPLAY = disp;
+  await new Promise(r => setTimeout(r, 800));
+}
+const launchOpts = {
+  swiftshader: { headless: !args.headed, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
+  llvmpipe: { headless: false, args: ['--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu', '--no-first-run', '--disable-background-networking', '--window-position=0,0'] },
+  gpu: { headless: false, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] },
+}[gl] || (() => { throw new Error('Bilinmeyen --gl: ' + gl); })();
+const browser = await chromium.launch(launchOpts);
+process.on('exit', () => xvfb?.kill());
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', e => console.error('[sayfa hatası]', e.message));
 page.on('console', m => { if (m.type() === 'error') console.error('[konsol]', m.text()); });
@@ -102,14 +126,19 @@ try {
     }, `/__scene/${path.basename(input)}`);
   }
   const ov = {};
-  for (const [k, n] of [['start', 'start'], ['end', 'end'], ['fps', 'fps'], ['width', 'w'], ['height', 'h'], ['scale', 'scale'], ['mbps', 'mbps']]) if (args[k] != null) ov[n] = +args[k];
+  for (const [k, n] of [['start', 'start'], ['end', 'end'], ['fps', 'fps'], ['width', 'w'], ['height', 'h'], ['scale', 'scale'], ['mbps', 'mbps'], ['out-fps', 'outFps'], ['spp', 'spp'], ['bounces', 'bounces']]) if (args[k] != null) ov[n] = +args[k];
+  for (const [k, w, h] of [['4k', 3840, 2160], ['1440p', 2560, 1440], ['1080p', 1920, 1080], ['720p', 1280, 720]]) if (args[k]) { ov.w = w; ov.h = h; }
+  if (args.engine) ov.engine = args.engine;
+  if (args['no-denoise']) ov.denoise = false;
   if (ov.w || ov.h) ov.scale ??= 100;
   const info = await page.evaluate(o => {
     const { api, S } = { api: window.bicim.api, S: window.bicim.S };
     api.scene(o);
-    return { objects: S.objects.length, start: S.start, end: S.end, fps: S.fps, w: Math.round(S.render.w * S.render.scale / 100), h: Math.round(S.render.h * S.render.scale / 100), video: api.videoSupported() };
+    const outFps = S.render.outFps > 0 ? S.render.outFps : S.fps;
+    return { objects: S.objects.length, start: S.start, end: S.end, fps: S.fps, outFps, n: Math.max(1, Math.round((S.end - S.start + 1) * outFps / S.fps)), w: Math.round(S.render.w * S.render.scale / 100), h: Math.round(S.render.h * S.render.scale / 100), video: api.videoSupported(), engine: S.render.engine, spp: S.render.spp, gpu: (() => { const g = document.createElement('canvas').getContext('webgl2'); const e = g?.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; })() };
   }, ov);
-  log(`Sahne kuruldu: ${info.objects} nesne, kareler ${info.start}–${info.end} @ ${info.fps} fps, ${info.w}×${info.h}`);
+  log(`Sahne kuruldu: ${info.objects} nesne, kareler ${info.start}–${info.end} (animasyon ${info.fps} fps) → ${info.n} kare @ ${info.outFps} fps, ${info.w}×${info.h}, ${info.engine === 'path' ? `ışın izleme ${info.spp} örnek` : 'rasterleştirme'}`);
+  log(`WebGL: ${info.gpu}`);
 
   if (args.project) {
     const json = await page.evaluate(() => JSON.stringify(window.bicim.serialize()));
@@ -124,7 +153,7 @@ try {
     fs.writeFileSync(out, Buffer.from(url.split(',')[1], 'base64'));
     log(`Kare ${f} kaydedildi: ${out}`);
   } else {
-    const total = info.end - info.start + 1;
+    const total = info.n;
     let last = 0;
     await page.exposeFunction('__progress', (i, n) => {
       const now = Date.now();
@@ -153,12 +182,12 @@ try {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bicim_frames_'));
       await page.exposeFunction('__frame', (f, url) => { fs.writeFileSync(path.join(dir, `f_${String(f).padStart(5, '0')}.png`), Buffer.from(url.split(',')[1], 'base64')); });
       await page.evaluate(async start => {
-        await window.bicim.api.renderFrames({ onFrame: async (c, f) => { await window.__frame(f, c.toDataURL('image/png')); window.__progress(f - start + 1, window.bicim.S.end - start + 1); } });
+        await window.bicim.api.renderFrames({ onFrame: async (c, f, i, n) => { await window.__frame(i + 1, c.toDataURL('image/png')); window.__progress(i + 1, n); } });
       }, info.start);
       webm = null;
       const target = wantMP4 ? out : out.replace(/\.webm$/, '') + '.webm';
       const codec = wantMP4 ? ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', String(args.crf || 18), '-movflags', '+faststart'] : ['-c:v', 'libvpx-vp9', '-b:v', `${info.video ? 8 : 8}M`];
-      const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(info.fps), '-i', path.join(dir, 'f_%05d.png'), ...codec, target], { stdio: 'inherit' });
+      const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(info.outFps), '-i', path.join(dir, 'f_%05d.png'), ...codec, target], { stdio: 'inherit' });
       fs.rmSync(dir, { recursive: true, force: true });
       if (r.status !== 0) throw new Error('ffmpeg başarısız oldu (kurulu mu?)');
       log('Video yazıldı: ' + target);
@@ -176,4 +205,5 @@ try {
 } finally {
   await browser.close();
   server.close();
+  xvfb?.kill();
 }

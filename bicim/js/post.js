@@ -149,9 +149,12 @@ export class PostFX {
     r.autoClear = true;
     for (let i = 0; i < n; i++) {
       const cam = prepare(i, n);
-      r.setRenderTarget(this.scene);
-      r.clear();
-      r.render(scene, cam);
+      if (o.drawScene) o.drawScene(cam, this.scene, i, n);   // ör. ışın izleyici sonucu
+      else {
+        r.setRenderTarget(this.scene);
+        r.clear();
+        r.render(scene, cam);
+      }
       let src = this.scene.texture;
       if (P.dof) {
         const m = this.mats.dof.uniforms;
@@ -169,12 +172,22 @@ export class PostFX {
       c.blending = i === 0 ? THREE.NoBlending : THREE.AdditiveBlending; c.transparent = i > 0;
       this.pass(c, this.accum);
     }
+    this.finish(this.accum.texture, P, w, h, seed);
+    r.autoClear = prevAuto;
+  }
+
+  // Doğrusal HDR dokudan ekrana: bloom + pozlama + ton eşleme + renk düzenleme
+  finish(src, o, w, h, seed = 0) {
+    const r = this.r, P = { ...POST_DEFAULTS, ...o };
+    this.ensure(w, h, P.samples, !!P.dof);
+    const prevAuto = r.autoClear;
+    r.autoClear = true;
     const exposure = Math.pow(2, P.exposure);
     // Bloom
     let bloomTex = this.mips[0].texture;
     if (P.bloom > 0 && this.mips.length) {
       const b = this.mats.bright;
-      b.uniforms.t.value = this.accum.texture; b.uniforms.threshold.value = P.bloomThreshold; b.uniforms.exposure.value = exposure;
+      b.uniforms.t.value = src; b.uniforms.threshold.value = P.bloomThreshold; b.uniforms.exposure.value = exposure;
       this.pass(b, this.mips[0]);
       const d = this.mats.down;
       for (let i = 1; i < this.mips.length; i++) {
@@ -195,7 +208,7 @@ export class PostFX {
     }
     // Son birleştirme ekrana (ton eşleme + renk uzayı burada uygulanır)
     const f = this.mats.final.uniforms;
-    f.t.value = this.accum.texture; f.tBloom.value = bloomTex; f.bloom.value = P.bloom > 0 ? P.bloom : 0;
+    f.t.value = src; f.tBloom.value = bloomTex; f.bloom.value = P.bloom > 0 ? P.bloom : 0;
     f.exposure.value = exposure;
     const tK = P.temperature, tt = P.tint;
     f.wb.value.set(1 + tK * 0.25, 1 - tt * 0.15, 1 - tK * 0.25);

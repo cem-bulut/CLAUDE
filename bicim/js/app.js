@@ -10,6 +10,7 @@ import * as PM from './polymesh.js';
 import { ViewNav, NavGizmo } from './viewport.js';
 import { encodeWebM, videoSupported } from './webm.js';
 import { PostFX, POST_DEFAULTS } from './post.js';
+import { PathTracer, PT_DEFAULTS } from './pathtracer.js';
 
 const HEADLESS = new URLSearchParams(location.search).has('headless');
 
@@ -28,7 +29,7 @@ const S = {
   frame: 1, start: 1, end: 120, fps: 24, playing: false,
   cursor: new THREE.Vector3(),
   world: { color: '#404040', strength: 1, useEnv: false, fog: 0, fogColor: null },
-  render: { w: 1920, h: 1080, shadows: true, scale: 50, mbps: 8 },
+  render: { w: 1920, h: 1080, shadows: true, scale: 50, mbps: 8, engine: 'raster', spp: 64, bounces: 5, denoise: true, clamp: 8, outFps: 0 },
   post: { ...POST_DEFAULTS }, // sinematik son işleme
   markers: [], // kamera kesmeleri: { f, cam }
   titles: [],  // yazı kartları: { start, end, text, sub, card, color, size }
@@ -56,6 +57,9 @@ const nav = new ViewNav();
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 const post = new PostFX(renderer);
+let pt = null; // ışın izleyici (ilk kullanımda kurulur)
+function getPT() { return pt || (pt = new PathTracer(renderer)); }
+const ptFilter = o => o.userData.kind === 'mesh';
 
 // Gökyüzü: başucu/ufuk/yer gradyanı + güneş/ay parıltısı, HDR eşdikdörtgen doku (ortam ışığı olarak da kullanılır)
 let skyCache = { key: null };
@@ -200,7 +204,8 @@ function makeOutlineMat() {
 
 /* ======================= Nesneler ======================= */
 const W2CD = 0.2; // Blender watt → three.js candela yaklaşık dönüşümü
-const MAT_DEFAULT = { color: '#cccccc', metal: 0, rough: 0.5, emissive: '#000000', emissiveStrength: 1, opacity: 1 };
+const MAT_DEFAULT = { color: '#cccccc', metal: 0, rough: 0.5, emissive: '#000000', emissiveStrength: 1, opacity: 1,
+  clearcoat: 0, clearcoatRough: 0.05, sheen: 0, sheenColor: '#ffffff', sheenRough: 0.5, transmission: 0, ior: 1.45, thickness: 0.5, subsurface: 0, subsurfaceColor: '#ff6a4a' };
 
 function lineMat() { return new THREE.LineBasicMaterial({ color: 0x111111 }); }
 function pickProxy(geo, owner) {
@@ -212,7 +217,7 @@ function createObject(d) {
   let obj;
   const kind = d.kind || 'mesh';
   if (kind === 'mesh') {
-    obj = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+    obj = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide }));
     obj.receiveShadow = true;
     const edges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x111111 }));
     edges.layers.set(HELPER); edges.visible = false;
@@ -299,6 +304,9 @@ function buildLight(obj) {
     light = new THREE.PointLight(col, L.power * W2CD, 0, 2);
   }
   light.castShadow = !!L.shadow;
+  // Işın izleyici için ışık boyutu: nokta/spot yarıçapı (m), güneşte açısal çap (derece) → yumuşak gölge
+  light.userData.radius = L.radius ?? 0.1;
+  light.userData.angularRadius = ((L.sunAngle ?? 1.5) * DEG) / 2;
   light.shadow.mapSize.set(L.type === 'sun' ? 2048 : 1024, L.type === 'sun' ? 2048 : 1024);
   if (L.type === 'sun' && L.shadowSize) Object.assign(light.shadow.camera, { left: -L.shadowSize, right: L.shadowSize, top: L.shadowSize, bottom: -L.shadowSize });
   light.shadow.bias = -0.0005;
@@ -336,6 +344,21 @@ function applyMaterial(obj) {
   m.color.set(d.color); m.metalness = d.metal; m.roughness = d.rough;
   m.emissive.set(d.emissive); m.emissiveIntensity = d.emissiveStrength;
   m.opacity = d.opacity;
+  m.clearcoat = d.clearcoat || 0; m.clearcoatRoughness = d.clearcoatRough ?? 0.05;
+  m.sheen = d.sheen || 0; m.sheenColor.set(d.sheenColor || '#ffffff'); m.sheenRoughness = d.sheenRough ?? 0.5;
+  m.transmission = d.transmission || 0; m.ior = d.ior ?? 1.45; m.thickness = d.thickness ?? 0.5;
+  // Yüzey altı saçılma yaklaşımı: ışığın yüzeyin altından sızdığı yumuşak, renkli "sarma" aydınlatma
+  const sss = d.subsurface || 0;
+  if ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor) {
+    m.userData.sss = sss; m.userData.sssColor = d.subsurfaceColor;
+    m.onBeforeCompile = sss > 0 ? sh => {
+      sh.uniforms.sssAmt = { value: sss }; sh.uniforms.sssCol = { value: new THREE.Color(d.subsurfaceColor || '#ff6a4a') };
+      sh.fragmentShader = 'uniform float sssAmt; uniform vec3 sssCol;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += sssAmt * sssCol * diffuseColor.rgb * (reflectedLight.directDiffuse * 0.6 + 0.08);');
+    } : () => {};
+    m.customProgramCacheKey = () => 'sss' + (sss > 0 ? sss + (d.subsurfaceColor || '') : '0');
+    m.needsUpdate = true;
+  }
   const tr = d.opacity < 1;
   const bl = d.blend === 'add' ? THREE.AdditiveBlending : THREE.NormalBlending;
   if (m.transparent !== tr || m.blending !== bl || !m.userData.init) { m.transparent = tr; m.blending = bl; m.needsUpdate = true; m.userData.init = true; }
@@ -473,7 +496,7 @@ function updateSelectionVisuals() {
 
 /* ======================= Görünüm modları ======================= */
 function applyShading() {
-  const m = S.shading, rendered = m === 'rendered';
+  const m = S.shading, rendered = m === 'rendered' || m === 'path';
   studio.visible = m === 'solid' || m === 'wire';
   worldHemi.visible = rendered;
   const wc = new THREE.Color(S.world.color);
@@ -1489,11 +1512,27 @@ function renderFrameInto(st, f) {
   if (f != null && f !== S.frame) { S.frame = f; evaluateAnimation(f); }
   const camObj = getSceneCamera(S.frame);
   if (!camObj) throw new Error('Sahnede kamera yok — Ekle › Kamera');
-  if (S.post.enabled) {
+  if (S.render.engine === 'path') {
+    // Işın izleme: her alt karede (hareket bulanıklığı) örnekler paylaştırılır, sonra son işlem uygulanır
+    const C = camObj.userData.camData, base = S.frame, R = S.render, P = getPT();
+    const n = S.post.enabled ? Math.max(1, S.post.motionBlur | 0) : 1, per = Math.max(1, Math.ceil(R.spp / n));
+    const draw = (cam, target, i) => {
+      P.setSize(st.w, st.h); P.update(scene, ptFilter);
+      P.setCamera(cam, C.dof ? { dof: true, fstop: C.fstop ?? 2.8, focus: focusDistance(camObj, cam), dofScale: S.post.dofScale } : {});
+      P.reset(); P.sample(per, { bounces: R.bounces, clamp: R.clamp, seedBase: Math.round(S.frame * 977) + i });
+      P.blit(P.output(R.denoise), target);
+    };
+    const pp = S.post.enabled ? { ...S.post, dof: false } : { ...NEUTRAL_POST, samples: 0 };
+    post.render(scene, (i, nn) => {
+      if (nn > 1) evaluateAnimation(base + (i / (nn - 1) - 0.5) * S.post.shutter * S.fps / outFps());
+      return setupRenderCam(st, camObj);
+    }, { ...pp, samples: 0, motionBlur: n, drawScene: draw }, st.w, st.h, base);
+    if (n > 1) evaluateAnimation(base);
+  } else if (S.post.enabled) {
     const C = camObj.userData.camData, base = S.frame;
     const opts = { ...S.post, dof: !!C.dof, fstop: C.fstop ?? 2.8 };
     post.render(scene, (i, n) => {
-      if (n > 1) evaluateAnimation(base + (i / (n - 1) - 0.5) * S.post.shutter);
+      if (n > 1) evaluateAnimation(base + (i / (n - 1) - 0.5) * S.post.shutter * S.fps / outFps());
       const cam = setupRenderCam(st, camObj);
       if (i === 0 || n > 1) opts.focusDist = focusDistance(camObj, cam);
       return cam;
@@ -1542,25 +1581,34 @@ function renderImage() {
 }
 
 // Animasyonu kare kare işleyip WebM videosu üretir
+// Çıktı kare hızı: animasyon S.fps ile anahtarlanır; çıktı (ör. 60 fps) ara karelerde değerlendirilir.
+function outFps() { return S.render.outFps > 0 ? S.render.outFps : S.fps; }
+function outTiming(start, end) {
+  const of = outFps(), n = Math.max(1, Math.round((end - start + 1) * of / S.fps));
+  return { of, n, frameAt: i => start + i * S.fps / of };
+}
 async function renderAnimation({ start = S.start, end = S.end, size, onProgress, signal } = {}) {
   if (!getSceneCamera(start)) throw new Error('Sahnede kamera yok');
   if (!videoSupported()) throw new Error('Tarayıcınız video kodlamayı (WebCodecs) desteklemiyor; PNG kare dizisi kullanın.');
   const st = beginRender(size);
+  const T = outTiming(start, end);
+  // Yüksek çözünürlük/kare hızında bit hızını ölçekle (4K60 ≈ 40 Mbit/s)
+  const mbps = Math.max(S.render.mbps, st.w * st.h * T.of * 0.07 / 1e6);
   try {
     return await encodeWebM({
-      width: st.w, height: st.h, fps: S.fps, frames: end - start + 1, source: st.out,
-      draw: i => renderFrameInto(st, start + i), mbps: S.render.mbps, onProgress, signal,
+      width: st.w, height: st.h, fps: T.of, frames: T.n, source: st.out,
+      draw: i => renderFrameInto(st, T.frameAt(i)), mbps, onProgress, signal,
     });
   } finally { endRender(st); }
 }
 // Kare dizisi (PNG) — WebCodecs olmayan tarayıcılar ve harici kodlayıcılar için
 async function renderFrames({ start = S.start, end = S.end, size, onFrame, signal } = {}) {
-  const st = beginRender(size);
+  const st = beginRender(size), T = outTiming(start, end);
   try {
-    for (let f = start; f <= end; f++) {
+    for (let i = 0; i < T.n; i++) {
       if (signal?.aborted) throw new DOMException('İptal edildi', 'AbortError');
-      renderFrameInto(st, f);
-      await onFrame(st.out, f);
+      renderFrameInto(st, T.frameAt(i));
+      await onFrame(st.out, start + i, i, T.n);
       await new Promise(r => setTimeout(r, 0));
     }
   } finally { endRender(st); }
@@ -1570,9 +1618,9 @@ let renderJob = null;
 function renderAnimationUI() {
   if (renderJob) return;
   if (!getSceneCamera()) return toast('Sahnede kamera yok — Ekle › Kamera');
-  const { w, h } = renderSize(), n = S.end - S.start + 1;
+  const { w, h } = renderSize(), OT = outTiming(S.start, S.end), n = OT.n;
   const body = el('div');
-  const info = el('div', 'note', `${w}×${h} • ${n} kare (${S.start}–${S.end}) • ${S.fps} fps • ${(n / S.fps).toFixed(1)} sn`);
+  const info = el('div', 'note', `${w}×${h} • ${n} kare (${S.start}–${S.end}) • ${OT.of} fps • ${(n / OT.of).toFixed(1)} sn` + (S.render.engine === 'path' ? ` • ışın izleme ${S.render.spp} örnek` : ''));
   const bar = el('div', 'progress', '<div></div>'), status = el('div', 'dim', 'Hazırlanıyor…');
   const preview = el('canvas'); preview.style.cssText = 'width:100%;background:#000;display:block;margin-top:6px';
   preview.width = Math.min(640, w); preview.height = Math.round(preview.width * h / w);
@@ -1604,7 +1652,7 @@ function renderAnimationUI() {
         openModal('Animasyon Hazır', done);
       } else {
         const files = [];
-        await renderFrames({ signal: ac.signal, onFrame: async (c, f) => { files.push([f, await new Promise(r => c.toBlob(r, 'image/png'))]); progress(f - S.start + 1, n); pctx.drawImage(c, 0, 0, preview.width, preview.height); } });
+        await renderFrames({ signal: ac.signal, onFrame: async (c, f, i) => { files.push([f, await new Promise(r => c.toBlob(r, 'image/png'))]); progress(i + 1, n); pctx.drawImage(c, 0, 0, preview.width, preview.height); } });
         status.textContent = 'Kareler indiriliyor…';
         for (const [f, b] of files) { downloadBlob(b, `kare_${String(f).padStart(4, '0')}.png`, 'image/png'); await new Promise(r => setTimeout(r, 120)); }
         closeModal();
@@ -2055,6 +2103,17 @@ function renderProps() {
       const cams = S.objects.filter(x => x.userData.kind === 'camera');
       b.append(row('Kamera', cams.length ? selectInput(cams.map(c => [c.userData.id, c.name]), () => S.sceneCamera, v => { S.sceneCamera = +v; changed({ outliner: true }); pushUndo('Etkin kamera'); }) : el('span', 'dim', 'Sahnede kamera yok')));
     }));
+    body.append(section('Render motoru', b => {
+      const R = S.render;
+      b.append(row('Motor', selectInput([['raster', 'Rasterleştirme (hızlı, Eevee benzeri)'], ['path', 'Işın izleme (gerçekçi, Cycles benzeri)']], () => R.engine, v => { R.engine = v; changed(); pushUndo('Render motoru'); })));
+      if (R.engine === 'path') {
+        b.append(row('Örnek / piksel', numField(() => R.spp, v => (R.spp = v), { int: true, min: 1, max: 16384, step: 8, commit: () => pushUndo('Örnek sayısı') })));
+        b.append(row('Işık sıçraması', numField(() => R.bounces, v => (R.bounces = v), { int: true, min: 1, max: 16, step: 1, commit: () => pushUndo('Sıçrama') })));
+        b.append(row('Dolaylı kırpma', numField(() => R.clamp, v => (R.clamp = v), { min: 0.5, max: 100, step: 0.5, prec: 1, commit: () => pushUndo('Kırpma') })));
+        b.append(row('', checkbox(() => R.denoise, v => { R.denoise = v; pushUndo('Gürültü giderme'); }, 'Gürültü giderme (À-Trous)')));
+        b.append(el('div', 'note', 'Işın izleme gerçek yansıma, kırılma (cam/su), yumuşak gölge ve dolaylı ışık hesaplar. Canlı önizleme için görünümde ✦ düğmesini kullanın. Hareket bulanıklığı açıksa örnekler alt karelere paylaştırılır.'));
+      }
+    }));
     body.append(section('Son işlem', b => {
       const P = S.post, c = l => () => pushUndo(l);
       b.append(row('', checkbox(() => P.enabled, v => { P.enabled = v; pushUndo('Son işlem'); }, 'Sinematik son işlem')));
@@ -2101,6 +2160,14 @@ function renderProps() {
       b.append(add);
     }));
     body.append(section('Video', b => {
+      b.append(row('Çıktı kare hızı', selectInput([['0', `Sahneyle aynı (${S.fps})`], ['24', '24 fps (sinema)'], ['30', '30 fps'], ['48', '48 fps'], ['60', '60 fps (akıcı)'], ['120', '120 fps']], () => String(S.render.outFps || 0), v => { S.render.outFps = +v; changed(); pushUndo('Çıktı kare hızı'); })));
+      const pr = el('div', 'btnrow');
+      for (const [l, w, h] of [['HD 720p', 1280, 720], ['Full HD 1080p', 1920, 1080], ['QHD 1440p', 2560, 1440], ['4K UHD', 3840, 2160]]) {
+        const bt = el('button', S.render.w * S.render.scale / 100 === w && S.render.h * S.render.scale / 100 === h ? 'on' : '', l);
+        bt.onclick = () => { S.render.w = w; S.render.h = h; S.render.scale = 100; changed(); pushUndo('Çözünürlük'); };
+        pr.append(bt);
+      }
+      b.append(row('Hazır boyut', pr));
       b.append(row('Bit hızı', numField(() => S.render.mbps, v => (S.render.mbps = v), { min: 1, max: 80, step: 0.5, prec: 1, unit: ' Mbit/s', commit: () => pushUndo('Bit hızı') })));
       b.append(el('div', 'note', videoSupported() ? 'Animasyon, tarayıcının WebCodecs kodlayıcısıyla kare kare işlenip WebM (VP9) videosu olarak indirilir.' : 'Bu tarayıcı WebCodecs desteklemiyor; animasyon PNG kare dizisi olarak işlenebilir.'));
     }));
@@ -2216,6 +2283,8 @@ function renderProps() {
           b.append(row('Açı', numField(() => L.angle, v => { L.angle = v; }, { min: 1, max: 180, step: 0.5, prec: 1, unit: '°', live: () => { o.userData.light.angle = L.angle * DEG / 2; }, commit: () => { buildLight(o); pushUndo('Spot açısı'); } })));
           b.append(row('Yumuşaklık', numField(() => L.blend, v => { L.blend = v; o.userData.light.penumbra = v; }, { min: 0, max: 1, step: 0.01, commit: () => pushUndo('Spot yumuşaklığı') })));
         }
+        if (L.type === 'sun') b.append(row('Açısal çap', numField(() => L.sunAngle ?? 1.5, v => { L.sunAngle = v; o.userData.light.userData.angularRadius = v * DEG / 2; }, { min: 0, max: 30, step: 0.1, prec: 2, unit: '°', commit: () => pushUndo('Güneş açısı') })));
+        else b.append(row('Yarıçap', numField(() => L.radius ?? 0.1, v => { L.radius = v; o.userData.light.userData.radius = v; }, { min: 0, max: 10, step: 0.01, prec: 3, unit: ' m', commit: () => pushUndo('Işık yarıçapı') })));
         b.append(row('', checkbox(() => L.shadow, v => { L.shadow = v; applyShading(); pushUndo('Gölge'); }, 'Gölge düşür')));
         b.append(row('Anahtar kare', keyButton(o, 'l', 'Işık rengi ve gücü için bu karede anahtar ekle')));
         b.append(el('div', 'note', 'Işıklar “Render önizleme” (☀) görünümünde ve F12 çıktısında etkindir. Güneş ve spot, nesnenin −Z yönüne bakar; döndürerek yönlendirin.'));
@@ -2258,11 +2327,28 @@ function renderProps() {
       b.append(row('Anahtar kare', keyButton(o, 'm', 'Renk, ışıma ve opaklık için bu karede anahtar ekle')));
       b.append(row('', checkbox(() => o.userData.castShadow !== false, v => { o.userData.castShadow = v; applyMaterial(o); pushUndo('Gölge düşürme'); }, 'Gölge düşürür')));
     }));
+    body.append(section('Gelişmiş katmanlar', b => {
+      const live = () => applyMaterial(o), commit = () => pushUndo('Malzeme');
+      b.append(row('Şeffaf kaplama', numField(() => M.clearcoat || 0, v => (M.clearcoat = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Kaplama pürüz.', numField(() => M.clearcoatRough ?? 0.05, v => (M.clearcoatRough = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Parlak tüy (sheen)', numField(() => M.sheen || 0, v => (M.sheen = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Tüy rengi', colorInput(() => M.sheenColor || '#ffffff', v => { M.sheenColor = v; live(); }, 'Tüy rengi')));
+      b.append(row('Tüy pürüz.', numField(() => M.sheenRough ?? 0.5, v => (M.sheenRough = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Geçirgenlik', numField(() => M.transmission || 0, v => (M.transmission = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Kırılma (IOR)', numField(() => M.ior ?? 1.45, v => (M.ior = v), { min: 1, max: 3, step: 0.01, live, commit })));
+      b.append(row('Yüzey altı', numField(() => M.subsurface || 0, v => (M.subsurface = v), { min: 0, max: 1, step: 0.01, live, commit })));
+      b.append(row('Yüzey altı rengi', colorInput(() => M.subsurfaceColor || '#ff6a4a', v => { M.subsurfaceColor = v; live(); }, 'Yüzey altı rengi')));
+      b.append(el('div', 'note', 'Şeffaf kaplama: araba boyası, ıslak yüzey, göz korneası. Sheen: kadife, kumaş, tüylü cilt. Geçirgenlik + IOR: cam (1.5), su (1.33), göz (1.38). Yüzey altı: cilt, mum, yaprak.'));
+    }));
     body.append(section('Hazır malzemeler', b => {
       const presets = [
         ['Kil', { color: '#c9b8a6', metal: 0, rough: 0.9 }], ['Plastik kırmızı', { color: '#d0302b', metal: 0, rough: 0.35 }],
         ['Altın', { color: '#ffc85a', metal: 1, rough: 0.25 }], ['Krom', { color: '#eeeeee', metal: 1, rough: 0.05 }],
-        ['Cam', { color: '#bfe6ff', metal: 0, rough: 0.05, opacity: 0.35 }], ['Neon', { color: '#111111', emissive: '#3ff0ff', emissiveStrength: 4 }],
+        ['Cam', { color: '#f2fbff', metal: 0, rough: 0.02, transmission: 1, ior: 1.5 }], ['Neon', { color: '#111111', emissive: '#3ff0ff', emissiveStrength: 4 }],
+        ['Cilt', { color: '#e0a383', rough: 0.45, sheen: 0.3, sheenColor: '#ffd8c8', subsurface: 0.5, subsurfaceColor: '#ff5a3c', clearcoat: 0.08, clearcoatRough: 0.35 }],
+        ['Kadife', { color: '#5a1430', rough: 0.8, sheen: 1, sheenColor: '#ff7fae', sheenRough: 0.35 }],
+        ['Araba boyası', { color: '#0b3a8a', metal: 0.6, rough: 0.35, clearcoat: 1, clearcoatRough: 0.03 }],
+        ['Su', { color: '#e8fbff', rough: 0.01, transmission: 1, ior: 1.33 }],
       ];
       const r = el('div', 'btnrow');
       for (const [n, p] of presets) {
@@ -2592,7 +2678,7 @@ window.addEventListener('keydown', e => {
   if (k === 'a' && shift) { const r = canvas.getBoundingClientRect(); const m = lastMouse.x > r.left && lastMouse.y > r.top ? lastMouse : { x: r.left + 40, y: r.top + 40 }; showPopup(m.x, m.y, 'Ekle', menuItems('add')); return handled(); }
   if (k === 'a') { selectAll(!alt); return handled(); }
   if (k === 'z' && alt) { S.xray = !S.xray; applyShading(); return handled(); }
-  if (k === 'z' && !shift) { showPopup(lastMouse.x, lastMouse.y, 'Görünüm Gölgeleme', [['wire', 'Tel kafes', '◯'], ['solid', 'Katı', '●'], ['material', 'Malzeme önizleme', '◐'], ['rendered', 'Render önizleme', '☀']].map(([v, l, i]) => ({ label: l, icon: i, action: () => setShading(v) }))); return handled(); }
+  if (k === 'z' && !shift) { showPopup(lastMouse.x, lastMouse.y, 'Görünüm Gölgeleme', [['wire', 'Tel kafes', '◯'], ['solid', 'Katı', '●'], ['material', 'Malzeme önizleme', '◐'], ['rendered', 'Render önizleme', '☀'], ['path', 'Işın izleme', '✦']].map(([v, l, i]) => ({ label: l, icon: i, action: () => setShading(v) }))); return handled(); }
   if (k === 'c' && shift) { S.cursor.set(0, 0, 0); frameAll(); syncCameras(); changed(); return handled(); }
   if (k === 'd' && shift) { duplicateSelected(); return handled(); }
   if (k === 'h') { if (alt) unhideAll(); else hideSelected(shift); return handled(); }
@@ -2729,7 +2815,38 @@ function loop(now) {
     // Işık simgesinin halkaları görünüme dönük
     const bb = o.userData.billboard; o.getWorldQuaternion(bb.quaternion).invert().multiply(cam.quaternion);
   }
+  if (S.shading === 'path') { ptViewport(cam); return; }
   renderer.render(scene, cam);
+}
+
+// Gerçek zamanlı ışın izleme görünümü: her karede 1 örnek eklenir, sahne/kamera değişince baştan başlar
+const NEUTRAL_POST = { ...POST_DEFAULTS, bloom: 0, exposure: 0, contrast: 1, saturation: 1, vignette: 0, grain: 0, temperature: 0, tint: 0, lift: [0, 0, 0], gain: [1, 1, 1] };
+function ptViewport(cam) {
+  const P = getPT(), sz = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const w = Math.max(16, sz.x), h = Math.max(16, sz.y);
+  try {
+    P.setSize(w, h);
+    P.update(scene, ptFilter);
+    const camObj = nav.lookThrough, C = camObj?.userData.camData;
+    P.setCamera(cam, C?.dof ? { dof: true, fstop: C.fstop ?? 2.8, focus: focusDistance(camObj, cam), dofScale: S.post.dofScale } : {});
+    const cap = Math.max(S.render.spp, 256);
+    if (P.samples < cap) P.sample(1, { bounces: S.render.bounces, clamp: S.render.clamp, seedBase: 1 });
+    const tex = P.output(S.render.denoise);
+    const prevPR = renderer.getPixelRatio();
+    post.finish(tex, S.post.enabled ? { ...S.post, dof: false } : NEUTRAL_POST, w, h, P.samples);
+    renderer.setPixelRatio(prevPR);
+    // Yardımcılar (seçim çerçevesi, ızgara, simgeler) üstte
+    const layers = cam.layers.mask;
+    cam.layers.set(HELPER);
+    const bg = scene.background, ac = renderer.autoClear;
+    scene.background = null; renderer.autoClear = false;
+    renderer.setRenderTarget(null); renderer.clearDepth();
+    renderer.render(scene, cam);
+    scene.background = bg; renderer.autoClear = ac; cam.layers.mask = layers;
+    $('#vp-info').insertAdjacentHTML('beforeend', `<br><span class="dim">✦ Işın izleme: ${P.samples} örnek • ${P.stats.tris.toLocaleString('tr-TR')} üçgen</span>`);
+  } catch (err) {
+    console.error(err); toast('Işın izleme başlatılamadı: ' + err.message); setShading('rendered');
+  }
 }
 // Kamera görünümünde render karesini göster (dışı karartılır)
 function updateCamFrame() {
@@ -2794,7 +2911,7 @@ function applyCommon(o, opt) {
   return o;
 }
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
-const MAT_KEYS = ['color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend'];
+const MAT_KEYS = ['color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor'];
 
 const api = {
   THREE, PM, S, DEG,
@@ -2823,7 +2940,7 @@ const api = {
   /** Işık: point | sun | spot. power (W; güneşte doğrudan şiddet), color, angle, blend, shadow, target */
   light(type = 'point', opt = {}) {
     const L = { type };
-    for (const k of ['color', 'power', 'angle', 'blend', 'shadow', 'radius']) if (opt[k] != null) L[k] = opt[k];
+    for (const k of ['color', 'power', 'angle', 'blend', 'shadow', 'radius', 'sunAngle', 'shadowSize']) if (opt[k] != null) L[k] = opt[k];
     if (L.power == null) L.power = type === 'sun' ? 3 : 1000;
     const o = createObject({ kind: 'light', name: uniqueName(opt.name || { point: 'Nokta Işık', sun: 'Güneş', spot: 'Spot Işık' }[type]), light: L });
     return applyCommon(o, opt);
@@ -2898,7 +3015,7 @@ const api = {
   /** Sahne/çıktı: start, end, fps, w, h, scale (%), shadows, mbps */
   scene(opt = {}) {
     for (const k of ['start', 'end', 'fps']) if (opt[k] != null) S[k] = opt[k];
-    for (const [k, r] of [['w', 'w'], ['h', 'h'], ['scale', 'scale'], ['shadows', 'shadows'], ['mbps', 'mbps']]) if (opt[k] != null) S.render[r] = opt[k];
+    for (const k of ['w', 'h', 'scale', 'shadows', 'mbps', 'engine', 'spp', 'bounces', 'denoise', 'clamp', 'outFps']) if (opt[k] != null) S.render[k] = opt[k];
     applyShading(); return api;
   },
   /** Sinematik son işleme: motionBlur (alt kare), shutter, bloom, bloomThreshold, bloomRadius, exposure (EV),
@@ -3017,4 +3134,4 @@ function scriptUI() {
 }
 
 // Test ve hata ayıklama için
-window.bicim = { api, renderAnimation, renderFrames, renderPNG, loadFilm, HEADLESS, S, nav, scene, PM, addPrimitive, setMode, beginTransform, confirmTransform, renderImage, serialize, deserialize, newScene, setShading, editExtrude, selectAll, insertKey, setFrame, pushUndo, doUndo, doRedo, rebuildMesh, changed };
+window.bicim = { api, renderAnimation, renderFrames, renderPNG, loadFilm, HEADLESS, S, nav, scene, PM, addPrimitive, setMode, beginTransform, confirmTransform, renderImage, serialize, deserialize, newScene, setShading, editExtrude, selectAll, insertKey, setFrame, pushUndo, doUndo, doRedo, rebuildMesh, changed, getPT, renderer };

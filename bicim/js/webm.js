@@ -1,7 +1,8 @@
 // Kare-doğru video çıktısı: WebCodecs VideoEncoder (VP9/VP8) + küçük bir WebM (Matroska) yazıcı.
 // Gerçek zamanlı kayıt değildir; her kare kendi zaman damgasıyla kodlanır, böylece yavaş render'da da video doğru hızda oynar.
 
-const CODECS = ['vp09.00.40.08', 'vp09.00.10.08', 'vp8'];
+// Yüksek düzey (5.x) 4K/60 fps içindir; desteklenmezse alt düzeylere inilir
+const CODECS = ['vp09.00.52.08', 'vp09.00.51.08', 'vp09.00.50.08', 'vp09.00.41.08', 'vp09.00.40.08', 'vp09.00.10.08', 'vp8'];
 
 export function videoSupported() { return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined'; }
 
