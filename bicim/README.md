@@ -24,16 +24,26 @@ Ardından tarayıcıda `http://localhost:8080` adresini açın. Çalışmanız t
 | Düzenleme modu | Köşe/kenar/yüz seçimi, görünürlük duyarlı seçim, kutu seçimi, G/R/S, ekstrüzyon (E), içe kaydırma (I), bölme, yüz oluşturma (F), merkezde birleştirme (M), silme, normalleri çevirme, bağlıları seçme |
 | Düzenleyiciler | Yüzey Bölümleme (Catmull-Clark), Ayna, Dizi, Kalınlaştır — sıralanabilir, açılıp kapatılabilir, kalıcı uygulanabilir |
 | Malzeme | İlkeli BSDF benzeri: temel renk, metalik, pürüzlülük, ışıma, opaklık ve hazır malzemeler |
-| Animasyon | Konum/dönüş/ölçek anahtar kareleri (I), zaman çizelgesi, oynatma, anahtarlar arası atlama |
-| Render | Etkin kameradan PNG çıktısı (F12), çözünürlük ve oran ayarları, dünya rengi/gücü, gölgeler |
+| Animasyon | Konum/dönüş/ölçek, malzeme rengi/ışıması/opaklığı, ışık rengi/gücü ve kamera lensi anahtar kareleri; geçiş türleri (yumuşak, doğrusal, sabit, hızlanan, yavaşlayan); ebeveyn–çocuk hiyerarşisi (Ctrl+P); zaman çizelgesi ve oynatma |
+| Render | PNG (F12) ve **video** (Ctrl+F12, WebCodecs ile kare-doğru WebM), kamera kesmeleri, başlık/alt yazı/karartma kartları, sis, gölgeler |
+| Betik | JavaScript API'si ile sahne kurma ve canlandırma (Render › Betik Çalıştır…), komut satırından başsız render: `node tools/render.mjs films/fener.js -o fener.mp4` — bkz. [BETIK.md](BETIK.md) |
 | Dosya | Proje kaydet/aç (.json), glTF (.glb) ve OBJ içe/dışa aktarma, 100 adımlık geri al/yinele |
 
 Tüm kısayollar uygulamada **F1** ile görülebilir.
+
+## Örnek film: Fener
+
+`films/fener.js` tamamen betikle kurulmuş 25 saniyelik bir kısa filmdir (gece, dönen deniz feneri,
+iskeleye yanaşan tekne, beş kamera planı). İşlenmiş hâli: `films/fener.mp4`. Uygulamada
+**Render › Örnek Film: Fener** ile açıp Boşluk ile önizleyebilir, Ctrl+F12 ile yeniden işleyebilirsiniz.
 
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)
 - `js/polymesh.js` — çokgen mesh veri yapısı, ilkel şekiller, düzenleyiciler ve düzenleme modu işlemleri
 - `js/viewport.js` — görünüm kamerası ve eksen gizmosu
-- `js/app.js` — sahne, seçim, dönüşümler, arayüz panelleri, animasyon, render, dosya işlemleri
+- `js/app.js` — sahne, seçim, dönüşümler, arayüz panelleri, animasyon, render, dosya işlemleri, betik API'si (`window.bicim.api`)
+- `js/webm.js` — WebCodecs video kodlayıcı ve küçük WebM yazıcı
+- `tools/render.mjs` — komut satırı render aracı (Playwright + ffmpeg)
+- `films/` — betikle yapılmış örnek film ve çıktısı
 - `vendor/` — three.js r187 ve kullanılan eklentiler (MIT lisansı, `vendor/LICENSE`)
