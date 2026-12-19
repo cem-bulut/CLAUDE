@@ -1897,6 +1897,7 @@ function menuItems(name) {
       { label: 'Örnek Film: Fener', icon: '🌊', action: () => loadFilm('films/fener.js') },
       { label: 'Örnek Film: Ateşböceği', icon: '✨', action: () => loadFilm('films/atesbocegi.js') },
       { label: 'Örnek Film: Filiz (60 fps)', icon: '🌱', action: () => loadFilm('films/filiz.js') },
+      { label: 'Örnek Film: Çırak (60 fps)', icon: '🔮', action: () => loadFilm('films/cirak.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];
