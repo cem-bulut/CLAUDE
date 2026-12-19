@@ -9,6 +9,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import * as PM from './polymesh.js';
 import { ViewNav, NavGizmo } from './viewport.js';
 import { encodeWebM, videoSupported } from './webm.js';
+import { PostFX, POST_DEFAULTS } from './post.js';
 
 const HEADLESS = new URLSearchParams(location.search).has('headless');
 
@@ -28,6 +29,7 @@ const S = {
   cursor: new THREE.Vector3(),
   world: { color: '#404040', strength: 1, useEnv: false, fog: 0, fogColor: null },
   render: { w: 1920, h: 1080, shadows: true, scale: 50, mbps: 8 },
+  post: { ...POST_DEFAULTS }, // sinematik son işleme
   markers: [], // kamera kesmeleri: { f, cam }
   titles: [],  // yazı kartları: { start, end, text, sub, card, color, size }
   sceneCamera: null, nextId: 1,
@@ -41,7 +43,7 @@ renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.domElement.className = 'gl';
 vpBody.prepend(renderer.domElement);
 const canvas = renderer.domElement;
@@ -51,7 +53,43 @@ const VP_BG = new THREE.Color('#3d3d3d');
 scene.background = VP_BG.clone();
 
 const nav = new ViewNav();
-const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const post = new PostFX(renderer);
+
+// Gökyüzü: başucu/ufuk/yer gradyanı + güneş/ay parıltısı, HDR eşdikdörtgen doku (ortam ışığı olarak da kullanılır)
+let skyCache = { key: null };
+function skyTextures() {
+  const sky = S.world.sky;
+  if (!sky) return null;
+  const key = JSON.stringify(sky);
+  if (skyCache.key === key) return skyCache;
+  skyCache.tex?.dispose(); skyCache.env?.dispose();
+  const W = 512, H = 256, data = new Float32Array(W * H * 4);
+  const zen = new THREE.Color(sky.zenith || '#2a4a7a'), hor = new THREE.Color(sky.horizon || '#9db8d8'), gnd = new THREE.Color(sky.ground || '#2a2a2a');
+  const glows = (sky.glow ? [sky.glow] : []).concat(sky.glows || []).map(g => ({ d: new THREE.Vector3(...g.dir).normalize(), c: new THREE.Color(g.color || '#ffffff'), size: (g.size ?? 3) * DEG, power: g.power ?? 4, halo: g.halo ?? 0.25 }));
+  const curve = sky.curve ?? 0.6, c = new THREE.Color(), wd = new THREE.Vector3();
+  for (let y = 0; y < H; y++) {
+    const v = 1 - (y + 0.5) / H, lat = (v - 0.5) * Math.PI;
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W, phi = (u - 0.5) * 2 * Math.PI;
+      const tx = Math.cos(phi) * Math.cos(lat), ty = Math.sin(lat), tz = Math.sin(phi) * Math.cos(lat);
+      wd.set(tx, -tz, ty); // doku yönü → Z-yukarı dünya yönü
+      if (ty >= 0) c.copy(hor).lerp(zen, Math.pow(ty, curve)); else c.copy(hor).lerp(gnd, Math.min(1, -ty * 5));
+      for (const g of glows) {
+        const a = Math.acos(Math.min(1, Math.max(-1, wd.dot(g.d))));
+        const k = g.power * Math.exp(-((a / g.size) ** 2)) + g.halo * Math.exp(-a / (g.size * 6));
+        c.r += g.c.r * k; c.g += g.c.g * k; c.b += g.c.b * k;
+      }
+      const i = (y * W + x) * 4; data[i] = c.r; data[i + 1] = c.g; data[i + 2] = c.b; data[i + 3] = 1;
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.LinearSRGBColorSpace;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.flipY = false; tex.needsUpdate = true;
+  skyCache = { key, tex, env: pmrem.fromEquirectangular(tex).texture };
+  return skyCache;
+}
 
 // Stüdyo ışığı (katı görünüm)
 const studio = new THREE.Group();
@@ -220,6 +258,8 @@ function createObject(d) {
   if (d.r) obj.rotation.set(d.r[0], d.r[1], d.r[2]);
   if (d.s) obj.scale.fromArray(d.s);
   obj.userData.keys = d.keys ? JSON.parse(JSON.stringify(d.keys)) : {};
+  if (d.noise) obj.userData.noise = JSON.parse(JSON.stringify(d.noise));
+  if (d.rest) obj.userData.rest = JSON.parse(JSON.stringify(d.rest));
   if (kind === 'mesh') { applyMaterial(obj); rebuildMesh(obj); }
   scene.add(obj);
   S.objects.push(obj);
@@ -259,7 +299,8 @@ function buildLight(obj) {
     light = new THREE.PointLight(col, L.power * W2CD, 0, 2);
   }
   light.castShadow = !!L.shadow;
-  light.shadow.mapSize.set(1024, 1024);
+  light.shadow.mapSize.set(L.type === 'sun' ? 2048 : 1024, L.type === 'sun' ? 2048 : 1024);
+  if (L.type === 'sun' && L.shadowSize) Object.assign(light.shadow.camera, { left: -L.shadowSize, right: L.shadowSize, top: L.shadowSize, bottom: -L.shadowSize });
   light.shadow.bias = -0.0005;
   light.shadow.normalBias = 0.02;
   if (light.shadow.radius !== undefined) light.shadow.radius = 3;
@@ -319,6 +360,7 @@ function rebuildMesh(obj) {
 
 function serializeObject(o) {
   const d = { id: o.userData.id, name: o.name, kind: o.userData.kind, visible: o.visible, p: o.position.toArray(), r: [o.rotation.x, o.rotation.y, o.rotation.z], s: o.scale.toArray(), keys: o.userData.keys, parent: parentOf(o)?.userData.id ?? null };
+  if (o.userData.noise?.length) { d.noise = o.userData.noise; if (o.userData.rest) d.rest = o.userData.rest; }
   if (d.kind === 'mesh') Object.assign(d, { mesh: o.userData.pm.toJSON(), smooth: o.userData.smooth, mods: o.userData.mods, mat: o.userData.mat, castShadow: o.userData.castShadow });
   if (d.kind === 'light') d.light = { ...o.userData.lightData };
   if (d.kind === 'camera') d.camera = { ...o.userData.camData };
@@ -334,7 +376,7 @@ function serialize() {
     frame: S.frame, start: S.start, end: S.end, fps: S.fps,
     cursor: S.cursor.toArray(), world: { ...S.world }, render: { ...S.render },
     sceneCamera: S.sceneCamera, nextId: S.nextId,
-    markers: S.markers.map(m => ({ ...m })), titles: S.titles.map(t => ({ ...t })),
+    markers: S.markers.map(m => ({ ...m })), titles: S.titles.map(t => ({ ...t })), post: { ...S.post },
   };
 }
 
@@ -352,11 +394,12 @@ function deserialize(data, keepView = true) {
   for (const d of data.objects || []) if (d.parent != null) { const c = byId(d.id), p = byId(d.parent); if (c && p && c !== p) p.add(c); }
   S.markers = (data.markers || []).map(m => ({ ...m }));
   S.titles = (data.titles || []).map(t => ({ ...t }));
+  S.post = { ...POST_DEFAULTS, ...(data.post || { enabled: false }) };
   for (const id of data.selected || []) { const o = byId(id); if (o) S.selected.add(o); }
   S.active = byId(data.active);
   S.frame = data.frame ?? 1; S.start = data.start ?? 1; S.end = data.end ?? 120; S.fps = data.fps ?? 24;
   S.cursor.fromArray(data.cursor || [0, 0, 0]);
-  Object.assign(S.world, { fog: 0, fogColor: null }, data.world || {});
+  Object.assign(S.world, { fog: 0, fogColor: null, sky: null }, data.world || {});
   Object.assign(S.render, data.render || {});
   S.sceneCamera = data.sceneCamera ?? S.objects.find(o => o.userData.kind === 'camera')?.userData.id ?? null;
   S.selectMode = data.selectMode || 'vert';
@@ -438,7 +481,14 @@ function applyShading() {
   scene.environment = m === 'material' || (rendered && S.world.useEnv) ? envTex : m === 'solid' ? envTex : null;
   scene.environmentIntensity = m === 'solid' ? 0.35 : rendered ? S.world.strength : 1;
   scene.background = rendered ? wc : VP_BG;
-  scene.fog = rendered && S.world.fog > 0 ? new THREE.FogExp2(S.world.fogColor || S.world.color, S.world.fog) : null;
+  const sky = rendered ? skyTextures() : null;
+  if (sky) {
+    scene.background = sky.tex; scene.backgroundRotation.set(-Math.PI / 2, 0, 0);
+    scene.environment = sky.env; scene.environmentRotation.set(-Math.PI / 2, 0, 0);
+    scene.environmentIntensity = S.world.strength;
+    worldHemi.visible = false;
+  } else { scene.backgroundRotation.set(0, 0, 0); scene.environmentRotation.set(0, 0, 0); }
+  scene.fog = rendered && S.world.fog > 0 ? new THREE.FogExp2(S.world.fogColor || S.world.sky?.horizon || S.world.color, S.world.fog) : null;
   renderer.toneMapping = m === 'solid' || m === 'wire' ? THREE.NeutralToneMapping : THREE.AgXToneMapping;
   for (const o of S.objects) {
     if (o.userData.kind === 'light') { o.userData.light.visible = rendered; o.userData.light.castShadow = rendered && S.render.shadows && o.userData.lightData.shadow; }
@@ -1171,12 +1221,70 @@ function editSelectLinked() {
 // Anahtar kare: { p, r, s, m: {color, emissive, es, opacity}, l: {color, power}, c: {fov}, ease }
 // Her kanal kendi anahtarları arasında ayrı ayrı ara değerlenir. ease, anahtardan SONRAKİ geçişi belirler.
 const CHANNELS = ['p', 'r', 's', 'm', 'l', 'c'];
-const EASES = { smooth: 'Yumuşak', linear: 'Doğrusal', constant: 'Sabit', in: 'Hızlanan', out: 'Yavaşlayan', inout: 'Güçlü yumuşak' };
+const EASES = {
+  auto: 'Otomatik Bezier (akıcı)', smooth: 'Yumuşak (anahtarda durur)', linear: 'Doğrusal', constant: 'Sabit',
+  in: 'Hızlanan', out: 'Yavaşlayan', inout: 'Güçlü yumuşak', back: 'Hedefi aşıp geri dönen', elastic: 'Yaylanan', bounce: 'Seken',
+};
 const EASE_FN = {
   smooth: t => t * t * (3 - 2 * t), linear: t => t, constant: t => (t >= 1 ? 1 : 0),
   in: t => t * t * t, out: t => 1 - (1 - t) ** 3,
   inout: t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2),
+  back: t => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2; },
+  elastic: t => (t <= 0 ? 0 : t >= 1 ? 1 : 2 ** (-10 * t) * Math.sin((t * 10 - 0.75) * (2 * Math.PI / 3)) + 1),
+  bounce: t => {
+    const n = 7.5625, d = 2.75;
+    if (t < 1 / d) return n * t * t;
+    if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
+    if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
+    return n * (t -= 2.625 / d) * t + 0.984375;
+  },
 };
+// Blender'ın "Auto Clamped" tutamaçlarına benzer: anahtarlardan akıcı geçer, uç değerlerde ve
+// eğim yön değiştirdiğinde düzleşir, böylece anahtarlar arasında taşma (overshoot) olmaz.
+function autoSlope(T, V, j) {
+  if (j <= 0 || j >= V.length - 1) return 0;
+  const d0 = (V[j] - V[j - 1]) / (T[j] - T[j - 1]), d1 = (V[j + 1] - V[j]) / (T[j + 1] - T[j]);
+  if (d0 * d1 <= 0) return 0;
+  let m = (V[j + 1] - V[j - 1]) / (T[j + 1] - T[j - 1]);
+  const lim = 3 * Math.min(Math.abs(d0), Math.abs(d1));
+  if (Math.abs(m) > lim) m = Math.sign(m) * lim;
+  return m;
+}
+function hermite(T, V, i, f) {
+  const t0 = T[i], t1 = T[i + 1], h = t1 - t0, s = (f - t0) / h;
+  const m0 = autoSlope(T, V, i), m1 = autoSlope(T, V, i + 1);
+  const s2 = s * s, s3 = s2 * s;
+  return (2 * s3 - 3 * s2 + 1) * V[i] + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * V[i + 1] + (s3 - s2) * h * m1;
+}
+// Değer yapısı içindeki her sayı için ayrı Hermite eğrisi (renkler yumuşak geçişle)
+function autoInterp(vals, T, i, f) {
+  const x = vals[i];
+  if (typeof x === 'number') return hermite(T, vals.map(v => (typeof v === 'number' ? v : x)), i, f);
+  if (Array.isArray(x)) return x.map((_, k) => autoInterp(vals.map(v => (Array.isArray(v) ? v[k] : v)), T, i, f));
+  if (x && typeof x === 'object') { const r = {}; for (const k in x) r[k] = autoInterp(vals.map(v => (v && k in v ? v[k] : x[k])), T, i, f); return r; }
+  const u = (f - T[i]) / (T[i + 1] - T[i]);
+  return lerpVal(x, vals[i + 1], u * u * (3 - 2 * u));
+}
+// Gürültü (F-eğrisi "Noise" düzenleyicisi gibi): yumuşak, tekrarlanabilir sözde rastgele sinyal
+function smoothNoise(x, seed) {
+  const h = n => { const v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const i = Math.floor(x), u = x - i, w = u * u * (3 - 2 * u);
+  const g0 = h(i) * 2 - 1, g1 = h(i + 1) * 2 - 1;
+  return (g0 * (1 - w) + g1 * w);
+}
+function fbm(x, seed) { return smoothNoise(x, seed) * 0.6 + smoothNoise(x * 2.03 + 17, seed + 3) * 0.3 + smoothNoise(x * 4.1 + 41, seed + 7) * 0.1; }
+function applyNoise(o, f) {
+  for (const n of o.userData.noise || []) {
+    if ((n.start != null && f < n.start) || (n.end != null && f > n.end)) continue;
+    // Başlangıç ve bitişte yumuşak giriş/çıkış
+    let k = 1;
+    if (n.fade) { if (n.start != null) k = Math.min(k, (f - n.start) / n.fade); if (n.end != null) k = Math.min(k, (n.end - f) / n.fade); k = Math.max(0, Math.min(1, k)); }
+    const x = f * (n.freq ?? 0.05), seed = n.seed ?? 1;
+    const tgt = n.ch === 'r' ? o.rotation : n.ch === 's' ? o.scale : o.position;
+    const amp = n.amp || [0, 0, 0];
+    ['x', 'y', 'z'].forEach((c, j) => { if (amp[j]) tgt[c] += amp[j] * k * fbm(x, seed * 13 + j * 101) * (n.ch === 'r' ? DEG : 1); });
+  }
+}
 function sortedKeys(o) { return Object.keys(o.userData.keys).map(Number).sort((a, b) => a - b); }
 function packChannel(o, ch) {
   const ud = o.userData;
@@ -1242,7 +1350,11 @@ function deleteKey() {
 }
 function evaluateObject(o, f) {
   const keys = o.userData.keys, ks = sortedKeys(o);
-  if (!ks.length) return;
+  if (!ks.length) { if (o.userData.noise?.length) { if (!o.userData.rest) o.userData.rest = { p: o.position.toArray(), r: [o.rotation.x, o.rotation.y, o.rotation.z], s: o.scale.toArray() }; writeChannel(o, 'p', o.userData.rest.p); writeChannel(o, 'r', o.userData.rest.r); writeChannel(o, 's', o.userData.rest.s); applyNoise(o, f); } return; }
+  evalKeys(o, f, keys, ks);
+  applyNoise(o, f);
+}
+function evalKeys(o, f, keys, ks) {
   for (const ch of CHANNELS) {
     let a = null, b = null;
     for (const k of ks) {
@@ -1253,8 +1365,14 @@ function evaluateObject(o, f) {
     if (a === null && b === null) continue;
     if (a === null) { writeChannel(o, ch, keys[b][ch]); continue; }
     if (b === null || a === b) { writeChannel(o, ch, keys[a][ch]); continue; }
-    const t = (EASE_FN[keys[a].ease] || EASE_FN.smooth)((f - a) / (b - a));
-    writeChannel(o, ch, lerpVal(keys[a][ch], keys[b][ch], t));
+    const ease = keys[a].ease || 'auto';
+    if (ease === 'auto') {
+      const T = ks.filter(k => keys[k][ch] !== undefined), i = T.indexOf(a);
+      writeChannel(o, ch, autoInterp(T.map(k => keys[k][ch]), T, i, f));
+    } else {
+      const t = (EASE_FN[ease] || EASE_FN.smooth)((f - a) / (b - a));
+      writeChannel(o, ch, lerpVal(keys[a][ch], keys[b][ch], t));
+    }
   }
 }
 function evaluateAnimation(f = S.frame) {
@@ -1349,16 +1467,41 @@ function beginRender(size = renderSize()) {
   st.ctx = st.out.getContext('2d');
   return st;
 }
-function renderFrameInto(st, f) {
-  if (f != null && f !== S.frame) { S.frame = f; evaluateAnimation(f); }
-  const camObj = getSceneCamera(S.frame);
-  if (!camObj) throw new Error('Sahnede kamera yok — Ekle › Kamera');
+function setupRenderCam(st, camObj) {
   scene.updateMatrixWorld(true);
   const src = camObj.userData.cam, cam = st.cam;
   Object.assign(cam, { fov: src.fov, aspect: st.w / st.h, near: src.near, far: src.far });
   cam.updateProjectionMatrix();
   src.matrixWorld.decompose(cam.position, cam.quaternion, cam.scale);
-  renderer.render(scene, cam);
+  cam.updateMatrixWorld(true);
+  return cam;
+}
+function focusDistance(camObj, cam) {
+  const C = camObj.userData.camData;
+  const fo = C.focusObj != null && S.objects.find(o => o.userData.id === C.focusObj);
+  if (fo) {
+    const p = fo.getWorldPosition(new THREE.Vector3()), dir = cam.getWorldDirection(new THREE.Vector3());
+    return Math.max(0.05, p.sub(cam.position).dot(dir));
+  }
+  return C.focus ?? 10;
+}
+function renderFrameInto(st, f) {
+  if (f != null && f !== S.frame) { S.frame = f; evaluateAnimation(f); }
+  const camObj = getSceneCamera(S.frame);
+  if (!camObj) throw new Error('Sahnede kamera yok — Ekle › Kamera');
+  if (S.post.enabled) {
+    const C = camObj.userData.camData, base = S.frame;
+    const opts = { ...S.post, dof: !!C.dof, fstop: C.fstop ?? 2.8 };
+    post.render(scene, (i, n) => {
+      if (n > 1) evaluateAnimation(base + (i / (n - 1) - 0.5) * S.post.shutter);
+      const cam = setupRenderCam(st, camObj);
+      if (i === 0 || n > 1) opts.focusDist = focusDistance(camObj, cam);
+      return cam;
+    }, opts, st.w, st.h, base);
+    if (S.post.motionBlur > 1) evaluateAnimation(base);
+  } else {
+    renderer.render(scene, setupRenderCam(st, camObj));
+  }
   st.ctx.drawImage(renderer.domElement, 0, 0);
   drawTitles(st.ctx, st.w, st.h, S.frame);
   st.camName = camObj.name;
@@ -1481,8 +1624,8 @@ function newScene(empty = false) {
   if (T) cancelTransform();
   clearScene();
   S.nextId = 1; S.frame = 1; S.cursor.set(0, 0, 0); S.mode = 'object'; S.editSel = new Set();
-  S.markers = []; S.titles = []; S.sceneCamera = null;
-  Object.assign(S.world, { color: '#404040', strength: 1, useEnv: false, fog: 0, fogColor: null });
+  S.markers = []; S.titles = []; S.sceneCamera = null; S.post = { ...POST_DEFAULTS };
+  Object.assign(S.world, { color: '#404040', strength: 1, useEnv: false, fog: 0, fogColor: null, sky: null });
   if (!empty) {
     const cube = createObject({ kind: 'mesh', name: 'Küp', mesh: PM.makePrimitive('cube') });
     createObject({ kind: 'light', name: 'Işık', p: [4.08, 1.0, 5.9], light: { type: 'point', power: 1000 } });
@@ -1699,6 +1842,7 @@ function menuItems(name) {
       '-',
       { label: 'Betik Çalıştır…', icon: '⌨', action: scriptUI },
       { label: 'Örnek Film: Fener', icon: '🌊', action: () => loadFilm('films/fener.js') },
+      { label: 'Örnek Film: Ateşböceği', icon: '✨', action: () => loadFilm('films/atesbocegi.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];
@@ -1911,6 +2055,22 @@ function renderProps() {
       const cams = S.objects.filter(x => x.userData.kind === 'camera');
       b.append(row('Kamera', cams.length ? selectInput(cams.map(c => [c.userData.id, c.name]), () => S.sceneCamera, v => { S.sceneCamera = +v; changed({ outliner: true }); pushUndo('Etkin kamera'); }) : el('span', 'dim', 'Sahnede kamera yok')));
     }));
+    body.append(section('Son işlem', b => {
+      const P = S.post, c = l => () => pushUndo(l);
+      b.append(row('', checkbox(() => P.enabled, v => { P.enabled = v; pushUndo('Son işlem'); }, 'Sinematik son işlem')));
+      b.append(row('Örnekleme', numField(() => P.samples, v => (P.samples = v), { int: true, min: 0, max: 8, step: 1, unit: '× MSAA', commit: c('MSAA') })));
+      b.append(row('Hareket bulanıklığı', numField(() => P.motionBlur, v => (P.motionBlur = v), { int: true, min: 0, max: 16, step: 1, unit: ' alt kare', commit: c('Hareket bulanıklığı') })));
+      b.append(row('Obtüratör', numField(() => P.shutter, v => (P.shutter = v), { min: 0, max: 1, step: 0.05, prec: 2, unit: ' kare', commit: c('Obtüratör') })));
+      b.append(row('Parlama (bloom)', numField(() => P.bloom, v => (P.bloom = v), { min: 0, max: 5, step: 0.05, prec: 2, commit: c('Bloom') })));
+      b.append(row('Bloom eşiği', numField(() => P.bloomThreshold, v => (P.bloomThreshold = v), { min: 0, max: 10, step: 0.05, prec: 2, commit: c('Bloom') })));
+      b.append(row('Pozlama', numField(() => P.exposure, v => (P.exposure = v), { min: -5, max: 5, step: 0.05, prec: 2, unit: ' EV', commit: c('Pozlama') })));
+      b.append(row('Kontrast', numField(() => P.contrast, v => (P.contrast = v), { min: 0.5, max: 2, step: 0.01, prec: 2, commit: c('Kontrast') })));
+      b.append(row('Doygunluk', numField(() => P.saturation, v => (P.saturation = v), { min: 0, max: 2, step: 0.01, prec: 2, commit: c('Doygunluk') })));
+      b.append(row('Sıcaklık', numField(() => P.temperature, v => (P.temperature = v), { min: -1, max: 1, step: 0.01, prec: 2, commit: c('Sıcaklık') })));
+      b.append(row('Vinyet', numField(() => P.vignette, v => (P.vignette = v), { min: 0, max: 1, step: 0.01, prec: 2, commit: c('Vinyet') })));
+      b.append(row('Film greni', numField(() => P.grain, v => (P.grain = v), { min: 0, max: 0.3, step: 0.005, prec: 3, commit: c('Gren') })));
+      b.append(el('div', 'note', 'Son işlem F12 / Ctrl F12 çıktısına uygulanır: kenar yumuşatma, hareket bulanıklığı, alan derinliği, parlama ve renk düzenleme.'));
+    }));
     body.append(section('Kamera kesmeleri', b => {
       const cams = S.objects.filter(x => x.userData.kind === 'camera');
       if (!S.markers.length) b.append(el('div', 'note', 'Belirli karelerde etkin kamerayı değiştirerek filmde planlar arası kesme yapın.'));
@@ -1983,7 +2143,7 @@ function renderProps() {
       const clr = el('button', null, 'Tümünü temizle'); clr.onclick = () => { o.userData.keys = {}; changed(); pushUndo('Animasyonu temizle'); };
       r.append(add, del, clr); b.append(r);
       const k = o.userData.keys[S.frame];
-      if (k) b.append(row('Geçiş (bu kareden)', selectInput(Object.entries(EASES), () => k.ease || 'smooth', v => { k.ease = v; setFrame(S.frame); pushUndo('Geçiş türü'); })));
+      if (k) b.append(row('Geçiş (bu kareden)', selectInput(Object.entries(EASES), () => k.ease || 'auto', v => { k.ease = v; setFrame(S.frame); pushUndo('Geçiş türü'); })));
       else b.append(el('div', 'note', 'Geçiş türünü (yumuşak, doğrusal, sabit…) seçmek için bir anahtar kareye gidin.'));
     }));
   } else if (tab === 'modifiers' && o) {
@@ -2073,6 +2233,14 @@ function renderProps() {
         const look = el('button', null, 'Kameradan bak'); look.onclick = () => { S.sceneCamera = o.userData.id; nav.lookThrough = o; nav.update(); syncCameras(); };
         const fromView = el('button', null, 'Görünüme hizala'); fromView.title = 'Kamerayı mevcut görünüme taşı (Ctrl+Alt+Numpad 0)'; fromView.onclick = () => alignCameraToView(o);
         r.append(act, look, fromView); b.append(r);
+      }));
+      body.append(section('Alan derinliği', b => {
+        b.append(row('', checkbox(() => !!C.dof, v => { C.dof = v; pushUndo('Alan derinliği'); }, 'Alan derinliği (bokeh)')));
+        const objs = S.objects.filter(x => x !== o);
+        b.append(row('Odak nesnesi', selectInput([['', '— (mesafe kullan)'], ...objs.map(x => [x.userData.id, x.name])], () => C.focusObj ?? '', v => { C.focusObj = v === '' ? null : +v; pushUndo('Odak nesnesi'); })));
+        b.append(row('Odak mesafesi', numField(() => C.focus ?? 10, v => (C.focus = v), { min: 0.05, max: 1000, step: 0.05, prec: 2, unit: ' m', commit: () => pushUndo('Odak mesafesi') })));
+        b.append(row('F-durağı', numField(() => C.fstop ?? 2.8, v => (C.fstop = v), { min: 0.5, max: 64, step: 0.1, prec: 1, label: 'f/', commit: () => pushUndo('F-durağı') })));
+        b.append(el('div', 'note', 'Küçük f-durağı = daha bulanık arka plan. Etki, Render › Son işlem açıkken çıktıda görülür.'));
       }));
     }
   } else if (tab === 'material' && o) {
@@ -2650,6 +2818,8 @@ const api = {
     const o = createObject({ kind: 'mesh', name: uniqueName(opt.name || 'Mesh'), mesh: pm, smooth: !!opt.smooth, mods, mat, castShadow: opt.castShadow });
     return applyCommon(o, opt);
   },
+  /** Boş (görünmez) nesne: ebeveyn/pivot olarak kullanılır; çocukları normal görünür */
+  empty(opt = {}) { return api.meshFrom(new PM.PolyMesh([], []), { name: 'Boş', castShadow: false, ...opt }); },
   /** Işık: point | sun | spot. power (W; güneşte doğrudan şiddet), color, angle, blend, shadow, target */
   light(type = 'point', opt = {}) {
     const L = { type };
@@ -2660,7 +2830,8 @@ const api = {
   },
   /** Kamera: p, target (bakılan nokta), fov (derece, dikey) */
   camera(opt = {}) {
-    const C = {}; for (const k of ['fov', 'near', 'far']) if (opt[k] != null) C[k] = opt[k];
+    const C = {}; for (const k of ['fov', 'near', 'far', 'fstop', 'focus']) if (opt[k] != null) C[k] = opt[k];
+    if (opt.dof) { C.dof = true; if (typeof opt.dof === 'object') { if (opt.dof.fstop) C.fstop = opt.dof.fstop; if (opt.dof.focus != null) { if (typeof opt.dof.focus === 'number') C.focus = opt.dof.focus; else C.focusObj = findObj(opt.dof.focus).userData.id; } } }
     const o = createObject({ kind: 'camera', name: uniqueName(opt.name || 'Kamera'), camera: C });
     if (!S.sceneCamera || opt.active) S.sceneCamera = o.userData.id;
     return applyCommon(o, opt);
@@ -2720,6 +2891,7 @@ const api = {
     if (opt.strength != null) S.world.strength = opt.strength;
     if (opt.env != null) S.world.useEnv = opt.env;
     if (opt.fog != null) S.world.fog = opt.fog;
+    if (opt.sky !== undefined) S.world.sky = opt.sky;
     if (opt.fogColor !== undefined) S.world.fogColor = opt.fogColor;
     applyShading(); return api;
   },
@@ -2729,7 +2901,52 @@ const api = {
     for (const [k, r] of [['w', 'w'], ['h', 'h'], ['scale', 'scale'], ['shadows', 'shadows'], ['mbps', 'mbps']]) if (opt[k] != null) S.render[r] = opt[k];
     applyShading(); return api;
   },
-  /** Kamera kesmesi: belirtilen kareden itibaren bu kamera kullanılır */
+  /** Sinematik son işleme: motionBlur (alt kare), shutter, bloom, bloomThreshold, bloomRadius, exposure (EV),
+   *  contrast, saturation, temperature, tint, lift, gain, vignette, grain, samples, enabled */
+  post(opt = {}) { Object.assign(S.post, opt); return api; },
+  /** Kamera alan derinliği: focus = mesafe (m) ya da takip edilecek nesne, fstop = açıklık */
+  dof(cam, opt = {}) {
+    const C = findObj(cam).userData.camData;
+    C.dof = opt.enabled !== false;
+    if (opt.fstop) C.fstop = opt.fstop;
+    if (opt.focus != null) { if (typeof opt.focus === 'number') { C.focus = opt.focus; C.focusObj = null; } else C.focusObj = findObj(opt.focus).userData.id; }
+    return api;
+  },
+  /** El kamerası / titreşim (F-eğrisi Noise düzenleyicisi): pos [x,y,z] m, rot [x,y,z] derece, freq (kare başına), seed, start, end, fade */
+  shake(obj, opt = {}) {
+    const o = findObj(obj), ud = o.userData;
+    ud.noise = ud.noise || [];
+    if (!Object.keys(ud.keys).length) ud.rest = { p: o.position.toArray(), r: [o.rotation.x, o.rotation.y, o.rotation.z], s: o.scale.toArray() };
+    const base = { freq: opt.freq ?? 0.04, seed: opt.seed ?? ud.id, start: opt.start, end: opt.end, fade: opt.fade };
+    if (opt.pos) ud.noise.push({ ...base, ch: 'p', amp: opt.pos });
+    if (opt.rot) ud.noise.push({ ...base, ch: 'r', amp: opt.rot, seed: base.seed + 0.5 });
+    return api;
+  },
+  /** Yol boyunca hareket: noktalar arasından geçen yumuşak (Catmull-Rom) eğri, f0→f1, her `step` karede anahtar.
+   *  follow: hareket yönüne dön (yaw), bank: dönüşlerde yatma (derece/ölçek), speed: 'even' | 'ease' (yavaş başla/bitir) */
+  path(obj, points, f0, f1, opt = {}) {
+    const o = findObj(obj), step = opt.step ?? 2;
+    const curve = new THREE.CatmullRomCurve3(points.map(p => v3(p)), !!opt.closed, 'centripetal');
+    const ease = opt.speed === 'even' ? (t => t) : opt.speed === 'in' ? EASE_FN.in : opt.speed === 'out' ? (t => 1 - (1 - t) ** 2) : EASE_FN.inout2 || (t => t * t * (3 - 2 * t));
+    let prevYaw = null;
+    for (let f = f0; f <= f1 + 1e-6; f += step) {
+      const fr = Math.min(f, f1), u = ease((fr - f0) / Math.max(1, f1 - f0));
+      const ch = { p: curve.getPointAt(Math.min(1, u)).toArray(), ease: 'auto' };
+      if (opt.follow) {
+        const tg = curve.getTangentAt(Math.min(0.999, Math.max(0.001, u)));
+        let yaw = Math.atan2(tg.y, tg.x) / DEG + (opt.yawOffset ?? 0);
+        if (prevYaw !== null) { while (yaw - prevYaw > 180) yaw -= 360; while (yaw - prevYaw < -180) yaw += 360; }
+        const pitch = opt.pitch ? -Math.asin(Math.max(-1, Math.min(1, tg.z))) / DEG : 0;
+        let bank = 0;
+        if (opt.bank && prevYaw !== null) bank = -(yaw - prevYaw) / step * opt.bank * 10;
+        prevYaw = yaw;
+        ch.rot = [bank, pitch, yaw];
+      }
+      api.key(o, fr, ch);
+      if (fr === f1) break;
+    }
+    return api;
+  },
   cut(frame, cam) { const c = findObj(cam); S.markers = S.markers.filter(m => m.f !== frame); S.markers.push({ f: frame, cam: c.userData.id }); return api; },
   /** Yazı kartı: { start, end, text, sub, card, color, size (yükseklik oranı), y (0–1), fade (kare), align } */
   title(t) { S.titles.push({ start: S.start, end: S.end, ...t }); return api; },

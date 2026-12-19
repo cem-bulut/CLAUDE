@@ -24,8 +24,8 @@ Ardından tarayıcıda `http://localhost:8080` adresini açın. Çalışmanız t
 | Düzenleme modu | Köşe/kenar/yüz seçimi, görünürlük duyarlı seçim, kutu seçimi, G/R/S, ekstrüzyon (E), içe kaydırma (I), bölme, yüz oluşturma (F), merkezde birleştirme (M), silme, normalleri çevirme, bağlıları seçme |
 | Düzenleyiciler | Yüzey Bölümleme (Catmull-Clark), Ayna, Dizi, Kalınlaştır — sıralanabilir, açılıp kapatılabilir, kalıcı uygulanabilir |
 | Malzeme | İlkeli BSDF benzeri: temel renk, metalik, pürüzlülük, ışıma, opaklık ve hazır malzemeler |
-| Animasyon | Konum/dönüş/ölçek, malzeme rengi/ışıması/opaklığı, ışık rengi/gücü ve kamera lensi anahtar kareleri; geçiş türleri (yumuşak, doğrusal, sabit, hızlanan, yavaşlayan); ebeveyn–çocuk hiyerarşisi (Ctrl+P); zaman çizelgesi ve oynatma |
-| Render | PNG (F12) ve **video** (Ctrl+F12, WebCodecs ile kare-doğru WebM), kamera kesmeleri, başlık/alt yazı/karartma kartları, sis, gölgeler |
+| Animasyon | Konum/dönüş/ölçek, malzeme rengi/ışıması/opaklığı, ışık rengi/gücü ve kamera lensi anahtar kareleri; geçiş türleri (Blender'daki gibi otomatik sınırlı Bezier, yumuşak, doğrusal, sabit, hızlanan, yavaşlayan, geri tepme, elastik, sekme); gürültü (Noise) düzenleyicisiyle el kamerası; yol boyunca hareket; ebeveyn–çocuk hiyerarşisi (Ctrl+P); zaman çizelgesi ve oynatma |
+| Render | PNG (F12) ve **video** (Ctrl+F12, WebCodecs ile kare-doğru WebM), kamera kesmeleri, başlık/alt yazı/karartma kartları, sis, gölgeler, prosedürel gökyüzü; **sinematik son işlem**: MSAA, hareket bulanıklığı, alan derinliği (bokeh), parlama (bloom), pozlama ve renk derecelendirme, vinyet, film greni |
 | Betik | JavaScript API'si ile sahne kurma ve canlandırma (Render › Betik Çalıştır…), komut satırından başsız render: `node tools/render.mjs films/fener.js -o fener.mp4` — bkz. [BETIK.md](BETIK.md) |
 | Dosya | Proje kaydet/aç (.json), glTF (.glb) ve OBJ içe/dışa aktarma, 100 adımlık geri al/yinele |
 
@@ -37,13 +37,21 @@ Tüm kısayollar uygulamada **F1** ile görülebilir.
 iskeleye yanaşan tekne, beş kamera planı). İşlenmiş hâli: `films/fener.mp4`. Uygulamada
 **Render › Örnek Film: Fener** ile açıp Boşluk ile önizleyebilir, Ctrl+F12 ile yeniden işleyebilirsiniz.
 
+## Örnek film: Ateşböceği
+
+`films/atesbocegi.js` 30 saniyelik bir karakter animasyonudur: alacakaranlıkta bir ormanda yalnız
+oturan küçük yaratık Pıt, bir ateşböceğinin peşine düşer ve sonunda bütün sürüyü bulur. Sıkıştır/uzat,
+hazırlık, yaylanarak yerleşme, göz takibi, anten için yay fiziği, alan derinliği ve hareket bulanıklığı
+içerir. İşlenmiş hâli: `films/atesbocegi.mp4`. Kullanılan animasyon ilkeleri: [ANIMASYON.md](ANIMASYON.md).
+
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)
 - `js/polymesh.js` — çokgen mesh veri yapısı, ilkel şekiller, düzenleyiciler ve düzenleme modu işlemleri
 - `js/viewport.js` — görünüm kamerası ve eksen gizmosu
 - `js/app.js` — sahne, seçim, dönüşümler, arayüz panelleri, animasyon, render, dosya işlemleri, betik API'si (`window.bicim.api`)
+- `js/post.js` — son işlem: MSAA, hareket bulanıklığı birikimi, alan derinliği, bloom, renk derecelendirme
 - `js/webm.js` — WebCodecs video kodlayıcı ve küçük WebM yazıcı
 - `tools/render.mjs` — komut satırı render aracı (Playwright + ffmpeg)
-- `films/` — betikle yapılmış örnek film ve çıktısı
+- `films/` — betikle yapılmış örnek filmler ve çıktıları
 - `vendor/` — three.js r187 ve kullanılan eklentiler (MIT lisansı, `vendor/LICENSE`)

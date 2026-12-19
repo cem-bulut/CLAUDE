@@ -2,7 +2,8 @@
 
 Biçim'de sahneler fareyle olduğu kadar **JavaScript ile** de kurulabilir. Aynı betik hem
 uygulamanın içinde (Render › Betik Çalıştır…) hem de komut satırında başsız tarayıcıyla
-çalışır ve video olarak işlenir. `films/fener.js` bu yolla yapılmış tam bir kısa filmdir.
+çalışır ve video olarak işlenir. `films/fener.js` ve `films/atesbocegi.js` bu yolla yapılmış kısa filmlerdir.
+Animasyon zanaatı üzerine notlar için [ANIMASYON.md](ANIMASYON.md) dosyasına bakın.
 
 ## Hızlı başlangıç
 
@@ -50,11 +51,16 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 |---|---|
 | `clear()` | Boş sahne; dünya, kesmeler ve yazılar sıfırlanır |
 | `scene({start, end, fps, w, h, scale, shadows, mbps})` | Kare aralığı ve çıktı ayarları |
-| `world({color, strength, env, fog, fogColor})` | Gökyüzü rengi, ortam ışığı, stüdyo yansıması, üstel sis |
+| `world({color, strength, env, fog, fogColor, sky})` | Gökyüzü rengi, ortam ışığı, stüdyo yansıması, üstel sis; `sky` ile prosedürel gök (aşağıya bakın) |
+| `post({...})` | Sinematik son işlem: `samples` (MSAA), `motionBlur` (alt kare sayısı), `shutter`, `bloom`, `bloomThreshold`, `bloomRadius`, `exposure` (EV), `contrast`, `saturation`, `temperature`, `tint`, `lift`/`gain` (`[r,g,b]`), `vignette`, `grain`, `enabled` |
+| `dof(kamera, {focus, fstop})` | Alan derinliği; `focus` metre ya da takip edilecek nesne |
+| `shake(nesne, {pos, rot, freq, seed, start, end, fade})` | El kamerası titreşimi (Blender'ın F-eğrisi *Noise* düzenleyicisi gibi, anahtarların üstüne eklenir) |
+| `path(nesne, noktalar, f0, f1, {step, closed, speed, follow, bank, pitch, yawOffset})` | Catmull-Rom yol boyunca hareket; `follow` yöne döner, `bank` dönüşte yatar, `speed: 'ease'` yavaş başlar/biter |
+| `empty(seç)` | Görünmez pivot/ebeveyn (karakter iskeleti kurmak için) |
 | `mesh(tür, seç)` | İlkel şekil: `cube plane grid circle uvsphere icosphere cylinder cone torus`; `params` ile boyutlar (ör. `{radius, depth, vertices}`) |
 | `meshFrom(verts, faces, seç)` | Köşe `[[x,y,z],…]` ve yüz `[[i,j,k,…],…]` listesinden mesh; `{verts, faces}` nesnesi de olur |
 | `light(tür, seç)` | `point`, `sun`, `spot`; `power` (W, güneşte şiddet), `color`, `angle`, `blend`, `shadow` |
-| `camera(seç)` | `fov` (dikey, derece), `near`, `far`, `active`; ilk kamera etkin olur |
+| `camera(seç)` | `fov` (dikey, derece), `near`, `far`, `active`, `dof: {focus, fstop}`; ilk kamera etkin olur |
 | `parent(çocuk, ebeveyn, dünyayıKoru=false)` | Hiyerarşi; çocuk ebeveynle birlikte hareket eder |
 | `aim(nesne, hedef)` | Kamerayı/ışığı hedef noktaya çevirir |
 | `key(nesne, kare, kanallar)` | Anahtar kare (aşağıya bakın) — zincirlenebilir |
@@ -77,7 +83,12 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 dönüş sarmalanması otomatik), malzeme için `color`, `emissive`, `emissiveStrength`, `opacity`,
 ışık için `power`, `lightColor`, kamera için `fov`. Her kanal kendi anahtarları arasında ayrı
 ayrı ara değerlenir. `ease` bir anahtardan sonraki geçişi belirler:
-`smooth` (varsayılan), `linear`, `constant`, `in`, `out`, `inout`.
+`auto` (varsayılan — Blender'ın *Auto Clamped* Bezier tutamaçları: anahtarlardan yumuşakça
+geçer, tepe noktalarında aşma yapmaz), `smooth`, `linear`, `constant`, `in`, `out`, `inout`,
+`back` (geri çekilip fırlama), `elastic`, `bounce`.
+
+**Prosedürel gök** (`world({sky})`): `{zenith, horizon, ground, curve, glow: {dir:[x,y,z], color, size (derece), power, halo}}`
+ya da birden çok parıltı için `glows: [...]`. Gök hem arka plan hem ortam aydınlatması/yansıması olarak kullanılır.
 
 ## Uygulama içinde
 
@@ -85,4 +96,5 @@ ayrı ara değerlenir. `ease` bir anahtardan sonraki geçişi belirler:
 - Malzeme, ışık ve kamera panellerindeki **◆** düğmeleri renk, güç ve lens için anahtar ekler;
   Nesne › Animasyon bölümünde anahtarın geçiş türü seçilir.
 - Render sekmesi: **Kamera kesmeleri**, **Yazı kartları**, video bit hızı; **Ctrl+F12** animasyonu
-  işler ve WebM olarak indirir. Dünya sekmesinde sis.
+  işler ve WebM olarak indirir. **Son işlem** bölümü hareket bulanıklığı, parlama ve renk ayarlarını;
+  kamera verisi sekmesindeki **Alan derinliği** bölümü odak ve f-durağını düzenler. Dünya sekmesinde sis.
