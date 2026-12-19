@@ -230,6 +230,8 @@ function createObject(d) {
       smooth: !!d.smooth, mods: (d.mods || []).map(m => ({ ...m })), mat: { ...MAT_DEFAULT, ...(d.mat || {}) }, edges, hull,
       castShadow: d.castShadow !== false,
     });
+    // Ham ağ: betiğin kendi BufferGeometry'si (dokulu, büyük, her karede deforme edilen ağlar)
+    if (d.raw) { obj.userData.raw = true; obj.geometry.dispose(); obj.geometry = d.raw; obj.userData.maps = d.maps || {}; }
     obj.userData.pick = obj;
   } else if (kind === 'light') {
     obj = new THREE.Group();
@@ -348,9 +350,51 @@ function applyMaterial(obj) {
   m.sheen = d.sheen || 0; m.sheenColor.set(d.sheenColor || '#ffffff'); m.sheenRoughness = d.sheenRough ?? 0.5;
   m.transmission = d.transmission || 0; m.ior = d.ior ?? 1.45; m.thickness = d.thickness ?? 0.5;
   m.specularIntensity = d.specular ?? 1;   // yansıma şiddeti (saç teli gibi ince yüzeylerde kısılır)
+  // Doku haritaları (yalnız ham ağlar): map, normalMap, roughnessMap, clearcoatNormalMap…
+  const maps = obj.userData.maps;
+  if (maps) {
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'aoMap', 'alphaMap', 'specularIntensityMap', 'thicknessMap']) {
+      const t = maps[k] || null;
+      if (m[k] !== t) { m[k] = t; m.needsUpdate = true; }
+      if (t && !t.userData.bicimInit) { t.userData.bicimInit = true; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); if (k === 'map') t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; }
+    }
+    if (maps.normalScale != null) m.normalScale.setScalar(maps.normalScale);
+    if (maps.clearcoatNormalScale != null) m.clearcoatNormalScale.setScalar(maps.clearcoatNormalScale);
+    if (maps.alphaTest != null) m.alphaTest = maps.alphaTest;
+  }
+  // Deri gölgelendirici (skin: {wrap, tint}): ön-tümleşik saçılma yaklaşımı. Kanal başına sarmalı (wrap)
+  // Lambert ve kanal başına normal karışımı: kırmızı ışık derinde saçıldığı için pürüzsüz geometri
+  // normalini, mavi ise gözenekli normal haritasını izler. Gölge sınırında kırmızımsı geçiş kendiliğinden oluşur.
+  const skin = d.skin;
+  if (skin) {
+    const key = 'skin' + JSON.stringify(skin) + (obj.userData.shaderKey || '');
+    if (m.userData.skinKey !== key) {
+      m.userData.skinKey = key; m.userData.sss = -1;
+      const w = skin.wrap ?? 0.45, mixN = skin.normalMix || [0.25, 0.65, 0.85], ws = skin.wrapRGB || [1, 0.42, 0.26];
+      const f3 = a => `vec3(${a.map(x => (+x).toFixed(4)).join(',')})`;
+      m.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nvec3 skinGeoN;')
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nskinGeoN = nonPerturbedNormal;')
+          .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+            'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
+            `{
+              vec3 mn = ${f3(mixN)}, wr = ${(+w).toFixed(4)} * ${f3(ws)};
+              vec3 L = directLight.direction;
+              vec3 ndl = vec3(dot(normalize(mix(skinGeoN, geometryNormal, mn.x)), L), dot(normalize(mix(skinGeoN, geometryNormal, mn.y)), L), dot(normalize(mix(skinGeoN, geometryNormal, mn.z)), L));
+              vec3 dif = pow(clamp((ndl + wr) / (1.0 + wr), 0.0, 1.0), vec3(1.0) + wr);
+              reflectedLight.directDiffuse += dif * directLight.color * diffuseBRDF * ( 1.0 - F );
+            }`));
+        // Kütüphane kancası: ör. çizim anında yordamsal mikro kabartı (lib/gercek.js)
+        if (obj.userData.shaderHook) obj.userData.shaderHook(sh);
+      };
+      m.customProgramCacheKey = () => key;
+      m.needsUpdate = true;
+    }
+  } else if (m.userData.skinKey) { m.userData.skinKey = null; m.userData.sss = -1; }
   // Yüzey altı saçılma yaklaşımı: ışığın yüzeyin altından sızdığı yumuşak, renkli "sarma" aydınlatma
-  const sss = d.subsurface || 0;
-  if ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor) {
+  const sss = skin ? -1 : d.subsurface || 0;
+  if (!skin && ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor)) {
     m.userData.sss = sss; m.userData.sssColor = d.subsurfaceColor;
     m.onBeforeCompile = sss > 0 ? sh => {
       sh.uniforms.sssAmt = { value: sss }; sh.uniforms.sssCol = { value: new THREE.Color(d.subsurfaceColor || '#ff6a4a') };
@@ -370,6 +414,11 @@ function applyMaterial(obj) {
 function evaluated(obj) { return PM.applyModifiers(obj.userData.pm, obj.userData.mods); }
 
 function rebuildMesh(obj) {
+  if (obj.userData.raw) {
+    const g = obj.geometry;
+    obj.userData.evalCount = { v: g.attributes.position.count, f: (g.index ? g.index.count : g.attributes.position.count) / 3 };
+    return;
+  }
   const ev = evaluated(obj);
   obj.geometry.dispose();
   obj.geometry = PM.toGeometry(ev, obj.userData.smooth);
@@ -2920,10 +2969,12 @@ function applyCommon(o, opt) {
   return o;
 }
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
-const MAT_KEYS = ['color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular'];
+const MAT_KEYS = ['color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
 
 const api = {
   THREE, PM, S, DEG,
+  /** WebGL çizicisi (kütüphanelerin GPU'da doku pişirmesi için) */
+  renderer,
   /** Sahneyi boşaltır (dünya, kesmeler ve yazılar sıfırlanır). */
   clear() { newScene(true); return api; },
   /** Her kare için çağrılacak işlev: fn(kare). Kare kesirli olabilir (60 fps çıktı, hareket bulanıklığı).
@@ -2952,6 +3003,30 @@ const api = {
     const mods = (opt.mods || []).map(m => ({ enabled: true, ...PM.MODIFIERS[m.type].defaults, ...m }));
     const o = createObject({ kind: 'mesh', name: uniqueName(opt.name || 'Mesh'), mesh: pm, smooth: !!opt.smooth, mods, mat, castShadow: opt.castShadow });
     return applyCommon(o, opt);
+  },
+  /** Ham ağ: hazır bir THREE.BufferGeometry (position, normal, uv, index) ile mesh. Büyük, dokulu ve her karede
+   *  betikle deforme edilen ağlar içindir (ör. lib/gercek.js). opt.maps: {map, normalMap, roughnessMap,
+   *  clearcoatNormalMap, normalScale, …} (THREE.Texture). Düzenleme kipi ve düzenleyiciler bu ağlarda çalışmaz;
+   *  geometriyi değiştirince api.touch(obj) çağırın. Işın izleyici dokuları değil, temel rengi kullanır. */
+  raw(geo, opt = {}) {
+    const mat = {}; for (const k of MAT_KEYS) if (opt[k] != null) mat[k] = opt[k];
+    const o = createObject({ kind: 'mesh', name: uniqueName(opt.name || 'Ağ'), mesh: new PM.PolyMesh([], []), raw: geo, maps: opt.maps, smooth: true, mat, castShadow: opt.castShadow });
+    // shaderHook(shader): deri gölgelendiricisine ek GLSL (skin malzemesiyle); shaderKey: program önbellek anahtarı
+    if (opt.shaderHook) { o.userData.shaderHook = opt.shaderHook; o.userData.shaderKey = opt.shaderKey || String(Math.random()); applyMaterial(o); }
+    return applyCommon(o, opt);
+  },
+  /** Ham ağın doku haritalarını ve/veya malzemesini değiştirir: setMaps(obj, {map, normalMap…}, {rough…}) */
+  setMaps(obj, maps = {}, mat = {}) {
+    const o = findObj(obj); o.userData.maps = { ...(o.userData.maps || {}), ...maps };
+    for (const k of MAT_KEYS) if (mat[k] != null) o.userData.mat[k] = mat[k];
+    applyMaterial(o); return api;
+  },
+  /** Ham ağın geometrisi değişti (konum/normal güncellendi). */
+  touch(obj) {
+    const g = findObj(obj).geometry;
+    for (const a of ['position', 'normal']) if (g.attributes[a]) g.attributes[a].needsUpdate = true;
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    return api;
   },
   /** Boş (görünmez) nesne: ebeveyn/pivot olarak kullanılır; çocukları normal görünür */
   empty(opt = {}) { return api.meshFrom(new PM.PolyMesh([], []), { name: 'Boş', castShadow: false, ...opt }); },

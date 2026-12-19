@@ -1,0 +1,901 @@
+// lib/gercek.js: anatomik taban ağdan "ayırt edilemeyecek kadar gerçekçi" insan.
+//
+// Taban: MakeHuman hm08 ağı, hedefler, iskelet ve ağırlıklar (CC0). Biçim varlığına tools/mh2bicim.mjs ile
+// dönüştürülür (films/varlik/*.json). Bu kütüphane üstüne şunları kurar:
+//   - İki düzey Catmull–Clark alt bölme (13 bin dörtgen → 214 bin), UV'ler yüz-köşe bazında bölünür.
+//   - Doğrusal deri bağlama (LBS) + seyrek şekil anahtarları (MakeHuman ifade birimleri: kırpma, kaş, ağız…).
+//     Sıra: şekiller → kemikler → alt bölme → normaller. Hepsi kaba ağda, sonra seyrek matrisle ince ağa.
+//   - GPU'da UV uzayına pişirilen yordamsal deri dokuları (renk, normal, pürüzlülük): gözenek, ince çizgi,
+//     bölgesel kızarıklık, sakal gölgesi, ben/çil. Konum fonksiyonları dinlenme (rest) konumundan hesaplanır,
+//     böylece UV yerleşimine bağlı değildir.
+//   - Gözler (göz akı, iris, kornea, gölge kabuğu), kirpik, kaş, saç telleri, giysi.
+//
+// Kullanım (films/gercek_test.js):
+//   const h = await createRealHuman(api, { name: 'Arda', p: [0, 0, 0], rot: 0 });
+//   h.shape('mouth-corner-puller', 60, 0.4); h.look(1, 200, [2, 0, 1.6]); h.finish(END);
+
+const DEC = (s, T) => { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); return new T(b.buffer, 0, b.byteLength / T.BYTES_PER_ELEMENT); };
+
+// ---------------------------------------------------------------------------------------------
+// Catmull–Clark: tek adım. Girdi dörtgenleri (Uint32Array, 4n), köşe sayısı. Çıktı: yeni dörtgenler ve
+// her yeni köşenin eski köşelerin ağırlıklı toplamı olarak satırları (CSR). Açık kenarlarda sınır kuralı.
+// ---------------------------------------------------------------------------------------------
+export function ccStep(nv, Q, linear = false) {
+  const nf = Q.length / 4;
+  const ekey = (a, b) => a < b ? a * 4194304 + b : b * 4194304 + a;
+  const emap = new Map(); const ev = []; const efaces = [];
+  const fe = new Uint32Array(nf * 4);
+  for (let f = 0; f < nf; f++) for (let c = 0; c < 4; c++) {
+    const a = Q[f * 4 + c], b = Q[f * 4 + (c + 1) % 4], k = ekey(a, b);
+    let e = emap.get(k);
+    if (e === undefined) { e = ev.length / 2; emap.set(k, e); ev.push(a, b); efaces.push([f]); } else efaces[e].push(f);
+    fe[f * 4 + c] = e;
+  }
+  const ne = ev.length / 2;
+  const nv2 = nv + nf + ne;
+  const rows = new Array(nv2);
+  const add = (m, i, w) => m.set(i, (m.get(i) || 0) + w);
+  // yüz noktaları
+  for (let f = 0; f < nf; f++) { const m = new Map(); for (let c = 0; c < 4; c++) add(m, Q[f * 4 + c], 0.25); rows[nv + f] = m; }
+  // kenar noktaları
+  const vEdges = Array.from({ length: nv }, () => []), vFaces = Array.from({ length: nv }, () => []);
+  for (let f = 0; f < nf; f++) for (let c = 0; c < 4; c++) vFaces[Q[f * 4 + c]].push(f);
+  for (let e = 0; e < ne; e++) {
+    const a = ev[e * 2], b = ev[e * 2 + 1]; vEdges[a].push(e); vEdges[b].push(e);
+    const m = new Map();
+    if (linear || efaces[e].length !== 2) { add(m, a, 0.5); add(m, b, 0.5); }
+    else { add(m, a, 0.25); add(m, b, 0.25); for (const f of efaces[e]) for (let c = 0; c < 4; c++) add(m, Q[f * 4 + c], 1 / 16); }
+    rows[nv + nf + e] = m;
+  }
+  // köşe noktaları
+  for (let v = 0; v < nv; v++) {
+    const m = new Map(), E = vEdges[v], Fs = vFaces[v];
+    if (!E.length) { add(m, v, 1); rows[v] = m; continue; }
+    const bnd = E.filter(e => efaces[e].length !== 2);
+    if (linear) add(m, v, 1);
+    else if (bnd.length) {
+      if (bnd.length === 2) { add(m, v, 0.75); for (const e of bnd) add(m, ev[e * 2] === v ? ev[e * 2 + 1] : ev[e * 2], 0.125); }
+      else add(m, v, 1);
+    } else {
+      const n = E.length;
+      // (Q + 2R + (n-3)S)/n
+      for (const f of Fs) for (let c = 0; c < 4; c++) add(m, Q[f * 4 + c], 0.25 / Fs.length / n);
+      for (const e of E) { add(m, ev[e * 2], 1 / E.length / n); add(m, ev[e * 2 + 1], 1 / E.length / n); }
+      add(m, v, (n - 3) / n);
+    }
+    rows[v] = m;
+  }
+  const Q2 = new Uint32Array(nf * 16);
+  for (let f = 0; f < nf; f++) for (let c = 0; c < 4; c++) {
+    const o = (f * 4 + c) * 4;
+    Q2[o] = Q[f * 4 + c]; Q2[o + 1] = nv + nf + fe[f * 4 + c]; Q2[o + 2] = nv + f; Q2[o + 3] = nv + nf + fe[f * 4 + (c + 3) % 4];
+  }
+  let nnz = 0; for (const m of rows) nnz += m.size;
+  const start = new Uint32Array(nv2 + 1), idx = new Uint32Array(nnz), w = new Float32Array(nnz);
+  let k = 0;
+  for (let i = 0; i < nv2; i++) { start[i] = k; for (const [j, x] of rows[i]) { idx[k] = j; w[k] = x; k++; } }
+  start[nv2] = k;
+  return { nv: nv2, Q: Q2, start, idx, w };
+}
+function applyRows(S, src, dst, dim = 3) {
+  const { start, idx, w } = S, n = start.length - 1;
+  for (let i = 0; i < n; i++) {
+    let x = 0, y = 0, z = 0;
+    for (let k = start[i], e = start[i + 1]; k < e; k++) { const j = idx[k] * dim, ww = w[k]; x += ww * src[j]; y += ww * src[j + 1]; if (dim === 3) z += ww * src[j + 2]; }
+    dst[i * dim] = x; dst[i * dim + 1] = y; if (dim === 3) dst[i * dim + 2] = z;
+  }
+}
+
+/** Bir grup (dörtgenler) için alt bölünmüş, UV'li ham ağ kurar. Dönüş: {geo, update(coarsePos)} */
+function buildSubdiv(THREE, A, groupName, levels, opt = {}) {
+  const G = opt.faces ? null : A.groups[groupName];
+  const Fv = opt.faces ? opt.faces.f : DEC(G.f, Uint32Array), Ft = opt.faces ? opt.faces.t : DEC(G.t, Uint32Array);
+  // Yerel köşe numaraları
+  const vmap = new Map(), vlist = [];
+  const Qp = new Uint32Array(Fv.length);
+  for (let i = 0; i < Fv.length; i++) { let l = vmap.get(Fv[i]); if (l === undefined) { l = vlist.length; vmap.set(Fv[i], l); vlist.push(Fv[i]); } Qp[i] = l; }
+  const tmap = new Map(), tlist = [];
+  const Qt = new Uint32Array(Ft.length);
+  for (let i = 0; i < Ft.length; i++) { let l = tmap.get(Ft[i]); if (l === undefined) { l = tlist.length; tmap.set(Ft[i], l); tlist.push(Ft[i]); } Qt[i] = l; }
+  if (opt.flip) for (let f = 0; f < Qp.length / 4; f++) { for (const Q of [Qp, Qt]) { const t = Q[f * 4 + 1]; Q[f * 4 + 1] = Q[f * 4 + 3]; Q[f * 4 + 3] = t; } }
+  const steps = [], tsteps = [];
+  let qp = Qp, qt = Qt, np = vlist.length, nt = tlist.length;
+  for (let l = 0; l < levels; l++) {
+    const s = ccStep(np, qp), t = ccStep(nt, qt, true);
+    steps.push(s); tsteps.push(t); qp = s.Q; qt = t.Q; np = s.nv; nt = t.nv;
+  }
+  // UV'ler
+  const uvAll = A._uv;
+  let uv = new Float32Array(tlist.length * 2);
+  tlist.forEach((t, i) => { uv[i * 2] = uvAll[t * 2]; uv[i * 2 + 1] = uvAll[t * 2 + 1]; });
+  for (const t of tsteps) { const u2 = new Float32Array(t.nv * 2); applyRows(t, uv, u2, 2); uv = u2; }
+  // Çizim köşeleri: (konum, uv) çiftleri
+  const pairs = new Map(); const r2p = [], ruv = [];
+  const index = new Uint32Array(qp.length / 4 * 6);
+  const corner = new Uint32Array(qp.length);
+  for (let i = 0; i < qp.length; i++) {
+    const key = qp[i] * 16777216 + qt[i];
+    let r = pairs.get(key);
+    if (r === undefined) { r = r2p.length; pairs.set(key, r); r2p.push(qp[i]); ruv.push(uv[qt[i] * 2], uv[qt[i] * 2 + 1]); }
+    corner[i] = r;
+  }
+  for (let f = 0; f < qp.length / 4; f++) {
+    const c = corner.subarray(f * 4, f * 4 + 4), o = f * 6;
+    index[o] = c[0]; index[o + 1] = c[1]; index[o + 2] = c[2]; index[o + 3] = c[0]; index[o + 4] = c[2]; index[o + 5] = c[3];
+  }
+  const R2P = Uint32Array.from(r2p);
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(new Float32Array(R2P.length * 3), 3);
+  const nrmAttr = new THREE.BufferAttribute(new Float32Array(R2P.length * 3), 3);
+  posAttr.setUsage(THREE.DynamicDrawUsage); nrmAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posAttr); geo.setAttribute('normal', nrmAttr);
+  geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(ruv), 2));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  const bufs = steps.map(s => new Float32Array(s.nv * 3));
+  const local = new Float32Array(vlist.length * 3);
+  const fineN = new Float32Array(np * 3);
+  const fineQ = qp;
+  const out = { geo, vlist, Q0: Qp, R2P, fineQ, nFine: np, steps, fine: bufs[bufs.length - 1] || local, fineN };
+  out.update = (coarse) => {
+    for (let i = 0; i < vlist.length; i++) { const j = vlist[i] * 3; local[i * 3] = coarse[j]; local[i * 3 + 1] = coarse[j + 1]; local[i * 3 + 2] = coarse[j + 2]; }
+    let src = local;
+    steps.forEach((s, l) => { applyRows(s, src, bufs[l]); src = bufs[l]; });
+    // normaller: dörtgen köşegenlerinin çapraz çarpımı
+    const P = src, N = fineN; N.fill(0);
+    for (let f = 0; f < fineQ.length; f += 4) {
+      const a = fineQ[f] * 3, b = fineQ[f + 1] * 3, c = fineQ[f + 2] * 3, d = fineQ[f + 3] * 3;
+      const ux = P[c] - P[a], uy = P[c + 1] - P[a + 1], uz = P[c + 2] - P[a + 2];
+      const vx = P[d] - P[b], vy = P[d + 1] - P[b + 1], vz = P[d + 2] - P[b + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const q of [a, b, c, d]) { N[q] += nx; N[q + 1] += ny; N[q + 2] += nz; }
+    }
+    const pa = posAttr.array, na = nrmAttr.array;
+    for (let r = 0; r < R2P.length; r++) {
+      const q = R2P[r] * 3;
+      pa[r * 3] = P[q]; pa[r * 3 + 1] = P[q + 1]; pa[r * 3 + 2] = P[q + 2];
+      const l = Math.hypot(N[q], N[q + 1], N[q + 2]) || 1;
+      na[r * 3] = N[q] / l; na[r * 3 + 1] = N[q + 1] / l; na[r * 3 + 2] = N[q + 2] / l;
+    }
+    // isteğe bağlı ince ölçek kabartı (kumaş kıvrımı): normal boyunca öteleme, sonra normaller yeniden
+    if (out.disp) {
+      const Dd = out.disp;
+      for (let q = 0; q < np; q++) { const d = Dd[q]; if (!d) continue; const l = Math.hypot(N[q * 3], N[q * 3 + 1], N[q * 3 + 2]) || 1; P[q * 3] += d * N[q * 3] / l; P[q * 3 + 1] += d * N[q * 3 + 1] / l; P[q * 3 + 2] += d * N[q * 3 + 2] / l; }
+      N.fill(0);
+      for (let f = 0; f < fineQ.length; f += 4) {
+        const a = fineQ[f] * 3, b = fineQ[f + 1] * 3, c = fineQ[f + 2] * 3, d = fineQ[f + 3] * 3;
+        const ux = P[c] - P[a], uy = P[c + 1] - P[a + 1], uz = P[c + 2] - P[a + 2], vx = P[d] - P[b], vy = P[d + 1] - P[b + 1], vz = P[d + 2] - P[b + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        for (const q of [a, b, c, d]) { N[q] += nx; N[q + 1] += ny; N[q + 2] += nz; }
+      }
+      for (let r = 0; r < R2P.length; r++) {
+        const q = R2P[r] * 3;
+        pa[r * 3] = P[q]; pa[r * 3 + 1] = P[q + 1]; pa[r * 3 + 2] = P[q + 2];
+        const l = Math.hypot(N[q], N[q + 1], N[q + 2]) || 1;
+        na[r * 3] = N[q] / l; na[r * 3 + 1] = N[q + 1] / l; na[r * 3 + 2] = N[q + 2] / l;
+      }
+    }
+    out.fine = P;
+    posAttr.needsUpdate = true; nrmAttr.needsUpdate = true;
+  };
+  /** Kaba köşe başına 3 değeri (konum dışı veri) aynı alt bölümle ince çizim köşelerine taşır. */
+  out.interp = (coarse) => {
+    let src = new Float32Array(vlist.length * 3);
+    for (let i = 0; i < vlist.length; i++) for (let k = 0; k < 3; k++) src[i * 3 + k] = coarse[vlist[i] * 3 + k];
+    steps.forEach(s => { const d = new Float32Array(s.nv * 3); applyRows(s, src, d); src = d; });
+    const r = new Float32Array(R2P.length * 3);
+    for (let i = 0; i < R2P.length; i++) for (let k = 0; k < 3; k++) r[i * 3 + k] = src[R2P[i] * 3 + k];
+    return r;
+  };
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+export async function loadAsset(url) {
+  const A = await (await fetch(url)).json();
+  A._pos = DEC(A.pos, Float32Array); A._uv = DEC(A.uv, Float32Array);
+  A._wIdx = DEC(A.wIdx, Uint8Array); A._wVal = DEC(A.wVal, Uint8Array);
+  A._shapes = {};
+  for (const [k, s] of Object.entries(A.shapes)) A._shapes[k] = { idx: DEC(s.idx, Uint32Array), d: DEC(s.d, Float32Array) };
+  return A;
+}
+
+export async function createRealHuman(api, opt = {}) {
+  const { THREE } = api;
+  const DEG = Math.PI / 180;
+  const name = opt.name || 'İnsan';
+  const A = opt.asset || await loadAsset(new URL(opt.url || '../varlik/mh_erkek.json', import.meta.url).href);
+  const NV = A.nv, REST = A._pos;
+  const B = A.bones, NB = B.length;
+  const bi = n => B.findIndex(b => b.name === n);
+
+  // Kök ve kemik boşlukları (dinlenmede dünya eksenlerine hizalı; dönüşler bu eksenlerde)
+  const root = api.empty({ name: `${name} Kök`, p: opt.p || [0, 0, 0], rot: [0, 0, opt.rot || 0] });
+  const bones = [];
+  for (let i = 0; i < NB; i++) {
+    const b = B[i], par = b.parent >= 0 ? bones[b.parent] : root, ph = b.parent >= 0 ? B[b.parent].head : [0, 0, 0];
+    bones.push(api.empty({ name: `${name} ${b.name}`, parent: par, p: b.head.map((x, k) => x - ph[k]) }));
+  }
+  const byName = Object.fromEntries(B.map((b, i) => [b.name, bones[i]]));
+
+  // Kaba ağ çalışma tamponu
+  const coarse = new Float32Array(NV * 3);
+  const shaped = new Float32Array(NV * 3);
+  const mats = new Float32Array(NB * 16);
+  const rootInv = new THREE.Matrix4(), tmp = new THREE.Matrix4();
+
+  // Şekil anahtarları
+  const shapeKeys = {};   // ad → [{f, v, ease}]
+  const shapeVal = (n, f) => {
+    const K = shapeKeys[n]; if (!K || !K.length) return 0;
+    if (f <= K[0].f) return K[0].v; if (f >= K[K.length - 1].f) return K[K.length - 1].v;
+    for (let i = 0; i < K.length - 1; i++) if (f < K[i + 1].f) { let u = (f - K[i].f) / (K[i + 1].f - K[i].f); u = u * u * (3 - 2 * u); return K[i].v + (K[i + 1].v - K[i].v) * u; }
+    return 0;
+  };
+  const procShapes = [];   // f → {ad: ağırlık} (kırpma, bakış takibi gibi yordamsal katkılar)
+
+  const parts = [];        // her karede güncellenen alt bölünmüş ağlar
+  const meshes = {};
+  const mk = (group, levels, matOpt, extra = {}) => {
+    const sd = buildSubdiv(THREE, A, group, levels, extra);
+    sd.update(REST);
+    const m = api.raw(sd.geo, { name: `${name} ${matOpt.label || group}`, parent: root, ...matOpt });
+    api.touch(m);
+    parts.push({ sd, m });
+    return { sd, m };
+  };
+
+  const h = {
+    name, opt, A, root, bones: byName, boneList: bones, meshes, parts,
+    REST, coarse,
+    /** Şekil anahtarı: ad (MakeHuman ifade birimi), kare, değer (0–1). */
+    shape(n, f, v) { if (!A._shapes[n]) throw new Error('Şekil yok: ' + n); (shapeKeys[n] ||= []).push({ f, v }); shapeKeys[n].sort((a, b) => a.f - b.f); return h; },
+    shapeNames: Object.keys(A._shapes),
+    addProc(fn) { procShapes.push(fn); return h; },
+    /** Dinlenme konumunda bir kemiğin başı (kök yerelinde) */
+    boneHead: n => B[bi(n)].head,
+    mk,
+    update(f) {
+      // 1) şekiller
+      shaped.set(REST);
+      const W = {};
+      for (const n in shapeKeys) W[n] = shapeVal(n, f);
+      for (const fn of procShapes) { const o = fn(f); for (const n in o) W[n] = (W[n] || 0) + o[n]; }
+      for (const n in W) {
+        const w = Math.max(-1, Math.min(1.2, W[n])); if (Math.abs(w) < 1e-4) continue;
+        const S = A._shapes[n]; if (!S) continue;
+        for (let k = 0; k < S.idx.length; k++) { const j = S.idx[k] * 3; shaped[j] += w * S.d[k * 3]; shaped[j + 1] += w * S.d[k * 3 + 1]; shaped[j + 2] += w * S.d[k * 3 + 2]; }
+      }
+      h.shapeW = W;
+      // 2) kemik matrisleri (kök yerelinde): M = kökInv · kemikDünya · T(-baş)
+      root.updateWorldMatrix(true, true);
+      rootInv.copy(root.matrixWorld).invert();
+      for (let i = 0; i < NB; i++) {
+        tmp.multiplyMatrices(rootInv, bones[i].matrixWorld);
+        const hd = B[i].head, e = tmp.elements;
+        e[12] -= e[0] * hd[0] + e[4] * hd[1] + e[8] * hd[2];
+        e[13] -= e[1] * hd[0] + e[5] * hd[1] + e[9] * hd[2];
+        e[14] -= e[2] * hd[0] + e[6] * hd[1] + e[10] * hd[2];
+        mats.set(e, i * 16);
+      }
+      // 3) LBS
+      const WI = A._wIdx, WV = A._wVal;
+      for (let v = 0; v < NV; v++) {
+        const x = shaped[v * 3], y = shaped[v * 3 + 1], z = shaped[v * 3 + 2];
+        let ox = 0, oy = 0, oz = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = WV[v * 4 + k]; if (!w) continue;
+          const m = WI[v * 4 + k] * 16, ww = w / 255;
+          ox += ww * (mats[m] * x + mats[m + 4] * y + mats[m + 8] * z + mats[m + 12]);
+          oy += ww * (mats[m + 1] * x + mats[m + 5] * y + mats[m + 9] * z + mats[m + 13]);
+          oz += ww * (mats[m + 2] * x + mats[m + 6] * y + mats[m + 10] * z + mats[m + 14]);
+        }
+        coarse[v * 3] = ox; coarse[v * 3 + 1] = oy; coarse[v * 3 + 2] = oz;
+      }
+      // 4) alt bölme
+      for (const p of parts) { p.sd.update(coarse); api.touch(p.m); }
+      for (const fn of h._after) fn(f);
+    },
+    _after: [],
+    /** Köşe v için kemik karışım matrisi (iliştirilmiş teller için): out = Σ w M */
+    blendMat(v, out) {
+      out.fill(0);
+      for (let k = 0; k < 4; k++) { const w = A._wVal[v * 4 + k]; if (!w) continue; const m = A._wIdx[v * 4 + k] * 16; for (let j = 0; j < 16; j++) out[j] += w / 255 * mats[m + j]; }
+      return out;
+    },
+    shaped,
+    finish() { api.onFrame(f => h.update(f)); h.update(1); return h; },
+  };
+  return h;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hata ayıklama: dinlenme koordinat ızgarası dokusu (yer işaretlerini ölçmek için)
+export async function debugGrid(api, h, part) {
+  const { createBaker } = await import('./deri.js');
+  const bk = createBaker(api, part.sd.geo, { size: 2048 });
+  const t = bk.bake('alb', `vec4 shade(vec3 p, vec3 n, vec3 tu, vec3 tv, vec2 uv){
+    vec3 c = vec3(0.75);
+    float y1 = abs(fract(p.y / 0.01 + 0.5) - 0.5) * 0.01, z1 = abs(fract(p.z / 0.01 + 0.5) - 0.5) * 0.01, x1 = abs(fract(p.x / 0.01 + 0.5) - 0.5) * 0.01;
+    float y5 = abs(fract(p.y / 0.05 + 0.5) - 0.5) * 0.05, z5 = abs(fract(p.z / 0.05 + 0.5) - 0.5) * 0.05;
+    if (y1 < 0.0003) c = vec3(0.9, 0.2, 0.2);
+    if (z1 < 0.0003) c = vec3(0.2, 0.3, 0.9);
+    if (x1 < 0.0002) c = vec3(0.1, 0.6, 0.1);
+    if (y5 < 0.0006) c = vec3(0.6, 0.0, 0.0);
+    if (z5 < 0.0006) c = vec3(0.0, 0.0, 0.5);
+    return vec4(c, 1.0); }`);
+  api.setMaps(part.m, { map: t });
+  return t;
+}
+
+/** Kaba dinlenme ağından yer işaretleri */
+export function landmarks(h) {
+  const A = h.A, P = h.REST;
+  const verts = g => [...new Set(DEC(A.groups[g].f, Uint32Array))];
+  const mean = vs => [0, 1, 2].map(k => vs.reduce((s, v) => s + P[v * 3 + k], 0) / vs.length);
+  const eyeL = mean(verts('helper-l-eye')), eyeR = mean(verts('helper-r-eye'));
+  let nose = null, earL = null;
+  for (let v = 0; v < 13380; v++) {
+    const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+    if (Math.abs(y) < 0.004 && z > eyeL[2] - 0.07 && z < eyeL[2] && (!nose || x > nose[0])) nose = [x, 0, z];
+    if (y > 0 && z > eyeL[2] - 0.05 && z < eyeL[2] + 0.05 && x > eyeL[0] - 0.2 && x < eyeL[0] - 0.03 && (!earL || y > earL[1])) earL = [x, y, z];
+  }
+  // Ağız: y≈0 profilinde burun ucunun altındaki en derin nokta (dudak arası çizgi)
+  const prof = [];
+  for (let z = nose[2] - 0.05; z < nose[2] - 0.01; z += 0.0005) {
+    let bx = -1; for (let v = 0; v < 13380; v++) if (Math.abs(P[v * 3 + 1]) < 0.003 && Math.abs(P[v * 3 + 2] - z) < 0.0012) bx = Math.max(bx, P[v * 3]);
+    prof.push([z, bx]);
+  }
+  return { eyeL, eyeR, eyeRad: 0.0122, nose, earL, mouthZ: h.opt?.mouthZ ?? 1.5545, lipUp: 1.5640, lipLo: 1.5430, prof };
+}
+
+/** Deri malzemesi: pişirilmiş dokular + deri gölgelendirici. part = h.mk('body', …) */
+export async function applySkin(api, h, part, opt = {}) {
+  const { bakeSkin, skinHook } = await import('./deri.js');
+  const L = landmarks(h); Object.assign(L, opt.landmarks || {});
+  h.L = L;
+  const t = bakeSkin(api, part.sd.geo, L, opt);
+  // çizim anı mikro kabartı: dinlenme konumu özniteliği + gölgelendirici kancası
+  part.sd.geo.setAttribute('rest', part.sd.geo.attributes.position.clone().setUsage(api.THREE.StaticDrawUsage));
+  if (opt.micro !== 0) { part.m.userData.shaderHook = skinHook(t.defs, opt); part.m.userData.shaderKey = 'gercek-mikro-' + (opt.micro ?? 1); }
+  api.setMaps(part.m, { map: opt.debug === 2 ? t.normalMap : t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, clearcoatNormalMap: t.normalMap, normalScale: opt.normalScale ?? 1, clearcoatNormalScale: opt.normalScale ?? 1 },
+    { color: '#ffffff', rough: 1, ior: 1.4, specular: 1, clearcoat: opt.clearcoat ?? 0.10, clearcoatRough: opt.clearcoatRough ?? 0.26, skin: { wrap: opt.wrap ?? 0.5 }, sheen: 0 });
+  return t;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gözler: göz akı + iris (tek küre, iris bölgesi düzleştirilmiş), kornea (saydam kubbe), gölge kabuğu.
+// Göz kemiği (eye.L/R) döndürülünce göz bakar. Göz yerelinde ön +X.
+function eyeTexture(THREE, opt = {}) {
+  const W = 1024, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), D = img.data;
+  const thI = opt.thetaI, tp = opt.pupil ?? 0.30;
+  const rnd = (i) => { let x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  const vn = (a) => { const i = Math.floor(a), f = a - i, u = f * f * (3 - 2 * f); return rnd(i) * (1 - u) + rnd(i + 1) * u; };
+  const fib = (phi, k, s) => { let v = 0, a = 1, n = 0; for (let o = 0; o < 4; o++) { v += a * vn(phi * k * (1 << o) / (2 * Math.PI) + s * 13.1 + o * 7.7); n += a; a *= 0.55; } return v / n; };
+  const iris = opt.iris || [[0.30, [48, 32, 20]], [0.45, [86, 62, 34]], [0.62, [92, 70, 40]], [0.85, [62, 44, 28]], [1.0, [30, 24, 20]]];
+  const lerpC = (t) => { for (let i = 0; i < iris.length - 1; i++) if (t <= iris[i + 1][0]) { const u = (t - iris[i][0]) / (iris[i + 1][0] - iris[i][0]); return iris[i][1].map((x, k) => x + (iris[i + 1][1][k] - x) * Math.max(0, Math.min(1, u))); } return iris[iris.length - 1][1]; };
+  // damarlar: rastgele yürüyüşler, periferden limbusa
+  const veins = new Float32Array(W * H);
+  let seed = 1; const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let k = 0; k < 70; k++) {
+    let ph = R() * 2 * Math.PI, th = Math.PI * (0.55 + 0.25 * R()); const w = 0.4 + R();
+    for (let s = 0; s < 260; s++) {
+      th -= 0.006 * (0.6 + R()); ph += (R() - 0.5) * 0.035;
+      if (th < thI * 1.25) break;
+      const x = Math.floor((ph / (2 * Math.PI) % 1 + 1) % 1 * W), y = Math.floor(th / Math.PI * H);
+      for (let d = -1; d <= 1; d++) { const yy = y + d; if (yy >= 0 && yy < H) veins[yy * W + x] += w * (d ? 0.35 : 0.8) * (th / Math.PI); }
+    }
+  }
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const th = (j + 0.5) / H * Math.PI, phi = (i + 0.5) / W * 2 * Math.PI;
+    let c;
+    const t = Math.sin(th) / Math.sin(thI);
+    if (th < thI * 1.02) {
+      // iris: radyal lifler, yaka halkası, kriptler, limbal halka
+      const tt = Math.min(1, t);
+      let col = lerpC(tt);
+      const f1 = fib(phi, 90, 1), f2 = fib(phi, 240, 2), f3 = fib(phi + tt * 0.8, 40, 3);
+      const fibers = 0.75 + 0.5 * (0.55 * f1 + 0.45 * f2);
+      col = col.map(x => x * fibers);
+      const coll = Math.exp(-Math.pow((tt - 0.47 - 0.04 * (f3 - 0.5)) / 0.04, 2));
+      col = col.map((x, k) => x + coll * [40, 30, 12][k]);
+      const crypt = Math.max(0, f3 - 0.62) * 3 * (tt > 0.5 && tt < 0.85 ? 1 : 0);
+      col = col.map(x => x * (1 - 0.45 * crypt));
+      const limb = Math.max(0, Math.min(1, (tt - 0.86) / 0.12));
+      col = col.map(x => x * (1 - 0.6 * limb));
+      const pup = 1 - Math.max(0, Math.min(1, (tt - tp) / 0.03));
+      col = col.map(x => x * (1 - pup) + 4 * pup);
+      c = col;
+    } else {
+      // göz akı: kenara doğru hafif sarı/pembe, limbusa yakın gri gölge, damarlar
+      const per = Math.max(0, Math.min(1, (th - thI) / (Math.PI * 0.45)));
+      c = [206 - 22 * per, 196 - 30 * per, 186 - 34 * per];
+      const lim = Math.exp(-Math.pow((th - thI) / 0.06, 2));
+      c = c.map((x, k) => x * (1 - 0.35 * lim) + lim * [60, 50, 45][k] * 0.35);
+      const v = Math.min(1, veins[j * W + i]);
+      c = [c[0] * (1 - 0.15 * v), c[1] * (1 - 0.55 * v), c[2] * (1 - 0.55 * v)];
+      const mott = 0.96 + 0.08 * fib(phi, 30, 9);
+      c = c.map(x => x * mott);
+    }
+    const o = (j * W + i) * 4; D[o] = c[0]; D[o + 1] = c[1]; D[o + 2] = c[2]; D[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+const B_PARENT = (h, n) => h.A.bones[h.A.bones[h.A.bones.findIndex(b => b.name === n)].parent].name;
+export function addEyes(api, h, opt = {}) {
+  const { THREE } = api;
+  const R = opt.radius ?? 0.0120, rho = opt.irisRadius ?? 0.0059, rc = 0.0078;
+  const thI = Math.asin(rho / R), xI = R * Math.cos(thI);
+  const tex = eyeTexture(THREE, { thetaI: thI, pupil: opt.pupil ?? 0.32, iris: opt.iris });
+  const out = [];
+  for (const s of ['L', 'R']) {
+    const bone = h.bones['eye.' + s], c = h.B ? null : null;
+    const hc = h.boneHead('eye.' + s);
+    // göz yuvası yardımcı küresinin merkezi ve yarıçapı → göz merkezi
+    const ecH = s === 'L' ? h.L.eyeL : h.L.eyeR;
+    const off = [ecH[0] - hc[0] + (opt.forward ?? 0.0006), ecH[1] - hc[1], ecH[2] - hc[2]];
+    const g = new THREE.SphereGeometry(R, 96, 64); g.rotateZ(-Math.PI / 2);
+    const P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), rp = Math.hypot(y, z);
+      if (x > 0 && rp < rho) { const t = rp / rho; P.setX(i, xI + 0.00035 * (1 - t * t)); }
+    }
+    g.computeVertexNormals();
+    const ball = api.raw(g, { name: `${h.name} Göz ${s}`, parent: bone, p: off, color: '#ffffff', rough: 0.32, clearcoat: 0.6, clearcoatRough: 0.06, specular: 0.6, maps: { map: tex } });
+    const cg = new THREE.SphereGeometry(rc, 64, 24, 0, Math.PI * 2, 0, Math.asin(Math.min(1, (rho + 0.0012) / rc)));
+    cg.rotateZ(-Math.PI / 2); cg.translate(xI - Math.sqrt(rc * rc - rho * rho), 0, 0);
+    const cornea = api.raw(cg, { name: `${h.name} Kornea ${s}`, parent: bone, p: off, color: '#ffffff', rough: 0.0, transmission: 1, ior: 1.376, thickness: 0.0, specular: 1, castShadow: false });
+    // Gölge kabuğu: kapakların göz küresine düşürdüğü yumuşak gölge (kafaya bağlı, gözle dönmez)
+    const sg = new THREE.SphereGeometry(R + 0.00035, 48, 32, 0, Math.PI * 2, 0, 75 * Math.PI / 180); sg.rotateZ(-Math.PI / 2);
+    const SP = sg.attributes.position, ca = new Float32Array(SP.count * 4);
+    for (let i = 0; i < SP.count; i++) {
+      const y = SP.getY(i) * (s === 'L' ? 1 : -1), z = SP.getZ(i);
+      const up = 0.72 * sm_(-0.0015, 0.0055, z), lo = 0.35 * sm_(-0.003, -0.0085, z), cor = 0.45 * sm_(0.006, 0.0115, Math.abs(y)) * (y < 0 ? 1.2 : 1);
+      ca.set([0.02, 0.008, 0.006, Math.min(0.92, Math.max(up, lo, cor))], i * 4);
+    }
+    sg.setAttribute('color', new THREE.BufferAttribute(ca, 4));
+    const occ = api.raw(sg, { name: `${h.name} Göz gölgesi ${s}`, parent: bone.parent, p: off.map((x, k) => x + hc[k] - h.boneHead(B_PARENT(h, 'eye.' + s))[k]), color: '#ffffff', rough: 1, specular: 0, opacity: 0.999, castShadow: false });
+    occ.material.vertexColors = true; occ.material.needsUpdate = true;
+    out.push({ s, bone, ball, cornea, occ });
+  }
+  h.eyes = out;
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Teller (saç, kaş, kirpik): şerit (ribbon) üçgenleri. Her tel bir kaba köke (köşe) bağlıdır; her karede
+// kökün kemik karışım matrisi ve şekil yer değiştirmesiyle taşınır. Şeritler deriye yatık durur
+// (genişlik yönü = teğet × kök normali), böylece önden de arkadan da görünür.
+const sm_ = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mix_ = (a, b, t) => a + (b - a) * t;
+const deg_ = r => r * 180 / Math.PI;
+export function jsMasks(L) {
+  const EZ = L.eyeL[2];
+  const scalpLine = (x, y) => {
+    const a = deg_(Math.atan2(Math.abs(y), x - 0.035));
+    let H = EZ + 0.068 + 0.004 * sm_(10, 38, a);
+    H = mix_(H, EZ + 0.042, sm_(40, 62, a));
+    H = mix_(H, EZ - 0.014, sm_(62, 74, a));
+    H = mix_(H, EZ + 0.030, sm_(84, 94, a));
+    H = mix_(H, EZ - 0.030, sm_(100, 118, a));
+    H = mix_(H, EZ - 0.100, sm_(120, 165, a));
+    return H;
+  };
+  const ell = (p, c, r, soft) => { const q = Math.hypot((p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]); return 1 - sm_(1 - soft, 1 + soft, q); };
+  const ear = p => ell(p, [L.earL[0] - 0.016, Math.sign(p[1]) * (L.earL[1] - 0.010), L.earL[2] - 0.002], [0.020, 0.020, 0.033], 0.2);
+  const earBox = p => sm_(0.066, 0.072, Math.abs(p[1])) * sm_(L.earL[0] - 0.045, L.earL[0] - 0.035, p[0]) * (1 - sm_(L.earL[0] + 0.005, L.earL[0] + 0.015, p[0])) * (1 - sm_(L.earL[2] + 0.040, L.earL[2] + 0.050, p[2]));
+  const scalp = p => p[2] < EZ - 0.12 ? 0 : sm_(-0.004, 0.004, p[2] - scalpLine(p[0], p[1])) * (1 - ear(p)) * (1 - earBox(p));
+  const brow = p => {
+    const y = Math.abs(p[1]); if (p[0] < 0.08 || y < 0.006 || y > 0.068) return 0;
+    const t = Math.max(0, Math.min(1, (y - 0.008) / 0.058));
+    const zc = EZ + 0.0155 + 0.0055 * Math.sin(Math.PI * Math.pow(t, 0.8)) - 0.004 * t;
+    const hw = mix_(0.0062, 0.0022, t);
+    return (1 - sm_(hw * 0.7, hw * 1.2, Math.abs(p[2] - zc))) * sm_(0, 0.08, t) * (1 - sm_(0.92, 1, t));
+  };
+  return { scalp, scalpLine, brow, ear, EZ };
+}
+function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+// Tutarlı (konuma bağlı) yumuşak gürültü
+function vnoise3(x, y, z) {
+  const h = (i, j, k) => { let n = (i * 374761393 + j * 668265263 + k * 2147483647) | 0; n = (n ^ (n >>> 13)) * 1274126177 | 0; return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+  const l = (a, b, t) => a + (b - a) * t;
+  return l(l(l(h(xi, yi, zi), h(xi + 1, yi, zi), u), l(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u), v),
+    l(l(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), l(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v), w) * 2 - 1;
+}
+
+/** İnce ağ üzerinde alan ağırlıklı kök örnekleme. accept(p, n) → olasılık (0–1). */
+export function sampleRoots(h, part, count, accept, seed = 7) {
+  const sd = part.sd, P = sd.fine, Q = sd.fineQ, N = sd.fineN, R = rng(seed);
+  const vlist = sd.vlist, REST = h.REST;
+  const areas = new Float32Array(Q.length / 4); let tot = 0;
+  const cand = [];
+  for (let f = 0; f < Q.length / 4; f++) {
+    const a = Q[f * 4] * 3, c = Q[f * 4 + 2] * 3, b = Q[f * 4 + 1] * 3, d = Q[f * 4 + 3] * 3;
+    const cx = (P[a] + P[c]) / 2, cy = (P[a + 1] + P[c + 1]) / 2, cz = (P[a + 2] + P[c + 2]) / 2;
+    if (accept([cx, cy, cz], null) <= 0.001 && accept([P[a], P[a + 1], P[a + 2]], null) <= 0.001) continue;
+    const ux = P[c] - P[a], uy = P[c + 1] - P[a + 1], uz = P[c + 2] - P[a + 2], vx = P[d] - P[b], vy = P[d + 1] - P[b + 1], vz = P[d + 2] - P[b + 2];
+    const ar = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    cand.push(f); areas[cand.length - 1] = tot += ar;
+  }
+  const out = [];
+  let guard = 0;
+  while (out.length < count && guard++ < count * 30 && cand.length) {
+    const r = R() * tot; let lo = 0, hi = cand.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (areas[m] < r) lo = m + 1; else hi = m; }
+    const f = cand[lo], u = R(), v = R();
+    const ix = [0, 1, 2, 3].map(k => Q[f * 4 + k] * 3);
+    const wts = [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v];
+    const p = [0, 0, 0], n = [0, 0, 0];
+    ix.forEach((q, k) => { for (let j = 0; j < 3; j++) { p[j] += wts[k] * P[q + j]; n[j] += wts[k] * N[q + j]; } });
+    const nl = Math.hypot(...n) || 1; n[0] /= nl; n[1] /= nl; n[2] /= nl;
+    if (R() > accept(p, n)) continue;
+    // kök kaba köşe: ana kaba dörtgenin en yakın köşesi
+    const f0 = Math.floor(f / Math.pow(4, sd.steps.length));
+    let best = -1, bd = 1e9;
+    for (let k = 0; k < 4; k++) { const gv = vlist[sd.Q0[f0 * 4 + k]]; const d = Math.hypot(REST[gv * 3] - p[0], REST[gv * 3 + 1] - p[1], REST[gv * 3 + 2] - p[2]); if (d < bd) { bd = d; best = gv; } }
+    out.push({ p, n, root: best });
+  }
+  return out;
+}
+
+/** Tel kümesi ağı: strands = [{pts:[[x,y,z]…], w:[…], n:[kök normali], root, col?:[r,g,b]}] */
+export function strandMesh(api, h, strands, matOpt) {
+  const { THREE } = api;
+  let nv = 0, ni = 0;
+  for (const s of strands) { nv += s.pts.length * 2; ni += (s.pts.length - 1) * 6; }
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3);
+  const idx = new Uint32Array(ni);
+  const sRoot = new Uint32Array(strands.length), sStart = new Uint32Array(strands.length + 1);
+  let v = 0, i = 0;
+  strands.forEach((s, si) => {
+    sRoot[si] = s.root; sStart[si] = v;
+    const m = s.pts.length, n = s.n;
+    for (let k = 0; k < m; k++) {
+      const a = s.pts[Math.max(0, k - 1)], b = s.pts[Math.min(m - 1, k + 1)];
+      let t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const tl = Math.hypot(...t) || 1; t = t.map(x => x / tl);
+      let sd = [t[1] * n[2] - t[2] * n[1], t[2] * n[0] - t[0] * n[2], t[0] * n[1] - t[1] * n[0]]; const sl = Math.hypot(...sd) || 1; sd = sd.map(x => x / sl);
+      const fn = [sd[1] * t[2] - sd[2] * t[1], sd[2] * t[0] - sd[0] * t[2], sd[0] * t[1] - sd[1] * t[0]];
+      const w = s.w[k] / 2, p = s.pts[k];
+      for (const sg of [-1, 1]) {
+        pos.set([p[0] + sg * w * sd[0], p[1] + sg * w * sd[1], p[2] + sg * w * sd[2]], v * 3);
+        // normal: şerit yüzü ile kök normali karışımı (yumuşak, tel benzeri ışık)
+        const nn = [fn[0] * 0.6 + n[0] * 0.4 + sg * 0.35 * sd[0], fn[1] * 0.6 + n[1] * 0.4 + sg * 0.35 * sd[1], fn[2] * 0.6 + n[2] * 0.4 + sg * 0.35 * sd[2]];
+        const nl = Math.hypot(...nn) || 1; nrm.set(nn.map(x => x / nl), v * 3);
+        uv.set([(sg + 1) / 2, k / (m - 1)], v * 2);
+        col.set(s.col || [1, 1, 1], v * 3);
+        v++;
+      }
+      if (k < m - 1) { const o = v - 2; idx.set([o, o + 1, o + 3, o, o + 3, o + 2], i); i += 6; }
+    }
+  });
+  sStart[strands.length] = v;
+  const geo = new THREE.BufferGeometry();
+  const restPos = pos.slice(), restN = nrm.slice();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (matOpt.vertexColors) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const m = api.raw(geo, { parent: h.root, ...matOpt });
+  if (matOpt.vertexColors) m.material.vertexColors = true;
+  const M = new Float32Array(16);
+  const upd = () => {
+    const S = h.shaped, RS = h.REST;
+    for (let si = 0; si < strands.length; si++) {
+      const r = sRoot[si]; h.blendMat(r, M);
+      const dx = S[r * 3] - RS[r * 3], dy = S[r * 3 + 1] - RS[r * 3 + 1], dz = S[r * 3 + 2] - RS[r * 3 + 2];
+      for (let q = sStart[si]; q < sStart[si + 1]; q++) {
+        const x = restPos[q * 3] + dx, y = restPos[q * 3 + 1] + dy, z = restPos[q * 3 + 2] + dz;
+        pos[q * 3] = M[0] * x + M[4] * y + M[8] * z + M[12]; pos[q * 3 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; pos[q * 3 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+        const a = restN[q * 3], b = restN[q * 3 + 1], c = restN[q * 3 + 2];
+        nrm[q * 3] = M[0] * a + M[4] * b + M[8] * c; nrm[q * 3 + 1] = M[1] * a + M[5] * b + M[9] * c; nrm[q * 3 + 2] = M[2] * a + M[6] * b + M[10] * c;
+      }
+    }
+    api.touch(m);
+  };
+  h._after.push(upd);
+  return m;
+}
+
+const srgbLin = c => c.map(x => Math.pow(x / 255, 2.2));
+const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const tangentOf = (d, n) => { const k = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]; return nrm3([d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]]); };
+
+/** Kaşlar: maskeye göre kök örnekleme, iç uçta dik, ortada yana, dış uçta aşağı yatan kıllar. */
+export function addBrows(api, h, part, opt = {}) {
+  const Mk = jsMasks(h.L), R = rng(opt.seed ?? 21);
+  const base = srgbLin(opt.color || [34, 23, 17]);
+  const roots = sampleRoots(h, part, opt.count ?? 2800, p => Mk.brow(p), 11);
+  const strands = roots.map(r => {
+    const s = Math.sign(r.p[1]), t = Math.max(0, Math.min(1, (Math.abs(r.p[1]) - 0.008) / 0.058));
+    let a = t < 0.18 ? mix_(62, 30, t / 0.18) : t < 0.65 ? mix_(38, 12, (t - 0.18) / 0.47) : mix_(12, -28, (t - 0.65) / 0.35);
+    // üst kenardakiler aşağı, alt kenardakiler yukarı yatar (kaş ortasında birleşir)
+    const zc = h.L.eyeL[2] + 0.0155 + 0.0055 * Math.sin(Math.PI * Math.pow(t, 0.8)) - 0.004 * t;
+    a += (r.p[2] > zc ? -14 : 10) * (t > 0.15 ? 1 : 0.3) + (R() - 0.5) * 22;
+    const ar = a * Math.PI / 180;
+    const d = tangentOf([0, s * Math.cos(ar), Math.sin(ar)], r.n);
+    const L = (t < 0.2 ? 0.0042 : 0.0068 - 0.0025 * t) * (0.7 + 0.5 * R());
+    const curl = (R() - 0.3) * 0.25;
+    const pts = [], w = [];
+    const side = nrm3([d[1] * r.n[2] - d[2] * r.n[1], d[2] * r.n[0] - d[0] * r.n[2], d[0] * r.n[1] - d[1] * r.n[0]]);
+    for (let k = 0; k <= 5; k++) {
+      const u = k / 5, lift = 0.00020 * Math.sin(Math.PI * Math.min(1, u * 1.2)) + 0.00006 - 0.00012 * u * u;
+      pts.push([0, 1, 2].map(j => r.p[j] + d[j] * L * u + side[j] * curl * L * u * u + r.n[j] * lift));
+      w.push(0.00012 * (1 - 0.65 * u));
+    }
+    const v = 0.75 + 0.5 * R();
+    return { pts, w, n: r.n, root: r.root, col: base.map(x => x * v) };
+  });
+  return strandMesh(api, h, strands, { name: `${h.name} Kaşlar`, color: '#ffffff', vertexColors: true, rough: 0.55, specular: 0.25, castShadow: true });
+}
+
+/** Kirpikler: MakeHuman kirpik kartlarının (5 × n ızgara) eğrisini izler; kırpmayla kapakla birlikte iner. */
+export function addLashes(api, h, opt = {}) {
+  const { THREE } = api;
+  const A = h.A, P = h.REST, R = rng(opt.seed ?? 5);
+  const grids = [];
+  for (const [g, upper] of [['helper-l-eyelashes-2', 1], ['helper-l-eyelashes-1', 0], ['helper-r-eyelashes-2', 1], ['helper-r-eyelashes-1', 0]]) {
+    const F = DEC(A.groups[g].f, Uint32Array), adj = new Map();
+    for (let i = 0; i < F.length; i += 4) for (let c = 0; c < 4; c++) { const a = F[i + c], b = F[i + (c + 1) % 4]; (adj.get(a) || adj.set(a, new Set()).get(a)).add(b); (adj.get(b) || adj.set(b, new Set()).get(b)).add(a); }
+    const corners = [...adj.keys()].filter(v => adj.get(v).size === 2);
+    // kısa kenar (5 köşe) boyunca ilk sütun
+    const walk = (a, b) => { const path = [a, b]; for (;;) { const cur = path[path.length - 1], prev = path[path.length - 2]; const nx = [...adj.get(cur)].find(x => x !== prev && adj.get(x).size <= 3 && !path.includes(x)); if (nx === undefined) break; path.push(nx); if (adj.get(nx).size === 2) break; } return path; };
+    const c0 = corners[0], [n1, n2] = [...adj.get(c0)];
+    let col0 = walk(c0, n1); if (col0.length !== 5) col0 = walk(c0, n2);
+    const cols = [col0], used = new Set(col0);
+    for (;;) {
+      const prev = cols[cols.length - 1], next = prev.map(v => [...adj.get(v)].find(x => !used.has(x)));
+      if (next.some(x => x === undefined)) break;
+      next.forEach(x => used.add(x)); cols.push(next);
+    }
+    // kök: göz merkezine en yakın uç
+    const ec = g.includes('-l-') ? h.L.eyeL : h.L.eyeR;
+    const dist = v => Math.hypot(P[v * 3] - ec[0], P[v * 3 + 1] - ec[1], P[v * 3 + 2] - ec[2]);
+    if (cols.reduce((s, c) => s + dist(c[0]), 0) > cols.reduce((s, c) => s + dist(c[4]), 0)) cols.forEach(c => c.reverse());
+    grids.push({ cols, upper });
+  }
+  const lashes = [];
+  for (const G of grids) {
+    const nc = G.cols.length, cnt = G.upper ? (opt.upper ?? 190) : (opt.lower ?? 45);
+    for (let j = 0; j < cnt; j++) {
+      const u = Math.min(0.999, Math.max(0.001, (j + R()) / cnt));
+      const mid = Math.sin(Math.PI * Math.pow(u, 0.9));
+      // uzunluk: ortada uzun, uçlarda kısa (karta göre ölçek)
+      const scale = (G.upper ? mix_(0.6, 1.25, mid) : mix_(0.30, 0.55, mid)) * (0.8 + 0.4 * R());
+      lashes.push({ G, u: u * (nc - 1), scale, jit: (R() - 0.5) * 0.6, w: G.upper ? 0.00017 : 0.00009 });
+    }
+  }
+  const SEG = 6, nv = lashes.length * (SEG + 1) * 2;
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), idx = [];
+  for (let l = 0; l < lashes.length; l++) for (let k = 0; k < SEG; k++) { const o = (l * (SEG + 1) + k) * 2; idx.push(o, o + 1, o + 3, o, o + 3, o + 2); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(idx);
+  const m = api.raw(geo, { name: `${h.name} Kirpikler`, parent: h.root, color: opt.color || '#060403', rough: 0.6, specular: 0.08, castShadow: true });
+  const C = h.coarse;
+  const gp = (G, r, c) => { const v = G.cols[c][r]; return [C[v * 3], C[v * 3 + 1], C[v * 3 + 2]]; };
+  const at = (G, rr, cc) => {   // r: kök→uç (0..4, dışına taşabilir), c: kapak boyunca
+    const c0 = Math.min(G.cols.length - 2, Math.floor(cc)), fc = cc - c0;
+    const row = r => { const a = gp(G, r, c0), b = gp(G, r, c0 + 1); return [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * fc); };
+    if (rr <= 4) { const r0 = Math.min(3, Math.floor(rr)), fr = rr - r0, a = row(r0), b = row(r0 + 1); return [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * fr); }
+    const a = row(3), b = row(4); return [0, 1, 2].map(k => b[k] + (b[k] - a[k]) * (rr - 4));
+  };
+  const upd = () => {
+    let v = 0;
+    for (const L of lashes) {
+      const pts = [];
+      for (let k = 0; k <= SEG; k++) pts.push(at(L.G, 4 * L.scale * k / SEG, Math.max(0, Math.min(L.G.cols.length - 1, L.u + L.jit * k / SEG))));
+      const along = nrm3([0, 1, 2].map(j => at(L.G, 0, Math.min(L.G.cols.length - 1, L.u + 0.3))[j] - at(L.G, 0, Math.max(0, L.u - 0.3))[j]));
+      for (let k = 0; k <= SEG; k++) {
+        const p = pts[k], t = nrm3([0, 1, 2].map(j => pts[Math.min(SEG, k + 1)][j] - pts[Math.max(0, k - 1)][j]));
+        const n = nrm3([t[1] * along[2] - t[2] * along[1], t[2] * along[0] - t[0] * along[2], t[0] * along[1] - t[1] * along[0]]);
+        const w = L.w * (1 - 0.8 * k / SEG) / 2;
+        for (const sg of [-1, 1]) { pos.set([p[0] + sg * w * along[0], p[1] + sg * w * along[1], p[2] + sg * w * along[2]], v * 3); nrm.set(n, v * 3); v++; }
+      }
+    }
+    api.touch(m);
+  };
+  h._after.push(upd);
+  return m;
+}
+
+/** Saç: kısa, dokulu kesim. Tepe girdabından dağılan akış alanı, bölgeye göre uzunluk, kafa elipsoidine
+ *  göre hacim, tutarlı gürültüyle tutamlaşma. opt: count, color [r,g,b] (sRGB), top (üst uzunluk, m), side. */
+export function addHair(api, h, part, opt = {}) {
+  const Mk = jsMasks(h.L), R = rng(opt.seed ?? 33), EZ = Mk.EZ;
+  const base = srgbLin(opt.color || [40, 27, 19]);
+  const C = [0.026, 0, EZ + 0.012], RAD = [0.118, 0.080, 0.100];
+  const er = p => Math.hypot((p[0] - C[0]) / RAD[0], (p[1] - C[1]) / RAD[1], (p[2] - C[2]) / RAD[2]);
+  const K = [-0.050, 0.012, EZ + 0.104];  // tepe girdabı
+  const topL = opt.top ?? 0.046, sideL = opt.side ?? 0.010;
+  const roots = sampleRoots(h, part, opt.count ?? 60000, p => Mk.scalp(p), 3);
+  const strands = [];
+  for (const r of roots) {
+    const p0 = r.p, n = r.n;
+    const zt = sm_(EZ + 0.020, EZ + 0.085, p0[2]);
+    const nape = 1 - sm_(EZ - 0.09, EZ - 0.02, p0[2]);
+    let L = mix_(sideL, topL, zt) * (1 - 0.4 * nape) * (0.75 + 0.5 * R());
+    // akış yönü
+    let d = nrm3([p0[0] - K[0], p0[1] - K[1], p0[2] - K[2]]);
+    const front = sm_(-0.02, 0.07, p0[0]) * zt;
+    d = nrm3([d[0] + front * 0.35, d[1] - front * 0.55 * (opt.part ?? 1), d[2] + front * 0.35]);   // üst ön: ileri, yukarı ve yana
+    const sideW = sm_(0.05, 0.075, Math.abs(p0[1])) * (1 - zt);
+    d = nrm3([d[0] * (1 - sideW) - 0.35 * sideW, d[1] * (1 - sideW), d[2] * (1 - sideW) - 1.0 * sideW]);
+    // tutarlı gürültü (tutamlar)
+    const s1 = 1 / 0.018, s2 = 1 / 0.006;
+    const nx = vnoise3(p0[0] * s1, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 9, p0[1] * s2, p0[2] * s2) * 0.25;
+    const ny = vnoise3(p0[0] * s1 + 31, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 17, p0[1] * s2, p0[2] * s2) * 0.25;
+    d = tangentOf([d[0] + nx * 0.5 + (R() - 0.5) * 0.18, d[1] + ny * 0.5 + (R() - 0.5) * 0.18, d[2] + (nx - ny) * 0.3], n);
+    const r0 = er(p0), vol = L * (0.16 + 0.14 * R()) * (opt.volume ?? 1) * (0.5 + 0.5 * zt);
+    const SEG = 8, pts = [], w = [];
+    let p = p0.slice(), dir = d.slice();
+    const step = L / SEG;
+    for (let k = 0; k <= SEG; k++) {
+      const u = k / SEG;
+      if (k > 0) {
+        p = [p[0] + dir[0] * step, p[1] + dir[1] * step, p[2] + dir[2] * step];
+        // kafa yüzeyinden yükseklik: hızla yükselip doyar
+        const want = r0 * (1 + (vol * (1 - Math.exp(-u * 4)) + 0.0004) / 0.1);
+        const e = er(p); if (e < want) { const s = want / e; p = [C[0] + (p[0] - C[0]) * s, C[1] + (p[1] - C[1]) * s, C[2] + (p[2] - C[2]) * s]; }
+        // yönü yeni yüzey teğetine çevir, hafif yerçekimi ve bükülme
+        const radial = nrm3([(p[0] - C[0]) / (RAD[0] * RAD[0]), (p[1] - C[1]) / (RAD[1] * RAD[1]), (p[2] - C[2]) / (RAD[2] * RAD[2])]);
+        dir = tangentOf([dir[0], dir[1], dir[2] - 0.30 * u * u], radial);
+        const bend = vnoise3(p[0] * 300 + k, p[1] * 300, p[2] * 300) * 0.06;
+        dir = nrm3([dir[0] + bend, dir[1] - bend, dir[2]]);
+      }
+      pts.push(p);
+      w.push((opt.width ?? 0.00016) * (1 - 0.72 * u) * mix_(0.6, 1, sm_(0, 0.4, Mk.scalp(p0) - 0.3)));
+    }
+    // ilk parça deriden açıyla çıkar: kök normal yönünde kısa kalkış
+    const v = 0.8 + 0.4 * R(), light = R() < 0.07 ? 1.6 : 1;
+    strands.push({ pts, w, n, root: r.root, col: base.map(c => c * v * light), p0 });
+  }
+  // Tutamlaşma: kök hücresindeki kılavuz tele uçlara doğru yakınsama
+  const cell = opt.clump ?? 0.0055, cells = new Map();
+  for (const st of strands) {
+    const k = st.p0.map(x => Math.floor(x / cell)).join(',');
+    const c = cells.get(k); if (!c) cells.set(k, st); else if (R() < 0.15) st.free = true;
+  }
+  for (const st of strands) {
+    const g = cells.get(st.p0.map(x => Math.floor(x / cell)).join(','));
+    if (!g || g === st || st.free) continue;
+    const m = Math.min(g.pts.length, st.pts.length), amt = (opt.clumpAmt ?? 0.75) * (0.7 + 0.3 * R());
+    for (let k = 1; k < m; k++) {
+      const u = k / (m - 1), c = amt * Math.pow(u, 1.3);
+      const tgt = [0, 1, 2].map(j => g.pts[k][j] + (st.p0[j] - g.p0[j]) * (1 - u) * 0.9);
+      st.pts[k] = st.pts[k].map((x, j) => x + (tgt[j] - x) * c);
+    }
+  }
+  return strandMesh(api, h, strands, { name: `${h.name} Saç`, color: '#ffffff', vertexColors: true, rough: opt.rough ?? 0.42, specular: opt.specular ?? 0.35, castShadow: true });
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Giysi: MakeHuman "tights" yardımcı ağından tişört ve pantolon. Yüzler cömert seçilir, kesim (yaka, kol ağzı,
+// etek ucu) çizim anında dinlenme konumuna göre "discard" ile yapılır: kenarlar pürüzsüz eğriler olur.
+// Kaba köşeler normal boyunca dışa ötelenir (bolluk), ince ağda kıvrımlar, çizimde örgü/dokuma kabartısı.
+function garment(api, h, opt) {
+  const A = h.A, P = h.REST;
+  const G = A.groups['helper-tights'], F = DEC(G.f, Uint32Array), T = DEC(G.t, Uint32Array);
+  const fv = [], ft = [];
+  for (let i = 0; i < G.n; i++) {
+    let ok = true; for (let c = 0; c < 4; c++) { const v = F[i * 4 + c]; if (!opt.keep([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]])) { ok = false; break; } }
+    if (ok) for (let c = 0; c < 4; c++) { fv.push(F[i * 4 + c]); ft.push(T[i * 4 + c]); }
+  }
+  const used = [...new Set(fv)], nrm = new Map(used.map(v => [v, [0, 0, 0]]));
+  for (let i = 0; i < fv.length; i += 4) {
+    const a = fv[i], b = fv[i + 1], c = fv[i + 2], d = fv[i + 3];
+    const u = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]], w = [P[d * 3] - P[b * 3], P[d * 3 + 1] - P[b * 3 + 1], P[d * 3 + 2] - P[b * 3 + 2]];
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    for (const v of [a, b, c, d]) { const q = nrm.get(v); q[0] += n[0]; q[1] += n[1]; q[2] += n[2]; }
+  }
+  let sgn = 0; for (const v of used) { const q = nrm.get(v); sgn += q[0] * P[v * 3] + q[1] * P[v * 3 + 1]; }
+  const flip = sgn < 0;
+  // bolluk, paylaşılan kaba köşeleri değil ince ağı normal boyunca öteler: iki giysi üst üste binebilir
+  const restCopy = new Map(used.map(v => [v, [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]]));
+  const faces = { f: Uint32Array.from(fv), t: Uint32Array.from(ft) };
+  const part = h.mk('helper-tights', 2, { label: opt.label, color: opt.color, rough: opt.rough ?? 0.9, sheen: opt.sheen ?? 0.5, sheenColor: opt.sheenColor || '#9aa', sheenRough: 0.6, specular: opt.specular ?? 0.25 }, { faces, flip });
+  const sd = part.sd, FP = sd.fine, n = sd.nFine, disp = new Float32Array(n);
+  for (let q = 0; q < n; q++) disp[q] = opt.loose([FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2]]) + opt.disp(FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2]);
+  sd.disp = disp; sd.update(h.REST); api.touch(part.m);
+  part.sd.geo.setAttribute('rest', part.sd.geo.attributes.position.clone());
+  // kol ölçüsü: omuzdan kol boyunca uzaklık × kol ağırlığı (gövdede ≈0). Kol ağzı bununla kesilir.
+  const B = h.A.bones;
+  const arm = {};
+  for (const s of ['L', 'R']) { let off = 0; for (const n of ['upperarm01', 'upperarm02', 'lowerarm01', 'lowerarm02']) { const b = B.find(x => x.name === n + '.' + s); const d = [b.tail[0] - b.head[0], b.tail[1] - b.head[1], b.tail[2] - b.head[2]]; const L = Math.hypot(...d); arm[B.indexOf(b)] = { o: off, h: b.head, d: d.map(x => x / L) }; off += L; } }
+  const WI = h.A._wIdx, WV = h.A._wVal, AQ = new Float32Array(P.length);
+  for (const v of used) { let s_ = 0, w_ = 0; for (let k = 0; k < 4; k++) { const a = arm[WI[v * 4 + k]]; if (!a) continue; const w = WV[v * 4 + k] / 255; const r = restCopy.get(v); s_ += w * (a.o + (r[0] - a.h[0]) * a.d[0] + (r[1] - a.h[1]) * a.d[1] + (r[2] - a.h[2]) * a.d[2]); w_ += w; } AQ[v * 3] = s_; AQ[v * 3 + 1] = w_; }
+  part.sd.geo.setAttribute('armp', new api.THREE.BufferAttribute(part.sd.interp(AQ), 3));
+  part.m.userData.shaderHook = sh_ => {
+    sh_.vertexShader = sh_.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest; attribute vec3 armp; varying vec3 vRest; varying vec3 vArm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest; vArm = armp;');
+    sh_.fragmentShader = sh_.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying vec3 vArm;\n' + opt.glsl)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n float cutD = cutDist(vRest, vArm); if (cutD < 0.0) discard;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= clothTint(vRest, cutD);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float fw = length(fwidth(vRest)); float fade = 1.0 - smoothstep(0.0003, 0.0010, fw);
+        float hh = clothH(vRest, cutD) * fade;
+        vec3 sp_ = -vViewPosition; vec3 sx = dFdx(sp_), sy = dFdy(sp_);
+        vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
+        normal = normalize(abs(det) * normal - sign(det) * (dFdx(hh) * r1 + dFdy(hh) * r2)); }`);
+  };
+  part.m.userData.shaderKey = opt.label;
+  api.setMaps(part.m, {}, { skin: { wrap: 0.3, normalMix: [0.7, 0.7, 0.7], wrapRGB: [1, 1, 1] } });
+  return part;
+}
+
+export function addShirt(api, h, opt = {}) {
+  const sh = h.boneHead('upperarm01.L');
+  const f = x => x.toFixed(4);
+  const part = garment(api, h, {
+    label: 'Tişört', color: opt.color || '#33433b', sheenColor: opt.sheenColor || '#93a89c',
+    keep: p => p[2] > 0.84 && !(Math.abs(p[1]) < 0.06 && p[2] > 1.50) && !(Math.abs(p[1]) > 0.30) && !(p[2] < 0.97 && Math.abs(p[1]) < 0.03 && p[2] < 0.90),
+    loose: p => (opt.loose ?? 0.005) + 0.014 * sm_(1.15, 0.92, p[2]) + 0.003 * sm_(1.30, 1.40, p[2]),
+    disp: (x, y, z) => {
+      let d = 0.0024 * vnoise3(x * 18, y * 18, z * 9) + 0.0010 * vnoise3(x * 45 + 3, y * 45, z * 30);
+      d += 0.0018 * Math.sin(z * 2 * Math.PI / 0.03 + 3 * vnoise3(x * 20, y * 20, z * 5)) * sm_(1.08, 0.95, z);
+      const ay = Math.abs(y); d += 0.0016 * Math.sin((z + ay) * 2 * Math.PI / 0.022 + 2 * vnoise3(x * 30, y * 30, z * 30)) * sm_(0.12, 0.17, ay);
+      return d;
+    },
+    glsl: `
+      const vec3 SH = vec3(${f(sh[0])}, ${f(sh[1])}, ${f(sh[2])});
+      float cutDist(vec3 p, vec3 am){
+        float d = 1.0;
+        // bisiklet yaka: önde 2 cm aşağı inen eğri
+        float ay = abs(p.y);
+        float neck = ${f(opt.neckZ ?? 1.452)} - 0.024 * smoothstep(0.0, 0.10, p.x) * (1.0 - smoothstep(0.0, 0.075, ay)) * (1.0 - smoothstep(0.03, 0.08, ay));
+        float rim = length(vec2(ay / 0.075, (p.z - neck) / 0.03));
+        if (ay < 0.09) d = min(d, neck - p.z + 0.012 * smoothstep(0.055, 0.09, ay));
+        // kol ağzı: omuz eklemine uzaklık
+        d = min(d, ${f(opt.sleeve ?? 0.17)} - am.x);
+        // etek ucu
+        d = min(d, p.z - ${f(opt.hemZ ?? 0.905)} - 0.004 * sin(p.y * 40.0));
+        return d;
+      }
+      vec3 clothTint(vec3 p, float c){ return vec3(1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.012, c))) * (0.94 + 0.06 * sin(p.z * 900.0)); }
+      float clothH(vec3 p, float c){
+        float arc = atan(p.y, p.x + 0.02) * 0.16 + p.y * 0.0;
+        float wale = pow(abs(sin(arc / 0.00085 * 3.14159)), 0.6);
+        float course = pow(abs(sin(p.z / 0.0007 * 3.14159 + 1.5 * sign(sin(arc / 0.00085 * 3.14159)))), 2.0);
+        float hem = 0.0006 * smoothstep(0.0, 0.003, c) * (1.0 - smoothstep(0.009, 0.013, c));   // dikiş katı
+        return (0.5 * wale + 0.25 * course) * 0.00012 + hem;
+      }`,
+  });
+  h.shirt = part; return part;
+}
+
+export function addPants(api, h, opt = {}) {
+  const f = x => x.toFixed(4);
+  const part = garment(api, h, {
+    label: 'Pantolon', color: opt.color || '#1f2a3a', sheen: 0.3, sheenColor: '#55637a', rough: 0.85,
+    keep: p => p[2] < 1.02 && p[2] > 0.05,
+    loose: p => (opt.loose ?? 0.004) + 0.008 * sm_(0.7, 0.3, p[2]),
+    disp: (x, y, z) => sm_(0.99, 0.90, z) * 0.002 * vnoise3(x * 15, y * 15, z * 6) + 0.0018 * Math.sin(z * 2 * Math.PI / 0.035 + 4 * vnoise3(x * 10, y * 10, z * 3)) * (sm_(0.62, 0.52, z) * sm_(0.38, 0.46, z) + sm_(0.2, 0.08, z)),
+    glsl: `
+      float cutDist(vec3 p, vec3 am){ return min(${f(opt.waistZ ?? 1.0)} - p.z, p.z - ${f(opt.cuffZ ?? 0.075)}); }
+      vec3 clothTint(vec3 p, float c){ return vec3(0.9 + 0.1 * sin(p.z * 700.0 + p.x * 700.0)) * (1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.01, c))); }
+      float clothH(vec3 p, float c){ return pow(abs(sin((p.z + p.x + abs(p.y)) / 0.0011 * 3.14159)), 0.8) * 0.00010; }`,
+  });
+  h.pants = part; return part;
+}
+
+/** Duruş: kollar aşağı, hafif dirsek bükümü (A-pozundan). */
+export function relaxPose(api, h, f = 1, opt = {}) {
+  const k = (n, r) => api.key(h.bones[n], f, { rot: r });
+  const a = opt.arm ?? 34, el = opt.elbow ?? 14;
+  k('upperarm01.L', [-a, 4, 0]); k('upperarm01.R', [a, 4, 0]);
+  k('lowerarm01.L', [0, el, 0]); k('lowerarm01.R', [0, el, 0]);
+  k('clavicle.L', [-4, 0, 0]); k('clavicle.R', [4, 0, 0]);
+  k('wrist.L', [10, 0, 0]); k('wrist.R', [-10, 0, 0]);
+  const lg = opt.leg ?? 3;
+  k('upperleg01.L', [-lg, 0, 0]); k('upperleg01.R', [lg, 0, 0]);
+  // gevşek el: parmaklar avuca doğru hafif kıvrık, serçe parmağa doğru artar
+  const cu = opt.curl ?? 1;
+  for (let i = 2; i <= 5; i++) for (let j = 1; j <= 3; j++) { const a = cu * (8 + 4 * (i - 2) + (j === 1 ? 0 : 6)); k(`finger${i}-${j}.L`, [-a, 0, 0]); k(`finger${i}-${j}.R`, [a, 0, 0]); }
+  return h;
+}
