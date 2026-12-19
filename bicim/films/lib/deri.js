@@ -170,7 +170,7 @@ float scalpLine(vec3 p){
   vec2 d = vec2(p.x - 0.035, abs(p.y)); float a = degrees(atan(d.y, d.x));
   float H = EZ + 0.068 + 0.004 * sm(10.0, 38.0, a);          // alın, hafif şakak girintisi
   H = mix(H, EZ + 0.042, sm(40.0, 62.0, a));                  // şakak
-  H = mix(H, EZ - 0.014, sm(62.0, 74.0, a));                  // favori (kulak önü)
+  H = mix(H, EZ - 0.014, sm(58.0, 80.0, a));                  // favori (kulak önü)
   H = mix(H, EZ + 0.030, sm(84.0, 94.0, a));                  // kulak üstü
   H = mix(H, EZ - 0.030, sm(100.0, 118.0, a));                // kulak arkası
   H = mix(H, EZ - 0.100, sm(120.0, 165.0, a));                // ense
@@ -368,17 +368,78 @@ vec2 microH(vec3 p){
 `;
 
 /** Deri malzemesine çizim anı mikro kabartı kancası (api.raw shaderHook). Geometride 'rest' özniteliği gerekir. */
+const WRINKLE_GLSL = `
+// İfade kırışıklıkları (dinamik kırışıklık haritası yerine yordamsal): ağırlıklar her karede ifade
+// şekillerinden gelir. wrA = (alın, kaş arası, kaz ayağı L, kaz ayağı R), wrB = (burun-dudak L, R, burun kökü, çene).
+// Dönüş: (yükseklik m, oyuk koyuluğu)
+uniform vec4 wrA; uniform vec4 wrB;
+float wrLine(float v, float w){ float d = abs(fract(v) - 0.5); return exp(-pow(d / w, 2.0)); }
+vec2 wrinkleH(vec3 p){
+  float h = 0.0, cav = 0.0;
+  if (p.x < NOSE.x - 0.085) return vec2(0.0);
+  float ay = abs(p.y), side = step(0.0, p.y);
+  // alın: yatay, hafif kavisli, kesik kesik çizgiler
+  if (wrA.x > 0.001) {
+    float m = ell(p, vec3(NOSE.x - 0.04, 0.0, EYE_L.z + 0.047), vec3(0.06, 0.052, 0.026), 0.35);
+    float v = (p.z - EYE_L.z - 0.03 + 0.012 * pow(ay / 0.05, 2.0)) / 0.0085 + 0.35 * gnoise(p * 70.0);
+    float g = wrLine(v, 0.10) * (0.55 + 0.45 * sm(-0.3, 0.4, gnoise(p * 45.0 + 3.0)));
+    h -= wrA.x * m * g * 0.00034; cav += wrA.x * m * g * 0.35;
+  }
+  // kaş arası: iki dikey çizgi
+  if (wrA.y > 0.001) {
+    float m = sm(0.020, 0.012, ay) * sm(EYE_L.z + 0.002, EYE_L.z + 0.010, p.z) * sm(EYE_L.z + 0.034, EYE_L.z + 0.024, p.z);
+    float g = exp(-pow((ay - 0.0055 - 0.0015 * gnoise(p * 90.0)) / 0.0011, 2.0));
+    h -= wrA.y * m * g * 0.00045; cav += wrA.y * m * g * 0.45;
+  }
+  // kaz ayakları: dış göz köşesinden yelpaze
+  float cw = side > 0.5 ? wrA.z : wrA.w;
+  if (cw > 0.001) {
+    vec2 c = vec2(EYE_L.y + 0.0175, EYE_L.z - 0.0015);
+    vec2 d = vec2(ay - c.x, p.z - c.y); float r = length(d);
+    float ang = atan(d.y, d.x);
+    float m = sm(0.004, 0.009, r) * sm(0.024, 0.014, r) * sm(-1.4, -0.9, ang) * sm(1.3, 0.8, ang) * sm(-0.004, 0.0, d.x);
+    float g = wrLine(ang / 0.21 + 0.25 * gnoise(p * 80.0), 0.13);
+    h -= cw * m * g * 0.00030; cav += cw * m * g * 0.35;
+  }
+  // burun-dudak kıvrımı: burun kanadından ağız köşesinin dışına; yanak tarafı kabarır
+  float nw = side > 0.5 ? wrB.x : wrB.y;
+  if (nw > 0.001) {
+    vec2 a = vec2(0.0195, MOUTH_Z + 0.024), b = vec2(0.0345, MOUTH_Z - 0.016);
+    vec2 q = vec2(ay, p.z), ab = b - a; float t = clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0);
+    vec2 cl = a + ab * t; vec2 dq = q - cl; float sd = dq.x * 0.9 - dq.y * 0.4;   // + yanak tarafı
+    float ends = sm(0.0, 0.15, t) * sm(1.0, 0.8, t);
+    float groove = exp(-pow(sd / 0.0018, 2.0)), bulge = exp(-pow((sd - 0.004) / 0.004, 2.0));
+    h += nw * ends * (-groove * 0.0009 + bulge * 0.0007); cav += nw * ends * groove * 0.4;
+  }
+  // burun kökü (tavşan çizgileri)
+  if (wrB.z > 0.001) {
+    float m = sm(0.016, 0.010, ay) * sm(0.004, 0.007, ay) * sm(EYE_L.z - 0.020, EYE_L.z - 0.012, p.z) * sm(EYE_L.z + 0.004, EYE_L.z - 0.002, p.z);
+    float g = wrLine((p.z - EYE_L.z + ay * 0.8) / 0.0032, 0.14);
+    h -= wrB.z * m * g * 0.00025; cav += wrB.z * m * g * 0.3;
+  }
+  // çene (mentalis): portakal kabuğu
+  if (wrB.w > 0.001) {
+    float m = ell(p, vec3(NOSE.x - 0.012, 0.0, MOUTH_Z - 0.030), vec3(0.03, 0.018, 0.012), 0.3);
+    float w_ = worley(p * 900.0).x;
+    h -= wrB.w * m * sm(0.15, 0.5, w_) * 0.00015; cav += wrB.w * m * 0.1;
+  }
+  return vec2(h, cav);
+}
+`;
+
 export function skinHook(defs, opt = {}) {
   return sh => {
     sh.uniforms.microStrength = { value: opt.micro ?? 1 };
+    sh.uniforms.wrA = opt.wrinkles?.a || { value: new opt.THREE.Vector4() }; sh.uniforms.wrB = opt.wrinkles?.b || { value: new opt.THREE.Vector4() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest; varying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float microStrength;\n' + GLSL_NOISE + defs + SKIN_REGIONS + MICRO_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float microStrength;\n' + GLSL_NOISE + defs + SKIN_REGIONS + MICRO_GLSL + WRINKLE_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float microFw = length(fwidth(vRest)); float microFade = 1.0 - smoothstep(0.00009, 0.00030, microFw);
         vec2 microHC = microFade > 0.0 ? microH(vRest) : vec2(0.0);
         diffuseColor.rgb *= 1.0 - 0.12 * microFade * microHC.y;
+        vec2 wrHC = wrinkleH(vRest); diffuseColor.rgb *= 1.0 - 0.22 * clamp(wrHC.y, 0.0, 1.0);
         // ağız içi adası (UV atlasında elle çakıştığı için pişirilemez): çizimde koyu kırmızı, içe doğru daha koyu
         float mIn = 0.0;
         { float xf = 0.1535 - 22.0 * vRest.y * vRest.y; float dep = xf - vRest.x;
@@ -387,8 +448,8 @@ export function skinHook(defs, opt = {}) {
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 1.0, mIn);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        if (microFade > 0.0) {
-          float hh = microHC.x * 1e-6 * microStrength * microFade;
+        if (microFade > 0.0 || wrHC.x != 0.0) {
+          float hh = microHC.x * 1e-6 * microStrength * microFade + wrHC.x;
           vec3 sp_ = -vViewPosition; vec3 sx = dFdx(sp_), sy = dFdy(sp_);
           vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
           float det = dot(sx, r1) * faceDirection;

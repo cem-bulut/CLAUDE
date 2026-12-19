@@ -356,7 +356,19 @@ export async function applySkin(api, h, part, opt = {}) {
   const t = bakeSkin(api, part.sd.geo, L, opt);
   // çizim anı mikro kabartı: dinlenme konumu özniteliği + gölgelendirici kancası
   part.sd.geo.setAttribute('rest', part.sd.geo.attributes.position.clone().setUsage(api.THREE.StaticDrawUsage));
-  if (opt.micro !== 0) { part.m.userData.shaderHook = skinHook(t.defs, opt); part.m.userData.shaderKey = 'gercek-mikro-' + (opt.micro ?? 1); }
+  // İfade kırışıklıkları: şekil ağırlıklarından her karede gölgelendirici değişkenlerine
+  const V4 = api.THREE.Vector4, wrinkles = { a: { value: new V4() }, b: { value: new V4() } };
+  h.wrinkles = wrinkles;
+  h._after.push(() => {
+    const W = h.shapeW || {}, g = n => Math.max(0, W[n] || 0), c = x => Math.min(1.2, x);
+    const browUp = Math.max(g('eyebrows-left-up'), g('eyebrows-right-up'), 0.8 * g('eyebrows-left-inner-up'), 0.8 * g('eyebrows-right-inner-up'), 0.5 * g('eyebrows-left-extern-up'), 0.5 * g('eyebrows-right-extern-up'));
+    const frown = Math.max(g('eyebrows-left-down'), g('eyebrows-right-down')) + 0.5 * Math.min(g('eyebrows-left-inner-up'), g('eyebrows-right-inner-up'));
+    const smile = (s_) => c(0.9 * g(`eye-${s_}-slit`) + 0.7 * g('mouth-corner-puller') + 0.5 * g('mouth-upward-retraction'));
+    const naso = c(1.1 * g('mouth-corner-puller') + 0.9 * g('mouth-upward-retraction') + 0.5 * g('nose-left-elevation') + 0.5 * g('nose-right-elevation'));
+    wrinkles.a.value.set(c(browUp * 1.2), c(frown * 1.1 + 0.4 * g('nose-compression')), smile('left'), smile('right'));
+    wrinkles.b.value.set(naso + 0.12, naso + 0.12, c(g('nose-compression') + 0.6 * g('nose-left-elevation') + 0.6 * g('nose-right-elevation')), c(g('mouth-compression') * 0.8 + g('mouth-elevation')));
+  });
+  if (opt.micro !== 0) { part.m.userData.shaderHook = skinHook(t.defs, { ...opt, THREE: api.THREE, wrinkles }); part.m.userData.shaderKey = 'gercek-mikro-' + (opt.micro ?? 1); }
   api.setMaps(part.m, { map: opt.debug === 2 ? t.normalMap : t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, clearcoatNormalMap: t.normalMap, normalScale: opt.normalScale ?? 1, clearcoatNormalScale: opt.normalScale ?? 1 },
     { color: '#ffffff', rough: 1, ior: 1.4, specular: 1, clearcoat: opt.clearcoat ?? 0.07, clearcoatRough: opt.clearcoatRough ?? 0.30, skin: { wrap: opt.wrap ?? 0.5 }, sheen: 0 });
   return t;
@@ -478,7 +490,7 @@ export function jsMasks(L) {
     const a = deg_(Math.atan2(Math.abs(y), x - 0.035));
     let H = EZ + 0.068 + 0.004 * sm_(10, 38, a);
     H = mix_(H, EZ + 0.042, sm_(40, 62, a));
-    H = mix_(H, EZ - 0.014, sm_(62, 74, a));
+    H = mix_(H, EZ - 0.014, sm_(58, 80, a));
     H = mix_(H, EZ + 0.030, sm_(84, 94, a));
     H = mix_(H, EZ - 0.030, sm_(100, 118, a));
     H = mix_(H, EZ - 0.100, sm_(120, 165, a));
@@ -487,7 +499,8 @@ export function jsMasks(L) {
   const ell = (p, c, r, soft) => { const q = Math.hypot((p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]); return 1 - sm_(1 - soft, 1 + soft, q); };
   const ear = p => ell(p, [L.earL[0] - 0.016, Math.sign(p[1]) * (L.earL[1] - 0.010), L.earL[2] - 0.002], [0.020, 0.020, 0.033], 0.2);
   const earBox = p => sm_(0.066, 0.072, Math.abs(p[1])) * sm_(L.earL[0] - 0.045, L.earL[0] - 0.035, p[0]) * (1 - sm_(L.earL[0] + 0.005, L.earL[0] + 0.015, p[0])) * (1 - sm_(L.earL[2] + 0.040, L.earL[2] + 0.050, p[2]));
-  const scalp = p => p[2] < EZ - 0.12 ? 0 : sm_(-0.004, 0.004, p[2] - scalpLine(p[0], p[1])) * (1 - ear(p)) * (1 - earBox(p));
+  // saç çizgisi düzensiz ve yumuşak: ≈1 cm boyunca seyrelir (tek tek ince teller), çizgi gürültüyle dalgalanır
+  const scalp = p => p[2] < EZ - 0.12 ? 0 : sm_(-0.003, 0.011, p[2] - scalpLine(p[0], p[1]) + 0.004 * vnoise3(p[0] * 160, p[1] * 160, p[2] * 160) + 0.002 * vnoise3(p[0] * 600, p[1] * 600, p[2] * 600)) * (1 - ear(p)) * (1 - earBox(p));
   const brow = p => {
     const y = Math.abs(p[1]); if (p[0] < 0.08 || y < 0.006 || y > 0.068) return 0;
     const t = Math.max(0, Math.min(1, (y - 0.008) / 0.058));
@@ -544,11 +557,56 @@ export function sampleRoots(h, part, count, accept, seed = 7) {
 }
 
 /** Tel kümesi ağı: strands = [{pts:[[x,y,z]…], w:[…], n:[kök normali], root, col?:[r,g,b]}] */
+/**
+ * Saç gölgelendirici: teğet tabanlı iki loblu yansıma (Kajiya-Kay; Scheuermann 2004, Marschner 2003 yaklaşımı).
+ *  R  lobu: beyazımsı, köke doğru kaydırılmış, dar.   TRT lobu: saç renginde, uca doğru kaydırılmış, geniş, kıvılcımlı.
+ *  TT: arkadan ışıkta saçın içinden geçen ışık (kenar parlaması). Yayınık: Kajiya sin(T,L) + hacim içi gölge.
+ *  Şerit kenarı ve tel ucu MSAA ile kapsama-alfasıyla (alphaToCoverage) incelir: tel ucu sivri ve yumuşak.
+ */
+export function hairMaterial(mat, o = {}) {
+  const f = x => (+x).toFixed(4);
+  mat.alphaToCoverage = true; mat.transparent = false; mat.side = 2;
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tang; attribute vec2 huv; varying vec3 vTang; varying vec2 vHairUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTang = mat3(modelViewMatrix) * tang; vHairUv = huv;');
+    const fn = `
+      varying vec3 vTang; varying vec2 vHairUv;
+      float hairHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float strandSpec(vec3 T, vec3 H, float e){ float th = clamp(dot(T, H), -1.0, 1.0); return pow(max(1e-6, sqrt(max(0.0, 1.0 - th * th))), e) * (e + 2.0) / 6.2832; }
+      void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight){
+        vec3 T = vTang / max(length(vTang), 1e-5), L = directLight.direction, V = geometryViewDir, N = geometryNormal;
+        float TL = dot(T, L), sinTL = sqrt(max(0.0, 1.0 - TL * TL));
+        float ndl = dot(N, L);
+        float self = mix(${f(o.selfShadow ?? 0.25)}, 1.0, smoothstep(-0.5, 0.7, ndl));
+        reflectedLight.directDiffuse += directLight.color * material.diffuseColor * RECIPROCAL_PI * mix(sinTL, 1.0, 0.25) * self;
+        vec3 H = L + V; H /= max(length(H), 1e-5);
+        vec3 T1 = T + ${f(o.shift1 ?? -0.10)} * N, T2 = T + ${f(o.shift2 ?? 0.12)} * N; T1 /= max(length(T1), 1e-5); T2 /= max(length(T2), 1e-5);
+        if (dot(H, H) < 1e-8) return;
+        float sp = 0.6 + 0.8 * hairHash(floor(vec2(gl_FragCoord.xy) / 3.0));   // TRT kıvılcımı
+        vec3 spec = vec3(${f(o.spec1 ?? 0.008)}) * strandSpec(T1, H, ${f(o.exp1 ?? 90)})
+                  + sqrt(material.diffuseColor) * material.diffuseColor * ${f(o.spec2 ?? 0.5)} * strandSpec(T2, H, ${f(o.exp2 ?? 24)}) * sp;
+        spec = min(spec, vec3(2.0)); if (any(isnan(spec)) || any(isinf(spec))) spec = vec3(0.0);
+        reflectedLight.directSpecular += directLight.color * spec * smoothstep(-0.3, 0.4, ndl) * self;
+        float tt = pow(max(1e-6, clamp(dot(-V, L), 0.0, 1.0)), 6.0) * sinTL;
+        reflectedLight.directDiffuse += directLight.color * material.diffuseColor * ${f(o.tt ?? 1.2)} * tt;
+      }
+      #undef RE_Direct
+      #define RE_Direct RE_Direct_Hair`;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + fn)
+      .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        { float tip = 1.0 - smoothstep(${f(o.tipFade ?? 0.75)}, 1.0, vHairUv.y);
+          diffuseColor.a = clamp(tip * 1.3, 0.0, 1.0); }`);
+  };
+  mat.customProgramCacheKey = () => 'sac' + JSON.stringify(o);
+  mat.needsUpdate = true;
+}
+
 export function strandMesh(api, h, strands, matOpt) {
   const { THREE } = api;
   let nv = 0, ni = 0;
   for (const s of strands) { nv += s.pts.length * 2; ni += (s.pts.length - 1) * 6; }
-  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3);
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), tan = new Float32Array(nv * 3);
   const idx = new Uint32Array(ni);
   const sRoot = new Uint32Array(strands.length), sStart = new Uint32Array(strands.length + 1);
   let v = 0, i = 0;
@@ -557,7 +615,7 @@ export function strandMesh(api, h, strands, matOpt) {
     const m = s.pts.length, n = s.n;
     for (let k = 0; k < m; k++) {
       const a = s.pts[Math.max(0, k - 1)], b = s.pts[Math.min(m - 1, k + 1)];
-      let t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const tl = Math.hypot(...t) || 1; t = t.map(x => x / tl);
+      let t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const tl = Math.hypot(...t); t = tl > 1e-9 ? t.map(x => x / tl) : (Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
       let sd = [t[1] * n[2] - t[2] * n[1], t[2] * n[0] - t[0] * n[2], t[0] * n[1] - t[1] * n[0]]; const sl = Math.hypot(...sd) || 1; sd = sd.map(x => x / sl);
       const fn = [sd[1] * t[2] - sd[2] * t[1], sd[2] * t[0] - sd[0] * t[2], sd[0] * t[1] - sd[1] * t[0]];
       const w = s.w[k] / 2, p = s.pts[k];
@@ -567,7 +625,8 @@ export function strandMesh(api, h, strands, matOpt) {
         const nn = [fn[0] * 0.6 + n[0] * 0.4 + sg * 0.35 * sd[0], fn[1] * 0.6 + n[1] * 0.4 + sg * 0.35 * sd[1], fn[2] * 0.6 + n[2] * 0.4 + sg * 0.35 * sd[2]];
         const nl = Math.hypot(...nn) || 1; nrm.set(nn.map(x => x / nl), v * 3);
         uv.set([(sg + 1) / 2, k / (m - 1)], v * 2);
-        col.set(s.col || [1, 1, 1], v * 3);
+        col.set(s.occ ? (s.col || [1, 1, 1]).map(c => c * s.occ[k]) : (s.col || [1, 1, 1]), v * 3);
+        tan.set(t, v * 3);
         v++;
       }
       if (k < m - 1) { const o = v - 2; idx.set([o, o + 1, o + 3, o, o + 3, o + 2], i); i += 6; }
@@ -575,14 +634,17 @@ export function strandMesh(api, h, strands, matOpt) {
   });
   sStart[strands.length] = v;
   const geo = new THREE.BufferGeometry();
-  const restPos = pos.slice(), restN = nrm.slice();
+  const restPos = pos.slice(), restN = nrm.slice(), restT = tan.slice();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   if (matOpt.vertexColors) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (matOpt.hair) { geo.setAttribute('tang', new THREE.BufferAttribute(tan, 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute('huv', new THREE.BufferAttribute(uv, 2)); }
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  const m = api.raw(geo, { parent: h.root, ...matOpt });
+  const { hair, ...mo } = matOpt;
+  const m = api.raw(geo, { parent: h.root, ...mo });
   if (matOpt.vertexColors) m.material.vertexColors = true;
+  if (hair) hairMaterial(m.material, hair);
   const M = new Float32Array(16);
   const upd = () => {
     const S = h.shaped, RS = h.REST;
@@ -594,8 +656,11 @@ export function strandMesh(api, h, strands, matOpt) {
         pos[q * 3] = M[0] * x + M[4] * y + M[8] * z + M[12]; pos[q * 3 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; pos[q * 3 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
         const a = restN[q * 3], b = restN[q * 3 + 1], c = restN[q * 3 + 2];
         nrm[q * 3] = M[0] * a + M[4] * b + M[8] * c; nrm[q * 3 + 1] = M[1] * a + M[5] * b + M[9] * c; nrm[q * 3 + 2] = M[2] * a + M[6] * b + M[10] * c;
+        if (hair) { const a = restT[q * 3], b = restT[q * 3 + 1], c = restT[q * 3 + 2];
+          tan[q * 3] = M[0] * a + M[4] * b + M[8] * c; tan[q * 3 + 1] = M[1] * a + M[5] * b + M[9] * c; tan[q * 3 + 2] = M[2] * a + M[6] * b + M[10] * c; }
       }
     }
+    if (hair) geo.attributes.tang.needsUpdate = true;
     api.touch(m);
   };
   h._after.push(upd);
@@ -631,10 +696,209 @@ export function addBrows(api, h, part, opt = {}) {
     const v = 0.75 + 0.5 * R();
     return { pts, w, n: r.n, root: r.root, col: base.map(x => x * v) };
   });
-  return strandMesh(api, h, strands, { name: `${h.name} Kaşlar`, color: '#ffffff', vertexColors: true, rough: 0.55, specular: 0.25, castShadow: true });
+  return strandMesh(api, h, strands, { name: `${h.name} Kaşlar`, color: '#ffffff', vertexColors: true, rough: 1, specular: 0.02, castShadow: true, hair: { spec1: 0.002, spec2: 0.15, tipFade: 0.6 } });
 }
 
 /** Kirpikler: MakeHuman kirpik kartlarının (5 × n ızgara) eğrisini izler; kırpmayla kapakla birlikte iner. */
+
+// ---------------------------------------------------------------------------------------------
+// Ağız içi: tek tek dişler (kesici, köpek, küçük ve büyük azı), diş eti ve dil.
+// MakeHuman'ın yardımcı diş ağları yalnız kutu biçimli yer tutuculardır; burada yalnız kemer konumu ve
+// iskelete bağlanma için kullanılır. Her köşe en yakın yardımcı köşeye iliştirilir (kemik + ifade şekli ile
+// birlikte hareket eder: 'mouth-open' alt dişleri indirir).
+/** Köşe başına kök köşesine bağlı ham ağ (her karede kök karışım matrisi + şekil kayması). */
+export function attachedMesh(api, h, geo, roots, matOpt, xform = null) {
+  const { THREE } = api;
+  const pos = geo.attributes.position.array, rest = pos.slice();
+  const nrm = geo.attributes.normal.array, restN = nrm.slice();
+  geo.attributes.position.setUsage(THREE.DynamicDrawUsage); geo.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+  const m = api.raw(geo, { parent: h.root, ...matOpt });
+  const M = new Float32Array(16), uniq = [...new Set(roots)], mats = new Map(uniq.map(r => [r, new Float32Array(16)]));
+  h._after.push(() => {
+    const S = h.shaped, RS = h.REST, X = xform ? xform() : null;
+    for (const r of uniq) h.blendMat(r, mats.get(r));
+    for (let q = 0; q < roots.length; q++) {
+      const r = roots[q], M = mats.get(r);
+      let x, y, z;
+      if (X) { const a = rest[q * 3] - X.c[0], b = rest[q * 3 + 1] - X.c[1], c = rest[q * 3 + 2] - X.c[2]; x = X.c[0] + X.r[0] * a + X.r[2] * c; y = X.c[1] + b; z = X.c[2] + X.r[1] * a + X.r[3] * c; }
+      else { x = rest[q * 3] + S[r * 3] - RS[r * 3]; y = rest[q * 3 + 1] + S[r * 3 + 1] - RS[r * 3 + 1]; z = rest[q * 3 + 2] + S[r * 3 + 2] - RS[r * 3 + 2]; }
+      pos[q * 3] = M[0] * x + M[4] * y + M[8] * z + M[12]; pos[q * 3 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; pos[q * 3 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+      const a = restN[q * 3], b = restN[q * 3 + 1], c = restN[q * 3 + 2];
+      let a2 = a, c2 = c; if (X) { a2 = X.r[0] * a + X.r[2] * c; c2 = X.r[1] * a + X.r[3] * c; }
+      nrm[q * 3] = M[0] * a2 + M[4] * b + M[8] * c2; nrm[q * 3 + 1] = M[1] * a2 + M[5] * b + M[9] * c2; nrm[q * 3 + 2] = M[2] * a2 + M[6] * b + M[10] * c2;
+    }
+    api.touch(m);
+  });
+  return m;
+}
+
+export function addMouth(api, h, opt = {}) {
+  const { THREE } = api, P = h.REST, A = h.A;
+  const grpV = g => [...new Set(DEC(A.groups[g].f, Uint32Array))];
+  const UP = grpV('helper-upper-teeth'), LO = grpV('helper-lower-teeth');
+  const nearest = (list, p) => { let b = list[0], bd = 1e9; for (const v of list) { const d = (P[v * 3] - p[0]) ** 2 + (P[v * 3 + 1] - p[1]) ** 2 + (P[v * 3 + 2] - p[2]) ** 2; if (d < bd) { bd = d; b = v; } } return b; };
+  const ext = list => { const mn = [9, 9, 9], mx = [-9, -9, -9]; for (const v of list) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], P[v * 3 + k]); mx[k] = Math.max(mx[k], P[v * 3 + k]); } return [mn, mx]; };
+  const [umn, umx] = ext(UP), [lmn, lmx] = ext(LO);
+  const R = rng(opt.seed ?? 5);
+  // kemer: a ∈ [-1, 1]; ön kesici yüzeyi xF, azı x ≈ xF − D, yarı genişlik W (diş merkezleri)
+  const arch = (xF, D, W) => {
+    const pt = a => [xF - D * Math.pow(Math.abs(a), 2.6), a * W, 0];   // gerçek kemer U biçimli: köpek dişleri kesicilerin ≈1 cm gerisinde
+    const N = 400, L = [0]; let prev = pt(-1);
+    for (let i = 1; i <= N; i++) { const p = pt(-1 + 2 * i / N); L.push(L[i - 1] + Math.hypot(p[0] - prev[0], p[1] - prev[1])); prev = p; }
+    // yay uzunluğu (merkezden) → a
+    const at = s => { const half = L[N] / 2, tgt = half + s; let i = 1; while (i < N && L[i] < tgt) i++; return -1 + 2 * i / N; };
+    return { pt, at, half: L[N] / 2 };
+  };
+  // dişler: [ad, en (meziodistal), kalınlık (labiyo-lingual), kron boyu, uç biçimi]
+  const upperT = [['k1', 8.6, 7.0, 10.5, 'kesici'], ['k2', 6.6, 6.0, 9.0, 'kesici'], ['kö', 7.6, 8.0, 10.0, 'köpek'], ['ka1', 7.0, 9.0, 8.2, 'azı'], ['ka2', 6.6, 9.0, 7.6, 'azı'], ['ba1', 10.0, 11.0, 7.2, 'azı'], ['ba2', 9.0, 11.0, 6.8, 'azı']];
+  const lowerT = [['k1', 5.3, 6.0, 9.0, 'kesici'], ['k2', 5.9, 6.3, 9.3, 'kesici'], ['kö', 6.9, 7.6, 10.5, 'köpek'], ['ka1', 7.0, 7.7, 8.0, 'azı'], ['ka2', 7.1, 8.2, 7.6, 'azı'], ['ba1', 11.0, 10.4, 7.2, 'azı'], ['ba2', 10.5, 10.0, 6.8, 'azı']];
+  const pos = [], nrm = [], col = [], idx = [], roots = [];
+  const gpos = [], gnrm = [], gidx = [], groots = [];
+  const NU = 14, NV = 12;
+  const addTooth = (c, tan, out, up, w, d, hgt, kind, enamel, occl, list, flipW) => {
+    // süperelipsoit kron: yerel (u: kemer boyunca, v: dışa, t: kesici uca doğru)
+    const base = pos.length / 3;
+    const rootV = nearest(list, c);
+    for (let i = 0; i <= NV; i++) {
+      const t = i / NV;                       // 0 diş eti, 1 kesici uç
+      const ph = (t - 0.5) * Math.PI;
+      for (let j = 0; j < NU; j++) {
+        const th = j / NU * 2 * Math.PI;
+        const sg = (x, e) => Math.sign(x) * Math.pow(Math.abs(x), e);
+        let cu = sg(Math.cos(th), 0.30), cv = sg(Math.sin(th), kind === 'kesici' ? 0.8 : 0.5);
+        // biçim: kesici uca doğru incelir (dil yönü), köpekte sivri uç, azıda tümsekler
+        let ww = w * (kind === 'köpek' ? 1 - 0.45 * Math.pow(Math.max(0, t - 0.55) / 0.45, 1.5) : 1 - 0.08 * t);
+        let dd = d * (kind === 'kesici' ? 1 - 0.7 * Math.pow(t, 1.6) : 1 - 0.25 * t);
+        const cz = Math.pow(Math.abs(Math.cos(ph)), 0.35);
+        const along = hgt * (0.5 + 0.5 * sg(Math.sin(ph), 0.4));
+        let tipBump = kind === 'azı' ? 0.6 * Math.cos(cu * 3.1) * Math.cos(cv * 3.1) * Math.max(0, t - 0.8) / 0.2 : 0;
+        const lu = 0.535 * ww * cu * cz * 1e-3, lv = 0.5 * dd * (cv * cz - (kind === 'kesici' ? 0.25 * t * t : 0)) * 1e-3, lt = (along + tipBump) * 1e-3;
+        // labiyal yüz hafif dışbükey, uçta hafif dalga (gerçek kesici kenarı düz değil)
+        const wav = kind === 'kesici' ? 0.00015 * Math.sin(cu * 9 + R() * 0.3) * Math.max(0, t - 0.85) / 0.15 : 0;
+        const p = [0, 1, 2].map(k => c[k] + tan[k] * lu + out[k] * lv + up[k] * (lt + wav));
+        pos.push(...p); roots.push(rootV);
+        const nn = [0, 1, 2].map(k => tan[k] * cu + out[k] * cv + up[k] * Math.sin(ph) * 0.8);
+        const l = Math.hypot(...nn) || 1; nrm.push(...nn.map(x => x / l));
+        // renk: kökte sarımsı-koyu, uçta yarı saydam mavimsi-gri, arkaya doğru gölge
+        const tipT = Math.max(0, (t - 0.82) / 0.18);
+        const e = enamel.map((x, k) => x * (1 - 0.18 * (1 - t)) * (1 - tipT * 0.35) + tipT * [0.06, 0.07, 0.09][k]);
+        col.push(...e.map(x => x * occl));
+      }
+    }
+    // sargı yönünü analitik normale göre seç (aynalı yarılarda çerçeve el yönü değişir)
+    let vote = 0;
+    for (let i = 2; i < NV - 1; i += 3) for (let j = 0; j < NU; j += 3) {
+      const a = base + i * NU + j, b = base + i * NU + (j + 1) % NU, c2 = a + NU;
+      const A_ = pos.slice(a * 3, a * 3 + 3), B_ = pos.slice(b * 3, b * 3 + 3), C_ = pos.slice(c2 * 3, c2 * 3 + 3);
+      const u = [C_[0] - A_[0], C_[1] - A_[1], C_[2] - A_[2]], w2 = [B_[0] - A_[0], B_[1] - A_[1], B_[2] - A_[2]];
+      const n = [u[1] * w2[2] - u[2] * w2[1], u[2] * w2[0] - u[0] * w2[2], u[0] * w2[1] - u[1] * w2[0]];
+      vote += n[0] * nrm[a * 3] + n[1] * nrm[a * 3 + 1] + n[2] * nrm[a * 3 + 2];
+    }
+    const flip = vote < 0;
+    for (let i = 0; i < NV; i++) for (let j = 0; j < NU; j++) {
+      const a = base + i * NU + j, b = base + i * NU + (j + 1) % NU, c2 = a + NU, d2 = b + NU;
+      flip ? idx.push(a, b, c2, b, d2, c2) : idx.push(a, c2, b, b, c2, d2);
+    }
+  };
+  const Zo = opt.occlusal ?? Math.min(umn[2] + 0.0005, (umn[2] + lmx[2]) / 2) - 0.0025;     // kapanış düzlemi (kesici uçları)
+  const build = (teeth, list, mn, mx, upper, P_, N_, I_, R_) => {
+    const xF = mx[0] - (upper ? 0.0030 : 0.0045), D = (mx[0] - mn[0]) * 0.85, W = mx[1] * (opt.archW ?? 0.80);
+    const ar = arch(xF, D, W);
+    const crowns = [];
+    for (const sgn of [-1, 1]) {
+      let sAcc = 0;
+      teeth.forEach(([nm, w, d, hgt, kind], i) => {
+        const wv = w * (1 + (R() - 0.5) * 0.04);
+        const sMid0 = 0;
+        const sMid = (sAcc + wv / 2) * 1e-3 - 0.00035; sAcc += wv;
+        const a = ar.at(sgn * sMid), p = ar.pt(a);
+        const p2 = ar.pt(Math.min(1, a + 0.01)), p1 = ar.pt(Math.max(-1, a - 0.01));
+        let tan = nrm3([p2[0] - p1[0], p2[1] - p1[1], 0]);
+        let out = nrm3([tan[1], -tan[0], 0]); if (out[0] * (p[0] - (xF - D)) + out[1] * p[1] < 0) out = out.map(x => -x);
+        const lean = kind === 'kesici' ? (upper ? 0.20 : 0.12) : 0.04;
+        const tdir = upper ? -1 : 1;
+        const up = nrm3([out[0] * lean, out[1] * lean, tdir]);
+        const hgtV = hgt * (1 + (R() - 0.5) * 0.06) * (upper ? 1 : 0.95);
+        // kron ucu kapanış düzleminde: üst kesiciler 1 mm aşağı sarkar (örtü), azılar hafif "Spee eğrisi"
+        const spee = 0.0012 * Math.pow(Math.min(1, sMid / 0.035), 2);
+        const tipZ = upper ? Zo - (kind === 'kesici' ? 0.0010 : 0.0) + spee : Zo + 0.0003 + spee;
+        const c = [p[0], p[1], tipZ - tdir * hgtV * 1e-3];
+        const back = sm_(xF - 0.001, xF - D * 0.55, p[0]);
+        const occl = 0.85 - 0.65 * back;                              // dudak ve yanak gölgesi: arkaya doğru hızla kararır
+        const ena = opt.enamel || [0.66, 0.61, 0.51];
+        const enamel = ena.map(x => x * (0.96 + 0.06 * R()));
+        addTooth(c, tan, out, up, wv, d, hgtV, kind, enamel, occl, list, opt.flipW ? upper : !upper);
+        crowns.push({ a, z: c[2] });
+      });
+    }
+    // diş eti: kemer boyunca yumuşak şerit; diş boyunlarını örter, dişler arasında hafif papilla
+    const G = 120, base = gpos.length / 3, gz = a => { let z = 0, wsum = 0; for (const c of crowns) { const k = Math.exp(-Math.pow((a - c.a) / 0.12, 2)); z += k * c.z; wsum += k; } return z / Math.max(1e-6, wsum); };
+    const sec = [[-3.5, 6.5], [-3.6, 3.5], [-2.6, 1.2], [-0.8, 0.2], [0.8, 0.2], [2.6, 1.2], [3.6, 3.5], [3.5, 6.5]];   // (dış mm, diş boynundan yükseklik mm)
+    for (let i = 0; i <= G; i++) {
+      const a = -1 + 2 * i / G, p = ar.pt(a);
+      const p2 = ar.pt(Math.min(1, a + 0.01)), p1 = ar.pt(Math.max(-1, a - 0.01));
+      const tan = nrm3([p2[0] - p1[0], p2[1] - p1[1], 0]); let out = nrm3([tan[1], -tan[0], 0]); if (out[0] * (p[0] - (xF - D)) + out[1] * p[1] < 0) out = out.map(x => -x);
+      const neck = gz(a), rv = nearest(list, [p[0], p[1], neck]);
+      let near = 1e9; for (const c of crowns) near = Math.min(near, Math.abs(a - c.a));
+      const pap = 0.0012 * Math.exp(-Math.pow(near / 0.02, 2));                 // papilla: diş aralarında aşağı uzanır
+      for (const [o, hg] of sec) {
+        const q = [p[0] + out[0] * o * 1e-3, p[1] + out[1] * o * 1e-3, neck + (upper ? 1 : -1) * (hg * 1e-3 + 0.0015 - (hg < 1 ? 0.001 - pap * 0.0 : 0))];
+        gpos.push(...q); groots.push(rv);
+        gnrm.push(...nrm3([out[0] * Math.sign(o), out[1] * Math.sign(o), upper ? -0.5 : 0.5]));
+      }
+    }
+    const S = sec.length;
+    for (let i = 0; i < G; i++) for (let j = 0; j < S - 1; j++) { const a = base + i * S + j, b = a + 1, c2 = a + S, d2 = c2 + 1; upper ? gidx.push(a, b, c2, b, d2, c2) : gidx.push(a, c2, b, b, c2, d2); }
+  };
+  const mk = (nm, P_, N_, C_, I_, R_, matOpt, X) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(P_), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(N_), 3));
+    if (C_) g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(C_), 3));
+    g.setIndex(I_); g.computeVertexNormals();
+    const m = attachedMesh(api, h, g, R_, { name: `${h.name} ${nm}`, ...matOpt }, X);
+    if (C_) m.material.vertexColors = true;
+    return m;
+  };
+  // çene dönüşü: 'mouth-open' alt ön yardımcı köşeleri indirir; tüm alt kemer bunu çene ekleminde (kulak önü)
+  // bir dönüşe çevirir. Böylece azılar da tutarlı iner.
+  const front = LO.filter(v => P[v * 3] > lmx[0] - 0.006);
+  const piv = [h.L ? h.L.earL[0] + 0.010 : 0.045, 0, h.L ? h.L.earL[2] - 0.010 : 1.61];
+  const jaw = () => {
+    const S = h.shaped; let dz = 0, dx = 0; for (const v of front) { dz += S[v * 3 + 2] - P[v * 3 + 2]; dx += S[v * 3] - P[v * 3]; } dz /= front.length; dx /= front.length;
+    const fx = lmx[0] - piv[0], fz = (lmx[2] + lmn[2]) / 2 - piv[2];
+    const th = Math.atan2(fz + dz, fx + dx) - Math.atan2(fz, fx);
+    return { c: piv, r: [Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th)] };
+  };
+  const groups = {};
+  for (const [key, teeth, list, mn, mx, upper] of [['up', upperT, UP, umn, umx, true], ['lo', lowerT, LO, lmn, lmx, false]]) {
+    pos.length = nrm.length = col.length = idx.length = roots.length = 0; gpos.length = gnrm.length = gidx.length = groots.length = 0;
+    build(teeth, list, mn, mx, upper);
+    const X = upper ? null : jaw;
+    groups[key] = {
+      teeth: mk(upper ? 'Üst dişler' : 'Alt dişler', pos, nrm, col, idx.slice(), roots.slice(), { color: '#ffffff', rough: 0.25, specular: 0.55, clearcoat: 0.5, clearcoatRough: 0.18, castShadow: true }, X),
+      gums: mk(upper ? 'Üst diş eti' : 'Alt diş eti', gpos, gnrm, null, gidx.slice(), groots.slice(), { color: opt.gum || '#b0645c', rough: 0.32, specular: 0.5, clearcoat: 0.7, clearcoatRough: 0.12, side: 2, castShadow: true }, X),
+    };
+  }
+  // dil: yardımcı ağ, 2 kez bölünmüş; ıslak, pembe, arkaya doğru koyu
+  for (const v of grpV('helper-tongue')) { P[v * 3] -= opt.tongueBack ?? 0.006; P[v * 3 + 2] -= opt.tongueDown ?? 0.004; }   // dil ağız tabanında dinlensin
+  const tongue = h.mk('helper-tongue', 2, { label: 'Dil', color: opt.tongue || '#9c4a48', rough: 0.45, specular: 0.5, clearcoat: 0.5, clearcoatRough: 0.25 });
+  // dil çeneyle birlikte döner (ifade şekli dili öne iterdi): kaba köşeler çene dönüşü + iskelet karışımıyla
+  { const i = h.parts.findIndex(p => p.m === tongue.m); if (i >= 0) h.parts.splice(i, 1); }
+  const TV = grpV('helper-tongue'), tb = new Float32Array(h.coarse.length), Mt = new Float32Array(16);
+  h._after.push(() => {
+    const X = jaw();
+    for (const v of TV) {
+      const a = P[v * 3] - X.c[0], c = P[v * 3 + 2] - X.c[2];
+      const x = X.c[0] + X.r[0] * a + X.r[2] * c, y = P[v * 3 + 1], z = X.c[2] + X.r[1] * a + X.r[3] * c;
+      h.blendMat(v, Mt);
+      tb[v * 3] = Mt[0] * x + Mt[4] * y + Mt[8] * z + Mt[12]; tb[v * 3 + 1] = Mt[1] * x + Mt[5] * y + Mt[9] * z + Mt[13]; tb[v * 3 + 2] = Mt[2] * x + Mt[6] * y + Mt[10] * z + Mt[14];
+    }
+    tongue.sd.update(tb); api.touch(tongue.m);
+  });
+  return { ...groups, tongue };
+}
+
 export function addLashes(api, h, opt = {}) {
   const { THREE } = api;
   const A = h.A, P = h.REST, R = rng(opt.seed ?? 5);
@@ -677,7 +941,7 @@ export function addLashes(api, h, opt = {}) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setIndex(idx);
-  const m = api.raw(geo, { name: `${h.name} Kirpikler`, parent: h.root, color: opt.color || '#050302', rough: 0.85, specular: 0.0, castShadow: true });
+  const m = api.raw(geo, { name: `${h.name} Kirpikler`, parent: h.root, color: opt.color || '#050302', rough: 0.85, specular: 0.02, castShadow: true });
   const C = h.coarse;
   const gp = (G, r, c) => { const v = G.cols[c][r]; return [C[v * 3], C[v * 3 + 1], C[v * 3 + 2]]; };
   const at = (G, rr, cc) => {   // r: kök→uç (0..4, dışına taşabilir), c: kapak boyunca
@@ -714,7 +978,7 @@ export function addHair(api, h, part, opt = {}) {
   const er = p => Math.hypot((p[0] - C[0]) / RAD[0], (p[1] - C[1]) / RAD[1], (p[2] - C[2]) / RAD[2]);
   const K = [-0.050, 0.012, EZ + 0.104];  // tepe girdabı
   const topL = opt.top ?? 0.046, sideL = opt.side ?? 0.010;
-  const roots = sampleRoots(h, part, opt.count ?? 60000, p => Mk.scalp(p), 3);
+  const roots = sampleRoots(h, part, opt.count ?? 70000, p => Math.pow(Mk.scalp(p), 1.6), 3);
   const strands = [];
   for (const r of roots) {
     const p0 = r.p, n = r.n;
@@ -735,7 +999,7 @@ export function addHair(api, h, part, opt = {}) {
     const nx = vnoise3(p0[0] * s1, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 9, p0[1] * s2, p0[2] * s2) * 0.25;
     const ny = vnoise3(p0[0] * s1 + 31, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 17, p0[1] * s2, p0[2] * s2) * 0.25;
     d = tangentOf([d[0] + nx * 0.5 + (R() - 0.5) * 0.18, d[1] + ny * 0.5 + (R() - 0.5) * 0.18, d[2] + (nx - ny) * 0.3], n);
-    const r0 = er(p0), vol = L * (0.16 + 0.14 * R()) * (opt.volume ?? 1) * (0.5 + 0.5 * zt);
+    const r0 = er(p0), vol = L * (0.16 + 0.14 * R()) * (opt.volume ?? 1) * (0.5 + 0.5 * zt) * (0.3 + 0.7 * sm_(0.3, 0.9, Mk.scalp(p0)));
     const SEG = 8, pts = [], w = [];
     let p = p0.slice(), dir = d.slice();
     const step = L / SEG;
@@ -757,7 +1021,7 @@ export function addHair(api, h, part, opt = {}) {
     }
     // ilk parça deriden açıyla çıkar: kök normal yönünde kısa kalkış
     const v = 0.8 + 0.4 * R(), light = R() < 0.07 ? 1.6 : 1;
-    strands.push({ pts, w, n, root: r.root, col: base.map(c => c * v * light), p0 });
+    strands.push({ pts, w, n, root: r.root, col: base.map(c => c * v * light), p0, L });
   }
   // Tutamlaşma: kök hücresindeki kılavuz tele uçlara doğru yakınsama
   const cell = opt.clump ?? 0.0055, cells = new Map();
@@ -775,7 +1039,9 @@ export function addHair(api, h, part, opt = {}) {
       st.pts[k] = st.pts[k].map((x, j) => x + (tgt[j] - x) * c);
     }
   }
-  return strandMesh(api, h, strands, { name: `${h.name} Saç`, color: '#ffffff', vertexColors: true, rough: opt.rough ?? 0.45, specular: opt.specular ?? 0.14, castShadow: true });
+  // Hacim içi gölge: kafa derisine yakın tel parçaları, dış yüzeydekilerden çok daha az ışık alır
+  for (const st of strands) { const r0 = er(st.p0), lo = mix_(0.8, 0.28, sm_(0.010, 0.035, st.L)); st.occ = st.pts.map(p => lo + (1 - lo) * sm_(0.0, 1.0, (er(p) - r0) / (r0 * 0.11))); }
+  return strandMesh(api, h, strands, { name: `${h.name} Saç`, color: '#ffffff', vertexColors: true, rough: 1, specular: 0.02, castShadow: true, hair: opt.shader || {} });
 }
 
 
