@@ -271,6 +271,48 @@ giysi Biçim'de yordamsal olarak üretilir.
 - **Çerçeve ve odak**: alan derinliği odağı göz kemiğindedir (baş kemiği yüzün gerisindedir). Portrede
   ortam ışığı parıltıları düşük tutulmalı (dünya gücü ≈0,45): güçlü ortam yüzü düzleştirir.
 
+## 12. Mimik ve jest: oyunculuk katmanı (`films/lib/mimik.js`, örnek `films/ani.js`)
+
+Bir yüzü "gerçek" gösteren şey ifadelerin biçiminden çok **zamanlaması ve kusurlarıdır**. Elle anahtarlanan
+ifadeler simetrik, eşzamanlı ve donuktur; bu, tekinsiz vadinin en hızlı tetikleyicisidir.
+
+- **İfade zarfı**: açılış hızlı ve sonda yavaşlayan (ease-out, ≈0,15–0,6 sn), tepede donmak yerine
+  %10–30 çözülme (`relax`), kapanış daha uzun ve yumuşak. Kendiliğinden ifadeler poz verilmişlere göre
+  daha yavaş açılıp daha kısa genlikli olur (Schmidt vd. 2006). Kaş selamı ≈1/3 sn sürer.
+- **Asimetri**: her ifadede sol/sağ genlik farkı (±%12) ve 20–70 ms gecikme. İki yanlı MakeHuman
+  şekilleri yükleme sırasında orta çizgide 1,6 cm'lik yumuşak geçişle `ad@L`/`ad@R` olarak ikiye bölünür;
+  böylece tek kaş kaldırma, yarım gülüş, küçümseme (tek taraflı AU12) yapılabilir. Çene (`mouth-open`)
+  bölünmez.
+- **FACS eşlemesi**: AU1 `eyebrows-*-inner-up`, AU2 `eyebrows-*-up`, AU4 `eyebrows-*-down`, AU5
+  `eye-*-opened-up`, AU6 `eye-*-slit`, AU9 `nose-*-elevation`, AU10 `mouth-upward-retraction`,
+  AU12 `mouth-corner-puller`, AU15 `mouth-depression`, AU17 `mouth-elevation`, AU20 `mouth-retraction`,
+  AU24 `mouth-compression`, AU26 `mouth-open`. İçten (Duchenne) gülüş = AU6 + AU12 + AU25; AU6 olmadan
+  gülümseme "nezaket" gülümsemesi okunur. Kaz ayakları kırışıklıkları AU6 ağırlığından türetilir.
+- **Hiç durmayan yüz**: kaş, dudak köşesi ve kapak kaslarında 0,2–0,4 Hz'lik ±%3–5 bağımsız gürültü;
+  nefesle burun kanadı genişlemesi. Tamamen hareketsiz bir yüz cansız görünür.
+- **Kırpma**: ortalama ≈3,4 sn (dakikada ≈17), en az 1,2 sn arayla rastgele; 14°'den büyük bakış
+  değişimlerinde otomatik eşlik eden kırpma; iki göz arasında ≈8 ms gecikme. İç çekmede uzun kırpma.
+- **Bakış**: sakkad süresi genliğe bağlı (≈25 ms + 2,2 ms/°), baş 70 ms sonra ve 0,35 + 0,012·genlik sn'de
+  gelir ve hedefin yalnız bir kısmını (%45–65) üstlenir; gözler kalanını VOR ile tutar. Üst kapak bakışla
+  iner/kalkar. Düşünürken bakış yukarı-yana kaçar ve küçük sıçramalarla dolaşır.
+- **Jestler**: baş sallama (2–3 darbe, ≈0,4 sn, sönümlü), hayır (yaw), yana eğme; **gülme** ≈4,5–5 Hz'lik
+  "ha" darbeleri halinde göğüs, omuz ve çeneye vurur, baş geriye ve yana gider; **iç çekme** ≈1 sn nefes
+  alma (göğüs ve omuz kalkar), ardından omuzlar düşer, baş öne eğilir, gözler kapanır.
+- **Dudak dinlenmesi**: MakeHuman temel ağında dudaklar ≈1 mm aralıktır; dişler eklenince bu aralıktan
+  beyaz çizgi görünür. Dinlenmede hafif `mouth-compression` + `mouth-elevation` + küçük negatif `mouth-open`.
+
+### Saç gölgelendirme ve ifade kırışıklıkları
+
+- Saç: Kajiya-Kay tabanlı, Scheuermann'ın iki kaydırılmış parlaması (birincil beyaz-sarımsı dar, ikincil
+  saç renginde geniş ve parıltılı), Marschner'in R/TRT/TT gözlemi. Birincil parlama tamamen beyaz olursa koyu
+  saç kırlaşmış görünür: saç rengine doğru karıştırın ve genliği düşük tutun (≈0,0045). Yansıma toplamını
+  sıkıştırın ve NaN/sonsuz değerleri sıfırlayın, yoksa siyah kıvılcımlar bloom ile büyür.
+- Kırışıklıklar dokuya pişirilmez; çizimde, şekil ağırlıklarından türetilen iki `vec4` ile (alın, kaş arası,
+  kaz ayağı, nazolabial, burun kökü, çene) yordamsal kabartı ve boşluk koyulaşması olarak eklenir.
+- Dişler: tek tek süperelipsoit taçlar, U biçimli kemer (üs ≈2,6), çiğneme düzlemine göre yerleşim, diş eti
+  bandı. Alt kemer ve dil çene ekleminde (kulak önü) dönen çeneyi izler: dil çeneyle dönmezse ağız açılınca
+  dışarı taşar.
+
 ## Kaynaklar
 
 - Blender Kılavuzu — F-Curves: <https://docs.blender.org/manual/en/2.90/editors/graph_editor/fcurves/introduction.html>, <https://docs.blender.org/manual/en/3.3/editors/graph_editor/fcurves/properties.html>
@@ -302,3 +344,9 @@ giysi Biçim'de yordamsal olarak üretilir.
 - Deri gölgelendirme notları: <https://jonmoore.squarespace.com/blog/2014/4/19/notes-on-skin-shading.html>
 - M. Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU" (2010): <https://docs.unrealengine.com/4.27/Attachments/RenderingAndGraphics/Materials/BumpMappingWithoutTangentSpace/mm_sfgrad_bump.pdf>, yüzey gradyanı: <https://zero-radiance.github.io/post/surface-gradient>
 - Kırpma ve sakkad süreleri: <https://arxiv.org/pdf/0802.2201>, <https://sites.pitt.edu/~neg8/rajimages/pdf/2005-1718.pdf>
+- T. Scheuermann, "Practical Real-Time Hair Rendering and Shading", SIGGRAPH 2004: <https://history.siggraph.org/wp-content/uploads/2022/12/2004-Talks-Scheuermann_Practical-Real-Time-Hair-Rendering-and-Shading.pdf>, GDC 2004 slaytları: <https://web.engr.oregonstate.edu/~mjb/cs557/Projects/Papers/HairRendering.pdf>
+- S. Marschner vd., "Light Scattering from Human Hair Fibers", SIGGRAPH 2003: <https://w1.graphics.cornell.edu/pubs/2003/MJC+03.pdf>
+- Duchenne gülüşü ve AU6/AU12 tartışması: <https://pmc.ncbi.nlm.nih.gov/articles/PMC7193529>, <https://imotions.com/blog/learning/research-fundamentals/duchenne-smile/>
+- K. Schmidt vd., poz verilmiş ve kendiliğinden gülümsemelerin zamanlaması: <https://sites.pitt.edu/~kschmidt/schmidt06DS.pdf>, <https://ri.cmu.edu/?p=8877>
+- İfade asimetrisi ve başlangıç yanı: <https://pmc.ncbi.nlm.nih.gov/articles/PMC2668537>, <https://pages.ucsd.edu/~pwinkielman/carr-korb-niedenthal-winkielman-JESP.pdf>
+- Gülmenin ritmi (≈5 Hz "ha" darbeleri): <https://Ibug.Doc.Ic.Ac.Uk/media/uploads/documents/shortintrotolaughter.pdf>, <https://www.coli.uni-saarland.de/~trouvain/trouvain_2003_icphs.pdf>

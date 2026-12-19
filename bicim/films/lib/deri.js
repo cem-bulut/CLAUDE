@@ -398,8 +398,8 @@ vec2 wrinkleH(vec3 p){
     vec2 d = vec2(ay - c.x, p.z - c.y); float r = length(d);
     float ang = atan(d.y, d.x);
     float m = sm(0.004, 0.009, r) * sm(0.024, 0.014, r) * sm(-1.4, -0.9, ang) * sm(1.3, 0.8, ang) * sm(-0.004, 0.0, d.x);
-    float g = wrLine(ang / 0.21 + 0.25 * gnoise(p * 80.0), 0.13);
-    h -= cw * m * g * 0.00030; cav += cw * m * g * 0.35;
+    float g = wrLine(ang / 0.42 + 0.35 * gnoise(p * 60.0), 0.10) * (0.4 + 0.6 * sm(-0.2, 0.5, gnoise(p * 120.0 + 7.0)));
+    h -= cw * m * g * 0.00034; cav += cw * m * g * 0.35;
   }
   // burun-dudak kıvrımı: burun kanadından ağız köşesinin dışına; yanak tarafı kabarır
   float nw = side > 0.5 ? wrB.x : wrB.y;

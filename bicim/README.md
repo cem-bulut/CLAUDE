@@ -60,6 +60,13 @@ yay fiziği) ve `films/lib/doga.js` (rüzgârda dalgalanan çimen, çiçekler, o
 varlıklarından `tools/mh2bicim.mjs` ile dönüştürülmüştür (`films/varlik/mh_erkek.json`). Deri dokuları,
 gözler, saç, kaş, kirpik ve giysiler Biçim'de yordamsal olarak üretilir (`films/lib/gercek.js`, `films/lib/deri.js`).
 
+## Örnek film: Anı (mimik ve jest, 60 fps)
+
+`films/ani.js`: 13,5 saniyelik tek oyunculuk performansı. Dinleme, kaş selamı, düşünme, fark etme, içten
+gülme, iç çekme ve onay. İfadeler `films/lib/mimik.js` ile zamanlanır: hızlı açılış, yavaş kapanış, sol/sağ
+asimetri, otomatik kırpma, göz-baş eşgüdümü, nefes. Dişler, ifade kırışıklıkları ve Kajiya-Kay saç
+gölgelendirmesi içerir. İşlenmiş hâli: `films/ani.mp4`.
+
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)

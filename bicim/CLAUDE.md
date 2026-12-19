@@ -20,7 +20,9 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/filiz.js`: 60 fps. Kütüphanelerle yapılmış, en güncel yöntem. **Yeni filme bundan başlayın.**
 - `films/deniz.js`: gerçekçi insan (`lib/insan.js`), deri bağlama, sayısal kol çözümü.
 - `films/bakis.js`: **en gerçekçi insan** (`lib/gercek.js` + `lib/deri.js`, MakeHuman CC0 tabanı): pişirilmiş deri,
-  saç telleri, giysi, kırpma/sakkad/göz-baş eşgüdümü, ifade şekilleri. Test: `films/gercek_test.js` (9 kare).
+  saç telleri, giysi, kırpma/sakkad/göz-baş eşgüdümü, ifade şekilleri. Test: `films/gercek_test.js` (12 kare).
+- `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
+  Dişler, ifade kırışıklıkları, Kajiya-Kay saç. Yeni insan performansı için buradan başlayın.
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -97,7 +99,15 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Giysi kenarlarını yüz seçimiyle değil gölgelendiricide `discard` ile kesin (pürüzsüz kenar). Kol ağzını
   kemik ağırlığıyla kesin, konum küresiyle değil (koltuk altını da keser).
 - Portrede alan derinliği odağı `eye.R` kemiğine; `dofScale: 1`. Ortam parıltıları zayıf (dünya gücü ≈0,45).
-- Saç: ön teller alından yukarı/yana taranmalı, yansıma ≈0,14. Kirpik `specular: 0`.
+- Saç: ön teller alından yukarı/yana taranmalı, yansıma düşük. Kirpik `specular: 0,02` (0 değil, aşağıya bakın).
+- **`specular: 0` kullanmayın**: three.js'te NaN/sonsuz üretip siyah kıvılcımlara (bloom ile halkalara) yol açar.
+  En az 0,02. Özel saç yansımasını da `min(spec, 2)` ile sıkıştırıp NaN'ı sıfırlayın.
+- Saçın birincil parlaması saf beyaz ve güçlü olursa koyu saç gri/kır görünür. Saç rengine karıştırın.
+- Dil ve alt dişler çene dönüşünü izlemeli (kulak önü eklem). Şekil deltası tek başına yetmez.
+- Diş kemeri U biçimli olmalı (üs ≈2,6). Parabol (üs 2) çok sivri ve dar kalır.
+- Dişler eklenince temel ağın dudak aralığından beyaz çizgi görünür: dinlenmede `mouth-compression`
+  + `mouth-elevation` + küçük negatif `mouth-open` (`mimik.js` `REST`).
+- İfadeleri asla simetrik ve eşzamanlı anahtarlamayın; `mimik.js` zarfını ve `@L/@R` şekillerini kullanın.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri
@@ -127,6 +137,6 @@ Yol haritası:
 - ReSTIR.
 - Zamansal birikim + SVGF.
 - TLAS/BLAS ile animasyonda hızlı BVH.
-- Yüz ifadeleri için şekil anahtarları (blend shapes) ve dudak hareketi.
+- Dudak hareketi (vizemler).
 - Dudak senkronu.
 - Ses kanalı.

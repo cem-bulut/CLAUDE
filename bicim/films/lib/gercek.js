@@ -196,6 +196,18 @@ export async function loadAsset(url) {
   A._wIdx = DEC(A.wIdx, Uint8Array); A._wVal = DEC(A.wVal, Uint8Array);
   A._shapes = {};
   for (const [k, s] of Object.entries(A.shapes)) A._shapes[k] = { idx: DEC(s.idx, Uint32Array), d: DEC(s.d, Float32Array) };
+  // Tek taraflı sürümler (ad@L, ad@R): iki yanlı şekiller yüz orta çizgisinde 1,6 cm'lik yumuşak geçişle
+  // ikiye bölünür. Gerçek ifadeler asimetriktir (yarım gülüş, tek kaş, küçümseme).
+  const P0 = DEC(A.pos, Float32Array);
+  for (const k of Object.keys(A._shapes)) {
+    if (/left|right/.test(k)) continue;
+    const S = A._shapes[k];
+    for (const [suf, sg] of [['L', 1], ['R', -1]]) {
+      const d = new Float32Array(S.d.length);
+      for (let i = 0; i < S.idx.length; i++) { const y = P0[S.idx[i] * 3 + 1] * sg, t = Math.max(0, Math.min(1, (y + 0.008) / 0.016)), w = t * t * (3 - 2 * t); d[i * 3] = S.d[i * 3] * w; d[i * 3 + 1] = S.d[i * 3 + 1] * w; d[i * 3 + 2] = S.d[i * 3 + 2] * w; }
+      A._shapes[`${k}@${suf}`] = { idx: S.idx, d };
+    }
+  }
   return A;
 }
 
@@ -360,13 +372,16 @@ export async function applySkin(api, h, part, opt = {}) {
   const V4 = api.THREE.Vector4, wrinkles = { a: { value: new V4() }, b: { value: new V4() } };
   h.wrinkles = wrinkles;
   h._after.push(() => {
-    const W = h.shapeW || {}, g = n => Math.max(0, W[n] || 0), c = x => Math.min(1.2, x);
+    const W = h.shapeW || {}, c = x => Math.min(1.2, Math.max(0, x));
+    // g(ad, yan): iki yanlı ağırlık + o yanın tek taraflı sürümü (yan yoksa iki yanın ortalaması)
+    const g = (n, sd) => Math.max(0, (W[n] || 0) + (sd ? (W[n + '@' + sd] || 0) : 0.5 * ((W[n + '@L'] || 0) + (W[n + '@R'] || 0))));
     const browUp = Math.max(g('eyebrows-left-up'), g('eyebrows-right-up'), 0.8 * g('eyebrows-left-inner-up'), 0.8 * g('eyebrows-right-inner-up'), 0.5 * g('eyebrows-left-extern-up'), 0.5 * g('eyebrows-right-extern-up'));
     const frown = Math.max(g('eyebrows-left-down'), g('eyebrows-right-down')) + 0.5 * Math.min(g('eyebrows-left-inner-up'), g('eyebrows-right-inner-up'));
-    const smile = (s_) => c(0.9 * g(`eye-${s_}-slit`) + 0.7 * g('mouth-corner-puller') + 0.5 * g('mouth-upward-retraction'));
-    const naso = c(1.1 * g('mouth-corner-puller') + 0.9 * g('mouth-upward-retraction') + 0.5 * g('nose-left-elevation') + 0.5 * g('nose-right-elevation'));
-    wrinkles.a.value.set(c(browUp * 1.2), c(frown * 1.1 + 0.4 * g('nose-compression')), smile('left'), smile('right'));
-    wrinkles.b.value.set(naso + 0.12, naso + 0.12, c(g('nose-compression') + 0.6 * g('nose-left-elevation') + 0.6 * g('nose-right-elevation')), c(g('mouth-compression') * 0.8 + g('mouth-elevation')));
+    const lr = { L: 'left', R: 'right' };
+    const smile = sd => c(0.9 * g(`eye-${lr[sd]}-slit`) + 0.7 * g('mouth-corner-puller', sd) + 0.5 * g('mouth-upward-retraction', sd));
+    const naso = sd => c(1.1 * g('mouth-corner-puller', sd) + 0.9 * g('mouth-upward-retraction', sd) + 0.6 * g(`nose-${lr[sd]}-elevation`));
+    wrinkles.a.value.set(c(browUp * 1.2), c(frown * 1.1 + 0.4 * g('nose-compression')), smile('L'), smile('R'));
+    wrinkles.b.value.set(naso('L') + 0.12, naso('R') + 0.12, c(g('nose-compression') + 0.6 * g('nose-left-elevation') + 0.6 * g('nose-right-elevation')), c(g('mouth-compression') * 0.8 + g('mouth-elevation')));
   });
   if (opt.micro !== 0) { part.m.userData.shaderHook = skinHook(t.defs, { ...opt, THREE: api.THREE, wrinkles }); part.m.userData.shaderKey = 'gercek-mikro-' + (opt.micro ?? 1); }
   api.setMaps(part.m, { map: opt.debug === 2 ? t.normalMap : t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, clearcoatNormalMap: t.normalMap, normalScale: opt.normalScale ?? 1, clearcoatNormalScale: opt.normalScale ?? 1 },
@@ -583,7 +598,7 @@ export function hairMaterial(mat, o = {}) {
         vec3 T1 = T + ${f(o.shift1 ?? -0.10)} * N, T2 = T + ${f(o.shift2 ?? 0.12)} * N; T1 /= max(length(T1), 1e-5); T2 /= max(length(T2), 1e-5);
         if (dot(H, H) < 1e-8) return;
         float sp = 0.6 + 0.8 * hairHash(floor(vec2(gl_FragCoord.xy) / 3.0));   // TRT kıvılcımı
-        vec3 spec = vec3(${f(o.spec1 ?? 0.008)}) * strandSpec(T1, H, ${f(o.exp1 ?? 90)})
+        vec3 spec = mix(vec3(1.0), sqrt(material.diffuseColor) * 1.6, 0.5) * ${f(o.spec1 ?? 0.0045)} * strandSpec(T1, H, ${f(o.exp1 ?? 90)})
                   + sqrt(material.diffuseColor) * material.diffuseColor * ${f(o.spec2 ?? 0.5)} * strandSpec(T2, H, ${f(o.exp2 ?? 24)}) * sp;
         spec = min(spec, vec3(2.0)); if (any(isnan(spec)) || any(isinf(spec))) spec = vec3(0.0);
         reflectedLight.directSpecular += directLight.color * spec * smoothstep(-0.3, 0.4, ndl) * self;

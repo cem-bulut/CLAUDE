@@ -173,6 +173,28 @@ gerçekçi oranlı bir yetişkin kurar (Z yukarı, yüz +x, boy ≈1,76 m). `SKI
 - İfade: `h.shape(ad, kare, değer)` ya da yordamsal `h.addProc(f => ({ad: değer}))`. Adlar `h.shapeNames`
   (ör. `eye-left-closure`, `mouth-corner-puller`, `eyebrows-left-inner-up`). En sonda `h.finish()`.
 
+- Ağız: `addMouth(api, h, {gum, archW})` tek tek dişler, diş eti ve çeneyle dönen dil kurar (`addLashes`'tan sonra).
+- Saç gölgelendirici: `hairMaterial(malzeme, {spec1, spec2, exp1, exp2, shift1, shift2, tt, tipFade})`;
+  `strandMesh(..., {hair: {...}})` teğet özniteliğini her kare günceller.
+- `attachedMesh(api, h, geo, kökler, malzeme, xform)`: her köşe bir deri köşesini (iskelet + şekil) izler.
+- Tek taraflı şekiller: her iki yanlı şeklin `ad@L` ve `ad@R` sürümü vardır (ör. `mouth-corner-puller@R`).
+- Kırışıklıklar `applySkin` içinde şekil ağırlıklarından otomatik hesaplanır (`h.wrinkles`).
+
+**mimik.js** (oyunculuk katmanı; örnek `films/ani.js`):
+
+```js
+const P = createPerformer(api, h, { fps: 60, seed: 5 });
+P.look(0, { yaw: -13, pitch: 1 });                      // bakış (gövdeye göre °, + sol / + aşağı)
+P.expr(1, 'gülümseme', { amount: .8, onset: .4, hold: 2, offset: 1 });   // IFADELER ya da {şekil: ağırlık}
+P.nod(3); P.shake(4); P.tilt(5, 4); P.laugh(6, 1.6); P.sigh(9); P.shrug(11); P.blink(12);
+P.bake(0, SÜRE);  h.finish();
+```
+
+Hazır ifadeler (`IFADELER`): gülümseme, içten gülüş, kapalı gülümseme, şaşkınlık, üzüntü, kızgınlık, tiksinme,
+korku, düşünceli, şüphe, küçümseme, kaş kaldırma, yorgun, dudak ısırma. Otomatik: kırpma, bakışa eşlik eden
+kırpma, kapak takibi, VOR, mikro sakkad, yüz kıpırtısı, nefes, dudak dinlenmesi (`rest`). `bake` baş, boyun,
+göz, omurga, köprücük ve kol kemiklerini her kare anahtarlar (`relaxPose`'un kol açısını `arm`/`elbow` ile alır).
+
 **deri.js**: `createBaker` (UV uzayında GPU pişirici), `bakeSkin`, `skinHook` (çizim anı mikro kabartı),
 `GLSL_NOISE`, `SKIN_REGIONS`.
 
