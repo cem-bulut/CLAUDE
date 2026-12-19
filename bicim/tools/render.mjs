@@ -99,8 +99,8 @@ if (gl === 'llvmpipe' && process.platform === 'linux' && !process.env.DISPLAY) {
 }
 const launchOpts = {
   swiftshader: { headless: !args.headed, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
-  llvmpipe: { headless: false, args: ['--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu', '--no-first-run', '--disable-background-networking', '--window-position=0,0'] },
-  gpu: { headless: false, args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] },
+  llvmpipe: { headless: false, args: ['--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu', '--disable-gpu-watchdog', '--no-first-run', '--disable-background-networking', '--window-position=0,0'] },
+  gpu: { headless: false, args: ['--ignore-gpu-blocklist', '--disable-gpu-watchdog', '--enable-gpu-rasterization', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] },
 }[gl] || (() => { throw new Error('Bilinmeyen --gl: ' + gl); })();
 const browser = await chromium.launch(launchOpts);
 process.on('exit', () => xvfb?.kill());
