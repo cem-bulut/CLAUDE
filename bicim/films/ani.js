@@ -26,6 +26,8 @@ export default async function ani(api) {
   api.mesh('plane', { params: { size: 20 }, color: '#2e2e30', rough: 0.9, castShadow: false });
   api.mesh('plane', { name: 'Fon', params: { size: 16 }, p: [-1.6, 0, 3], rot: [0, 90, 0], color: '#3a3630', rough: 0.95, castShadow: false });
   api.light('sun', { name: 'Anahtar', p: [3, 2.2, 3.2], target: [0, 0, 1.0], power: 4.5, color: '#fff0de', shadow: true, shadowSize: 1.3, sunAngle: 3 });
+  // kontur (rim) ışığı: arkadan-üstten, karakterin sol arkası. Silueti fondan ayırır, kulaktan kırmızı ışık sızar
+  api.light('sun', { name: 'Kontur', p: [-2.4, 1.9, 2.4], target: [0, 0, 1.55], power: 1.3, color: '#ffe9d6', shadow: true });
 
   const h = await createRealHuman(api, { name: 'Arda' });
   const body = h.mk('body', 2, { label: 'Deri', color: '#ffffff', rough: 0.5, maps: {} });

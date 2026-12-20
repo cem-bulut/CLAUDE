@@ -411,6 +411,32 @@ anki açısıyla döndürür; el, baş dönerken çeneyi izler. Öğrenilenler:
   serbest bırakıp zamanlamayı kademelendirmek daha iyi sonuç verir.
 - Jest motive edilmeli: Anı'da el düşünürken çeneye gider, "fark etme" anında iner.
 
+## 15. Deri gerçekçiliği (`deri.js` `skinHook`, `app.js` deri gölgelendiricisi, `gercek.js` `applySkin`)
+
+Hedef: "mum/plastik" görünümden kurtulmak. Gerçek deri üç katmandan okunur: (1) yağlı üst tabakanın keskin,
+dokulu parlaması, (2) yarı saydam epidermisin altında kırmızı saçılım, (3) renk lekeleri ve damarlar.
+
+**Saçılımı abartmayın.** Geniş ve kırmızı sarmalama (wrap 0,5, kanal karışımı [1; 0,42; 0,26]) terminatörü turuncu
+bir bant yapar ve deri mum gibi görünür. Ölçülmüş difüzyon profillerinde kırmızının yayılımı birkaç mm'dir,
+yüz ölçeğinde gölge kenarı yalnız hafifçe kırmızılaşır. Şimdi: wrap 0,32, [1; 0,5; 0,36] (d'Eon & Luebke).
+
+**Parlama dokulu olmalı.** Pürüzsüz bir parlama, deriyi en çok ele veren şeydir. Gözenekler (0,1–0,3 mm) yüz
+planı mesafesinde piksel altına düşer ve söner. Bu yüzden arada bir **mezo** katman gerekir: ≈1 mm Worley
+hücreleri ("portakal kabuğu") + fbm, yüz planında hâlâ görünür ve parlamayı kırar. Pürüzlülük bölgesel:
+T bölgesi 0,46, yanak 0,48, burun ucu 0,36, genel 0,54; üstüne %12 fbm.
+- three.js'te clearcoat katmanı **kendi normalini** kullanır. Mezo/gözenek kabartısı yalnız `normal`'i
+  bozarsa yağlı parlama pürüzsüz kalır. `clearcoatNormal`'i de aynı gradyanla bozun.
+- Clearcoat (0,08, pürüz 0,28) yağ tabakası, ana katman (ior 1,4) epidermis. Hafif sheen kadife görünümü verir.
+
+**Işık geçirgenliği.** Kulak kepçesi ve burun kanadı arkadan gelen ışığı kırmızı geçirir (Jimenez). Basit
+yaklaşım: `skinThin · max(0, -N·L)² · ışık · difüz · (1; 0,32; 0,16)`. Maske **yalnız kepçeyi** kapsamalı
+(kulak elipsoidi × |y| > kulak dış noktası − 1,3 cm). Geniş elipsoit, kulak arkasındaki kafa derisini turuncu
+bir leke gibi yaktı. Arka (kontur) ışığı gölge düşürmeli: gölgesiz ışık saçın altındaki deriyi aydınlatır.
+
+**Albedo çeşitliliği.** Çok ölçekli melanin gürültüsü (25/90/400 frekans), hemoglobin lekeleri (yanak, burun,
+kulak kırmızı), şakak ve göz kapağında ince mavimsi damarlar. Hepsi küçük genlikli (%2–5): fark tek tek değil,
+birlikte okunur.
+
 ## Kaynaklar
 
 - Blender Kılavuzu — F-Curves: <https://docs.blender.org/manual/en/2.90/editors/graph_editor/fcurves/introduction.html>, <https://docs.blender.org/manual/en/3.3/editors/graph_editor/fcurves/properties.html>
@@ -456,3 +482,6 @@ anki açısıyla döndürür; el, baş dönerken çeneyi izler. Öğrenilenler:
 - Doğrusal karışım derilemenin hacim kaybı ve çift dördey çözümü: <https://www.cs.utah.edu/~ladislav/kavan07skinning/kavan07skinning.pdf>, <https://la.disneyresearch.com/wp-content/uploads/Real-time-Skeletal-Skinning-with-Optimized-Centers-of-Rotation-Paper.pdf>
 - Gevşek el duruşu (MCP/PIP/DIP aralıkları): Lee & Jung, <https://yadda.icm.edu.pl/baztech/element/bwmeta1.element.baztech-785f4b91-56ad-477b-8b98-36d5dc7e344c/c/Lee.pdf>; el muayenesi: <https://www.taylorfrancis.com/books/9780429089152/chapters/10.1201/9781498713283-85>; parmak kaskadı: <https://thieme.in/image/catalog/Agrawal_2_Chapter.pdf>; Neff & Seidel, el dinlenme pozu modeli: <https://www.cs.ucdavis.edu/~neff/papers/amdo_06_NeffSeidel.pdf>
 - Kaş bölgeleri ve kıl yönü: <https://pmc.ncbi.nlm.nih.gov/articles/PMC7982014/table/T1>, <https://kopelmanhair.com/blog/why-do-my-eyebrow-hairs-grow-in-different-directions/>; kaş kılı biyolojisi: <https://pubmed.ncbi.nlm.nih.gov/24385126/>; kıl kılavuzu ve yoğunluk haritası: <https://anatomy4sculptors.com/blog/realistic-human-3d-model-hair-teeth/>; EMS kaş yeniden yapılandırma: <https://arxiv.org/abs/2309.12787v1>
+- Deri gölgelendirme: GPU Gems 3 bölüm 14 (d'Eon & Luebke), <https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch14.html>; d'Eon vd., <https://research.nvidia.com/publication/efficient-rendering-human-skin>; NVIDIA Advanced Skin: <https://developer.download.nvidia.com/presentations/2007/gdc/Advanced_Skin.pdf>; Sander 2004: <https://history.siggraph.org/wp-content/uploads/2022/12/2004-Talks-Sander_Real-Time-Skin-Rendering-on-Graphics-Hardware.pdf>
+- Işık geçirgenliği: Jimenez vd., <https://graphics.unizar.es/papers/Real-Time-Realistic-Skin-Translucency.pdf>; Whelan tezi: <https://publications.scss.tcd.ie/theses/diss/2009/TCD-SCSS-DISSERTATION-2009-061.pdf>
+- Pratik deri: Unreal deri kılavuzu, <https://dev.epicgames.com/documentation/en-us/unreal-engine/creating-human-skin-in-unreal-engine>; <https://nofilmschool.com/cgi-skin>; <https://arxiv.org/pdf/2611.14451>

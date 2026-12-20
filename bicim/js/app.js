@@ -374,7 +374,7 @@ function applyMaterial(obj) {
       const f3 = a => `vec3(${a.map(x => (+x).toFixed(4)).join(',')})`;
       m.onBeforeCompile = sh => {
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvec3 skinGeoN;')
+          .replace('#include <common>', '#include <common>\nvec3 skinGeoN; float skinThin = 0.0;')
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nskinGeoN = nonPerturbedNormal;')
           .replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment.replace(
             'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
@@ -384,6 +384,9 @@ function applyMaterial(obj) {
               vec3 ndl = vec3(dot(normalize(mix(skinGeoN, geometryNormal, mn.x)), L), dot(normalize(mix(skinGeoN, geometryNormal, mn.y)), L), dot(normalize(mix(skinGeoN, geometryNormal, mn.z)), L));
               vec3 dif = pow(clamp((ndl + wr) / (1.0 + wr), 0.0, 1.0), vec3(1.0) + wr);
               reflectedLight.directDiffuse += dif * directLight.color * diffuseBRDF * ( 1.0 - F );
+              // ince bölgelerden (kulak, burun kanadı) geçen ışık: arkadan gelen ışık kırmızımsı sızar
+              float bt = clamp(dot(-skinGeoN, L) * 0.7 + 0.3, 0.0, 1.0);
+              reflectedLight.directDiffuse += skinThin * bt * bt * directLight.color * material.diffuseColor * vec3(1.0, 0.32, 0.16) * ${(+(skin.trans ?? 0.9)).toFixed(3)};
             }`));
         // Kütüphane kancası: ör. çizim anında yordamsal mikro kabartı (lib/gercek.js)
         if (obj.userData.shaderHook) obj.userData.shaderHook(sh);

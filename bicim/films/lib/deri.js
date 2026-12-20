@@ -278,15 +278,22 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   red += 0.70 * ell(p, vec3(EYE_L.x + 0.010, sign(p.y) * 0.040, EZ - 0.032), vec3(0.030, 0.028, 0.026), 0.6);
   red += 0.80 * ell(p, NOSE + vec3(-0.008, 0.0, -0.004), vec3(0.022, 0.024, 0.020), 0.5);
   red += 0.40 * ell(p, vec3(EYE_L.x - 0.006, sign(p.y) * abs(EYE_L.y), EZ + 0.004), vec3(0.016, 0.018, 0.010), 0.5);   // üst kapak
-  red += 0.70 * ell(p, vec3(EAR_L.x, sign(p.y) * EAR_L.y, EAR_L.z), vec3(0.03, 0.03, 0.04), 0.5);   // kulak: ince, kanlı
+  red += 0.70 * earMask(p) * sm(EAR_L.y - 0.016, EAR_L.y - 0.008, abs(p.y));   // kulak: ince, kanlı
   red += 0.35 * ell(p, NOSE + vec3(-0.012, 0.0, -0.010), vec3(0.016, 0.018, 0.010), 0.5);              // burun kanatları
   red += 0.25 * ell(p, vec3(0.13, 0.0, LIP_LO - 0.022), vec3(0.025, 0.03, 0.016), 0.6);   // çene
   red += 0.10 * face * (0.5 + 0.5 * fbm(p * 45.0, 3));
   red += 0.12 * sm(0.5, 1.0, gnoise(p * 160.0)) * face;     // kılcal damar lekeleri
   red = sat(red);
   c *= mix(vec3(1.0), vec3(1.04, 0.79, 0.79), red);
-  // genel ton dalgalanması (melanin)
-  c *= 1.0 + 0.035 * fbm(p * 25.0 + 3.0, 3) + 0.02 * gnoise(p * 400.0);
+  // genel ton dalgalanması (melanin): çok ölçekli; gerçek deride ±%8–10 benekli dağılım vardır
+  c *= 1.0 + 0.05 * fbm(p * 25.0 + 3.0, 3) + 0.035 * fbm(p * 90.0 + 11.0, 2) + 0.02 * gnoise(p * 400.0);
+  // hemoglobin beneklenmesi: kılcal yoğunluğu bölgesel ve yamalı (kırmızılık yalnız yeşil/mavi kanalı düşürür)
+  float hb = sm(0.05, 0.6, fbm(p * 40.0 + 5.0, 3)) * face;
+  c *= mix(vec3(1.0), vec3(1.0, 0.90, 0.90), hb * 0.55);
+  // ince damarlar: şakak ve göz kapağında mavimsi-yeşil, derinin altından soluk
+  float tmp = ell(p, vec3(EYE_L.x - 0.03, sign(p.y) * 0.062, EZ + 0.02), vec3(0.03, 0.02, 0.035), 0.6) + 0.6 * ell(p, vec3(EYE_L.x, sign(p.y) * abs(EYE_L.y), EZ + 0.008), vec3(0.012, 0.016, 0.006), 0.5);
+  float vein = (1.0 - sm(0.02, 0.07, abs(gnoise(p * vec3(60.0, 90.0, 140.0) + 2.0)))) * sat(tmp);
+  c *= mix(vec3(1.0), vec3(0.90, 0.94, 1.02), vein * 0.6);
   // göz altı halkaları
   vec3 ec = p.y > 0.0 ? EYE_L : EYE_R;
   float uc = ell(p, ec + vec3(0.008, 0.0, -0.017), vec3(0.012, 0.016, 0.008), 0.6);
@@ -349,15 +356,15 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   return c;
 }
 float skinRough(vec3 p, float cav){
-  float r = 0.66;
+  float r = 0.54;   // Unreal deri kılavuzu ≈0,4'ten başlar; 0,66 geniş, saten gibi bir parıltı veriyordu
   float face = isFace(p);
   float tz = max(ell(p, vec3(0.13, 0.0, EZ + 0.045), vec3(0.04, 0.035, 0.03), 0.6), ell(p, NOSE + vec3(-0.012, 0.0, 0.0), vec3(0.025, 0.016, 0.04), 0.4));
-  r = mix(r, 0.52, tz * face);
-  r = mix(r, 0.54, ell(p, vec3(0.12, sign(p.y) * 0.04, EZ - 0.03), vec3(0.03, 0.03, 0.03), 0.6));
+  r = mix(r, 0.46, tz * face);
+  r = mix(r, 0.48, ell(p, vec3(0.12, sign(p.y) * 0.04, EZ - 0.03), vec3(0.03, 0.03, 0.03), 0.6));
   r = mix(r, 0.40, lipMask(p));
   r = mix(r, 0.40, eyeRim(p));
   r = mix(r, 0.16, max(caruncle(p), wetLid(p)));     // ıslak: keskin parlama
-  r = mix(r, 0.44, ell(p, NOSE + vec3(-0.006, 0.0, 0.0), vec3(0.012, 0.012, 0.010), 0.5));   // burun ucu yağlı
+  r = mix(r, 0.36, ell(p, NOSE + vec3(-0.006, 0.0, 0.0), vec3(0.012, 0.012, 0.010), 0.5));   // burun ucu yağlı
   r = mix(r, 0.62, scalpMask(p));
   r += 0.05 * fbm(p * 90.0, 2) + 0.10 * sat(-cav / 20.0);
   return clamp(r, 0.2, 0.9);
@@ -454,10 +461,23 @@ export function skinHook(defs, opt = {}) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest; varying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float microStrength;\n' + GLSL_NOISE + defs + SKIN_REGIONS + MICRO_GLSL + WRINKLE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float microStrength; vec3 skinGrad = vec3(0.0); float skinDet = 0.0;\n' + GLSL_NOISE + defs + SKIN_REGIONS + MICRO_GLSL + WRINKLE_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        // ince doku maskesi (ışık geçirgenliği, app.js deri gölgelendiricisi kullanır): kulak kepçesi ve burun kanatları
+        // kulak kepçesi: kafa yüzeyinden dışa çıkan kısım (|y| > ≈6,8 cm), kulağın çevresindeki deri değil
+        skinThin = earMask(vRest) * sm(EAR_L.y - 0.013, EAR_L.y - 0.007, abs(vRest.y))
+                 + 0.12 * ell(vRest, NOSE + vec3(-0.014, sign(vRest.y) * 0.015, -0.012), vec3(0.007, 0.005, 0.006), 0.5);
         float microFw = length(fwidth(vRest)); float microFade = 1.0 - smoothstep(0.00009, 0.00030, microFw);
         vec2 microHC = microFade > 0.0 ? microH(vRest) : vec2(0.0);
+        // orta ölçek (mezo) doku: 0,7–2 mm'lik portakal kabuğu ve deri oluk ağı. Gözeneklerden farklı olarak yüz
+        // planında çözülür ve parlamayı kırar (pürüzsüz parlama lekesi plastik/mum görünümün ana nedenidir).
+        float mesoFade = (1.0 - smoothstep(0.0006, 0.0025, microFw)) * isFace(vRest);
+        float mesoH_ = 0.0;
+        if (mesoFade > 0.0) {
+          vec3 wm = worley(vRest / 0.0011);
+          mesoH_ = mesoFade * (0.000030 * (sm(0.0, 0.5, wm.x) - 0.5) + 0.000016 * fbm(vRest * 520.0, 2) + 0.000008 * gnoise(vRest * 1700.0))
+                 * (1.0 - 0.6 * lipMask(vRest));
+        }
         diffuseColor.rgb *= 1.0 - 0.12 * microFade * microHC.y;
         vec2 wrHC = wrinkleH(vRest); diffuseColor.rgb *= 1.0 - 0.22 * clamp(wrHC.y, 0.0, 1.0);
         // ağız içi adası (UV atlasında elle çakıştığı için pişirilemez): çizimde koyu kırmızı, içe doğru daha koyu
@@ -466,16 +486,23 @@ export function skinHook(defs, opt = {}) {
           mIn = smoothstep(0.0, 0.003, dep) * smoothstep(0.036, 0.028, abs(vRest.y)) * smoothstep(0.022, 0.014, abs(vRest.z - MOUTH_Z - 0.0015));
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.13, 0.04, 0.035), vec3(0.03, 0.008, 0.006), smoothstep(0.004, 0.02, dep)), mIn); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 1.0, mIn);`)
+        roughnessFactor = mix(roughnessFactor, 1.0, mIn);
+        roughnessFactor *= 1.0 + 0.12 * fbm(vRest * 160.0 + 4.0, 2);   // yağ/kuruluk yamaları: parlama düzensiz`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        if (microFade > 0.0 || wrHC.x != 0.0) {
-          float hh = microHC.x * 1e-6 * microStrength * microFade + wrHC.x;
+        if (microFade > 0.0 || wrHC.x != 0.0 || mesoH_ != 0.0) {
+          float hh = microHC.x * 1e-6 * microStrength * microFade + wrHC.x + mesoH_;
           vec3 sp_ = -vViewPosition; vec3 sx = dFdx(sp_), sy = dFdy(sp_);
           vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
           float det = dot(sx, r1) * faceDirection;
           vec3 grad = sign(det) * (dFdx(hh) * r1 + dFdy(hh) * r2);
           normal = normalize(abs(det) * normal - grad);
-        }`);
+          skinGrad = grad; skinDet = abs(det);
+        }`)
+      // clearcoat (yağ tabakası) kendi normalini kullanır: aynı kabartı ona da uygulanmazsa keskin parlama pürüzsüz kalır
+      .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
+        #ifdef USE_CLEARCOAT
+          if (skinDet > 0.0) clearcoatNormal = normalize(skinDet * clearcoatNormal - skinGrad);
+        #endif`);
   };
 }
 

@@ -393,7 +393,11 @@ export async function applySkin(api, h, part, opt = {}) {
   });
   if (opt.micro !== 0) { part.m.userData.shaderHook = skinHook(t.defs, { ...opt, THREE: api.THREE, wrinkles }); part.m.userData.shaderKey = 'gercek-mikro-' + (opt.micro ?? 1); }
   api.setMaps(part.m, { map: opt.debug === 2 ? t.normalMap : t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, clearcoatNormalMap: t.normalMap, normalScale: opt.normalScale ?? 1, clearcoatNormalScale: opt.normalScale ?? 1 },
-    { color: '#ffffff', rough: 1, ior: 1.4, specular: 1, clearcoat: opt.clearcoat ?? 0.07, clearcoatRough: opt.clearcoatRough ?? 0.30, skin: { wrap: opt.wrap ?? 0.5 }, sheen: 0 });
+    { color: '#ffffff', rough: 1, ior: 1.4, specular: 1, clearcoat: opt.clearcoat ?? 0.08, clearcoatRough: opt.clearcoatRough ?? 0.28,
+      // sarma: tek katmanlı geniş kırmızı saçılma mumsu görünür; dar ve az doygun tutulur
+      skin: { wrap: opt.wrap ?? 0.32, wrapRGB: opt.wrapRGB || [1, 0.5, 0.36] },
+      // ayva tüyü (vellus): sıyırma açılarında yumuşak, ılık parıltı
+      sheen: opt.sheen ?? 0.18, sheenColor: opt.sheenColor || '#e8c8b4', sheenRough: opt.sheenRough ?? 0.4 });
   return t;
 }
 

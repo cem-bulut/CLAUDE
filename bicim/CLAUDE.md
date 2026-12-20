@@ -127,6 +127,12 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Yüz maskelerini kaba ağdan ölçüp alt bölümlenmiş ağda kullanmayın: Catmull–Clark kapak kenarını ≈4 mm kaydırır.
   Maskeyi renkli halkalarla boyayıp doğrulayın.
 - Giysi yakasını eksene hizalı bir şeritle değil, boyun çevresinde kapalı eğriyle kesin.
+- Deri: clearcoat kendi normalini kullanır. Kabartıyı `clearcoatNormal`'e de uygulamazsanız yağlı parlama pürüzsüz
+  kalır (plastik). Yüz planı mesafesinde gözenek söner, ≈1 mm mezo kabartı gerekir.
+- `RE_Direct` içinde `diffuseColor` tanımlı değildir; `material.diffuseColor` kullanın. Derleme hatası deriyi
+  tamamen yok eder.
+- Geniş kırmızı sarmalama (wrap ≥0,5) deriyi mum gibi yapar. Işık geçirgenliği maskesi yalnız kulak kepçesini
+  (|y|) kapsamalı. Kontur ışığında `shadow: true` olmalı, yoksa saç altındaki deri yanar.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri
