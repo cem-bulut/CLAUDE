@@ -4,8 +4,8 @@
 // sonra yeniden karşısındakine bakıp başını sallar.
 //   node tools/render.mjs films/ani.js --1080p -o ani.mp4
 // Plan listesi:
-//   A 0,0–4,6 sn  tam boy, 3/4, yavaş yaklaşma: dinleme, ağırlık aktarımı, kaş selamı, baş sallama.
-//   B 4,6–9,0 sn  bel planı: düşünme (yukarı-sol bakış), fark etme, içten gülme (omuz ve kollar sallanır).
+//   A 0,0–2,5 sn  tam boy, 3/4, yavaş yaklaşma: dinleme, ağırlık aktarımı, kaş selamı, baş sallama.
+//   B 2,5–9,0 sn  bel planı (bakış kaçınca kesme): düşünme, sağ el çenede; fark etme, el iner; içten gülme.
 //   C 9,0–13,5 sn yakın: sıcak gülümseme, iç çekme, onay.
 // Hareket: lib/mimik.js (min-jerk geçişler, zincir yayları, ters sarkaç salınımı, contrapposto, kol sarkacı).
 import { createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
@@ -55,6 +55,8 @@ export default async function ani(api) {
   P.look(3.5, { yaw: 17, pitch: -9 }, { head: 0.45 });
   P.look(4.15, { yaw: 21, pitch: -15 }, { head: 0.45 });
   P.head(3.0, { roll: -3 }, 1.0, { hold: 1.0 });
+  // düşünürken sağ el çeneye gider; fark etme anında (4,85) bırakılır
+  P.gesture(2.75, 'R', 'çene', { dur: 0.95, hold: 1.25, back: 0.9 });
   // fark etme: kaşlar kalkar, gözler açılır, çene hafif düşer; bakış hızla karşısındakine döner
   P.expr(4.85, 'şaşkınlık', { amount: 0.5, onset: 0.13, hold: 0.25, offset: 0.45, relax: 0.2 });
   P.look(4.95, CAM, { head: 0.6 });
@@ -78,11 +80,11 @@ export default async function ani(api) {
   // --- Kameralar ---
   const dof = { fstop: 4.5, focus: h.bones['eye.R'] };
   const A = api.camera({ name: 'A tam boy', fov: 33, p: [3.3, -1.55, 1.15], dof: { fstop: 8, focus: h.bones['eye.R'] } });
-  for (let f = 1; f <= F(4.8); f += 10) { const u = ss(0, 4.8, (f - 1) / FPS); api.key(A, f, { p: [3.3 - 0.35 * u, -1.55 + 0.16 * u, 1.15 + 0.03 * u], aim: [0.02, 0.0, 0.93 + 0.04 * u] }); }
+  for (let f = 1; f <= F(2.8); f += 10) { const u = ss(0, 4.8, (f - 1) / FPS); api.key(A, f, { p: [3.3 - 0.35 * u, -1.55 + 0.16 * u, 1.15 + 0.03 * u], aim: [0.02, 0.0, 0.93 + 0.04 * u] }); }
   const B = api.camera({ name: 'B bel', fov: 26, p: [1.55, -0.78, 1.42], dof });
-  for (let f = F(4.5); f <= F(9.2); f += 10) { const u = ss(4.5, 9.2, (f - 1) / FPS); api.key(B, f, { p: [1.55 - 0.12 * u, -0.78 + 0.07 * u, 1.42 + 0.02 * u], aim: [0.04, 0.0, 1.38 + 0.03 * u] }); }
+  for (let f = F(2.4); f <= F(9.2); f += 10) { const u = ss(2.4, 9.2, (f - 1) / FPS); api.key(B, f, { p: [1.55 - 0.12 * u, -0.78 + 0.07 * u, 1.42 + 0.02 * u], aim: [0.04, 0.0, 1.41 + 0.02 * u] }); }
   const C = api.camera({ name: 'C yakın', fov: 27, p: [0.68, -0.27, 1.63], dof });
   for (let f = F(8.9); f <= END; f += 10) { const u = ss(8.9, DUR, (f - 1) / FPS); api.key(C, f, { p: [0.68 - 0.05 * u, -0.27 + 0.03 * u, 1.63 + 0.002 * Math.sin(f * 0.04)], aim: [0.05, 0.0, 1.600 + 0.003 * u] }); }
-  api.cut(1, A); api.cut(F(4.6), B); api.cut(F(9.0), C);
+  api.cut(1, A); api.cut(F(2.5), B); api.cut(F(9.0), C);
   api.done({ label: 'Anı' });
 }

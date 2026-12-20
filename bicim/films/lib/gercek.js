@@ -1223,11 +1223,7 @@ export function relaxPose(api, h, f = 1, opt = {}) {
   k('lowerarm01.L', [0, el, 0]); k('lowerarm01.R', [0, el, 0]);
   // ön kol dönüşü (lowerarm02 kendi ekseninde): ayakta gevşek kolda avuç uyluğa bakar
   const tw = opt.twist ?? 40;
-  for (const [sd, sg] of [['L', 1], ['R', -1]]) {
-    const b = h.A.bones.find(x => x.name === 'lowerarm02.' + sd), d = b.tail.map((x, i) => x - b.head[i]), l = Math.hypot(...d);
-    const q = new api.THREE.Quaternion().setFromAxisAngle(new api.THREE.Vector3(d[0] / l, d[1] / l, d[2] / l), sg * tw * Math.PI / 180);
-    const e = new api.THREE.Euler().setFromQuaternion(q, 'XYZ'); k('lowerarm02.' + sd, [e.x, e.y, e.z].map(x => x * 180 / Math.PI));
-  }
+  for (const sd of ['L', 'R']) k('lowerarm02.' + sd, forearmTwist(h, sd, tw));
   k('clavicle.L', [-4, 0, 0]); k('clavicle.R', [4, 0, 0]);
   const lg = opt.leg ?? 3;
   k('upperleg01.L', [-lg, 0, 0]); k('upperleg01.R', [lg, 0, 0]);
@@ -1283,3 +1279,86 @@ export function handPose(api, h, f, o = {}) {
     }
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Kol IK (sayısal): omuz (upperarm01) serbest dönüş + dirsek menteşesi (üst kol × ön kol düzlemine dik eksen).
+// Dinlenme kemik dönüşleri birim olduğundan dönüşler kök yerelinde (dinlenme dünyası) yazılır; omurga ve köprücük
+// küçük açılar olarak yok sayılır. Hedef: el noktası (işaret–orta parmak eklemleri ortası) kök yerelinde.
+// Dirsek "salınımı" belirsizliği: dirseği aşağıda ve gövdeye yakın tutan küçük bir ceza ile çözülür.
+const qMul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const qAx = (ax, ang) => { const s = Math.sin(ang / 2), l = Math.hypot(...ax) || 1; return [ax[0] / l * s, ax[1] / l * s, ax[2] / l * s, Math.cos(ang / 2)]; };
+const qRot = (q, v) => { const u = [q[0], q[1], q[2]], w = q[3]; const c1 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const t = c1.map((x, i) => 2 * x); const c2 = [u[1] * t[2] - u[2] * t[1], u[2] * t[0] - u[0] * t[2], u[0] * t[1] - u[1] * t[0]]; return v.map((x, i) => x + w * t[i] + c2[i]); };
+const qVec = r => { const a = Math.hypot(...r); return a < 1e-9 ? [0, 0, 0, 1] : qAx(r, a); };
+/** Kuaterniyon → three.js 'XYZ' Euler (derece) */
+export function quatToEulerXYZ(q) {
+  const [x, y, z, w] = q;
+  const m11 = 1 - 2 * (y * y + z * z), m12 = 2 * (x * y - z * w), m13 = 2 * (x * z + y * w), m22 = 1 - 2 * (x * x + z * z), m23 = 2 * (y * z - x * w), m32 = 2 * (y * z + x * w), m33 = 1 - 2 * (x * x + y * y);
+  const ey = Math.asin(Math.max(-1, Math.min(1, m13)));
+  let ex, ez; if (Math.abs(m13) < 0.9999999) { ex = Math.atan2(-m23, m33); ez = Math.atan2(-m12, m11); } else { ex = Math.atan2(m32, m22); ez = 0; }
+  return [ex, ey, ez].map(a => a * 180 / Math.PI);
+}
+export function armRig(h, sd) {
+  const B = h.A.bones, bn = n => B.find(b => b.name === `${n}.${sd}`).head;
+  const S = bn('upperarm01'), E0 = bn('lowerarm01'), W0 = bn('wrist');
+  const K0 = bn('finger2-1').map((x, i) => (x + bn('finger3-1')[i]) / 2);
+  const ua = E0.map((x, i) => x - S[i]), fa = W0.map((x, i) => x - E0[i]);
+  let hinge = [ua[1] * fa[2] - ua[2] * fa[1], ua[2] * fa[0] - ua[0] * fa[2], ua[0] * fa[1] - ua[1] * fa[0]];
+  // bükme ön kolu üst kola yaklaştırmalı: küçük açıyla dene, işareti seç
+  const test = qRot(qAx(hinge, 0.3), fa), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (dot(test, ua) > dot(fa, ua)) hinge = hinge.map(x => -x);
+  const faN = fa.map(x => x / Math.hypot(...fa));
+  return { S, E0, W0, K0, hinge, faN };
+}
+/** Kol FK: qu (omuz), el (dirsek, rad), tw (ön kol dönüşü, rad), qw (bilek). Dönen: {E, W, K}. */
+export function armFK(R, qu, el, tw = 0, qw = [0, 0, 0, 1]) {
+  const sub = (a, b) => a.map((x, i) => x - b[i]), add = (a, b) => a.map((x, i) => x + b[i]);
+  const E = add(R.S, qRot(qu, sub(R.E0, R.S)));
+  const ql = qMul(qAx(R.hinge, el), qAx(R.faN, tw));
+  const qul = qMul(qu, ql);
+  const W = add(E, qRot(qul, sub(R.W0, R.E0)));
+  const K = add(W, qRot(qMul(qul, qw), sub(R.K0, R.W0)));
+  return { E, W, K, ql, qul };
+}
+/** Hedef el noktasına kol çözümü. opt: {tw (°), wrist: [x,y,z]° , elbowOut (m), elbowDown}. Dönen açılar derece (XYZ). */
+export function solveArm(h, sd, target, opt = {}) {
+  const R = armRig(h, sd), sg = sd === 'L' ? 1 : -1;
+  const tw = (opt.tw ?? 0) * Math.PI / 180;
+  const qw = opt.wrist ? (() => { const D = Math.PI / 180, [x, y, z] = opt.wrist; return qMul(qMul(qAx([1, 0, 0], x * D), qAx([0, 1, 0], y * D)), qAx([0, 0, 1], z * D)); })() : [0, 0, 0, 1];
+  const eOut = opt.elbowOut ?? 0.06;
+  const uaN = (() => { const d = R.E0.map((x, i) => x - R.S[i]), l = Math.hypot(...d); return d.map(x => x / l); })();
+  const cost = x => {
+    const qu = qVec([x[0], x[1], x[2]]), { E, K } = armFK(R, qu, x[3], tw, qw);
+    let c = (K[0] - target[0]) ** 2 + (K[1] - target[1]) ** 2 + (K[2] - target[2]) ** 2;
+    c += 0.02 * ((E[1] - (R.S[1] + sg * eOut)) ** 2) + 0.02 * ((E[0] - (R.S[0] + (opt.elbowFwd ?? 0.03))) ** 2) + 0.01 * Math.max(0, E[2] - (R.S[2] - 0.12)) ** 2;
+    c += 1e-5 * (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+    // üst kolun kendi ekseninde dönüşü (iç/dış rotasyon) pahalı: insan uzanırken dirseği büker, omzu az döndürür
+    const twA = 2 * Math.atan2(qu[0] * uaN[0] + qu[1] * uaN[1] + qu[2] * uaN[2], qu[3]);
+    c += (opt.twistCost ?? 0) * twA * twA;
+    if (x[3] < 0) c += x[3] * x[3]; if (x[3] > 2.6) c += (x[3] - 2.6) ** 2;
+    return c;
+  };
+  let best = null;
+  const starts = opt.x0 ? [opt.x0] : [[0, 0, 0, 1.2], [0.4 * sg, -0.6, 0, 1.8], [-0.4 * sg, -0.3, 0.3 * sg, 2.2], [0.8 * sg, 0, 0, 1.0]];
+  for (const s0 of starts) {
+    let x = s0.slice(), c = cost(x), st = opt.x0 ? 0.04 : 0.3;
+    for (let it = 0; it < 4000 && st > 1e-5; it++) {
+      let imp = false;
+      for (let j = 0; j < 4; j++) for (const d of [st, -st]) { const y = x.slice(); y[j] += d; const cy = cost(y); if (cy < c) { x = y; c = cy; imp = true; } }
+      if (!imp) st *= 0.5;
+    }
+    if (!best || c < best.c) best = { x, c };
+  }
+  const qu = qVec(best.x.slice(0, 3)), fk = armFK(R, qu, best.x[3], tw, qw);
+  return { x: best.x, qu, ql: fk.ql, qw, upper: quatToEulerXYZ(qu), lower: quatToEulerXYZ(fk.ql), wrist: quatToEulerXYZ(qw), err: Math.sqrt((fk.K[0] - target[0]) ** 2 + (fk.K[1] - target[1]) ** 2 + (fk.K[2] - target[2]) ** 2), E: fk.E, K: fk.K };
+}
+
+/** Ön kol dönüşü (lowerarm02 kendi ekseninde, derece; + avucu uyluğa çevirir). Dönen: XYZ Euler derece. */
+export function forearmTwist(h, sd, deg) {
+  const b = h.A.bones.find(x => x.name === 'lowerarm02.' + sd), d = b.tail.map((x, i) => x - b.head[i]);
+  return quatToEulerXYZ(qAx(d, (sd === 'L' ? 1 : -1) * deg * Math.PI / 180));
+}
+export const quat = { mul: qMul, ax: qAx, rot: qRot,
+  fromEulerXYZ: e => { const D = Math.PI / 180; return qMul(qMul(qAx([1, 0, 0], e[0] * D), qAx([0, 1, 0], e[1] * D)), qAx([0, 0, 1], e[2] * D)); },
+  slerp: (a, b, t) => { let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; const bb = d < 0 ? b.map(x => -x) : b; d = Math.abs(d);
+    if (d > 0.9995) { const r = a.map((x, i) => x + (bb[i] - x) * t), l = Math.hypot(...r); return r.map(x => x / l); }
+    const th = Math.acos(d), s0 = Math.sin((1 - t) * th) / Math.sin(th), s1 = Math.sin(t * th) / Math.sin(th); return a.map((x, i) => x * s0 + bb[i] * s1); } };

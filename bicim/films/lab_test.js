@@ -1,11 +1,11 @@
 // Laboratuvar: sabit duruşta yüz, kaş ve el ayrıntısı (kare 1 yüz önden, 2 yüz 3/4, 3 kaş makro,
 // 4 sağ el yandan, 5 sağ el önden, 6 sol el arkadan-yandan, 7 tam boy, 8 önden, 9 yandan, 10 baş yandan, 11 baş arkadan).
 //   node tools/render.mjs films/lab_test.js --1080p --frame N -o out.png
-import { createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
+import { solveArm, handPose, createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
 
 export default async function lab(api) {
   api.clear();
-  api.scene({ start: 1, end: 11, fps: 60, w: 1920, h: 1080, shadows: true });
+  api.scene({ start: 1, end: 13, fps: 60, w: 1920, h: 1080, shadows: true });
   api.world({ strength: 0.42, sky: { zenith: '#121418', horizon: '#20232a', ground: '#121212', curve: 0.8, glows: [
     { dir: [0.75, 0.55, 0.45], color: '#fff0e0', size: 22, power: 2.0, halo: 0.05 },
     { dir: [0.75, -0.65, 0.15], color: '#d9e4ff', size: 35, power: 0.16, halo: 0.05 },
@@ -23,8 +23,16 @@ export default async function lab(api) {
   relaxPose(api, h);
   const REST = { 'mouth-compression@L': 0.35, 'mouth-compression@R': 0.35, 'mouth-elevation': 0.18, 'mouth-open': -0.14 };
   for (const [n, v] of Object.entries(REST)) h.shape(n, 1, v);
-  h.finish();
   const ER = h.boneHead('eye.R');
+  // kare 12–13: sağ el çenede (düşünme)
+  const g = globalThis.__G || { t: [0.115, -0.012, ER[2] - 0.095], tw: -60, wrist: [0, 0, 0], curl: 1.8 };
+  const sol = solveArm(h, 'R', g.t, { tw: g.tw, wrist: g.wrist });
+  console.error('IK hata', sol.err.toFixed(4), sol.upper.map(x => x.toFixed(0)), sol.lower.map(x => x.toFixed(0)));
+  for (const [n, r] of [['upperarm01.R', [-34 * -1, 7, 0]], ['lowerarm01.R', [0, 6, 0]]]) api.key(h.bones[n], 11, { rot: r });
+  api.key(h.bones['upperarm01.R'], 12, { rot: sol.upper }); api.key(h.bones['lowerarm01.R'], 12, { rot: sol.lower });
+  api.key(h.bones['lowerarm02.R'], 12, { rot: [0, 0, 0] }); api.key(h.bones['wrist.R'], 12, { rot: sol.wrist });
+  handPose(api, h, 12, { curl: g.curl });
+  h.finish();
   const cams = [
     { fov: 13, p: [ER[0] + 1.2, -0.12, ER[2] + 0.02], aim: [ER[0] - 0.05, 0, ER[2] - 0.03], f: 'eye.R' },
     { fov: 13, p: [ER[0] + 0.95, -0.75, ER[2] + 0.02], aim: [ER[0] - 0.05, 0, ER[2] - 0.03], f: 'eye.R' },
@@ -37,6 +45,8 @@ export default async function lab(api) {
     { fov: 22, p: [0, -3.6, 1.0], aim: [0, 0, 0.95], f: 'eye.R' },
     { fov: 14, p: [ER[0] - 0.08, -1.2, ER[2] + 0.06], aim: [ER[0] - 0.08, 0, ER[2] + 0.02], f: 'eye.R' },
     { fov: 14, p: [-0.9, -0.75, ER[2] + 0.3], aim: [ER[0] - 0.1, 0, ER[2] + 0.02], f: 'eye.R' },
+    { fov: 24, p: [1.6, -0.25, 1.45], aim: [0, 0, 1.38], f: 'eye.R' },
+    { fov: 24, p: [1.2, -1.1, 1.45], aim: [0, 0, 1.38], f: 'eye.R' },
   ];
   cams.forEach((c, i) => {
     const C = api.camera({ name: 'K' + (i + 1), fov: c.fov, p: c.p, dof: { fstop: 11, focus: h.bones[c.f] } });

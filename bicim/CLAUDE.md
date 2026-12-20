@@ -23,7 +23,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   saç telleri, giysi, kırpma/sakkad/göz-baş eşgüdümü, ifade şekilleri. Test: `films/gercek_test.js` (12 kare).
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
-  Yeni insan performansı için buradan başlayın. Tam boy/el testi: `films/jest_test.js` (kare 1 el, 3 tam boy, 5 bel).
+  Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
+  Tam boy/el testi: `films/jest_test.js`. Ayrıntı laboratuvarı: `films/lab_test.js` (yüz, kaş makro, el, baş, jest).
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -112,7 +113,14 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - **Robotik hareket**: geçişlerde `smoothstep` değil minimum sarsıntı (10t³−15t⁴+6t⁵) kullanın. Hiçbir eklem
   tamamen durmasın (1/f gürültü). Zincirleri ayrı frekanslı yaylardan geçirin (`mimik.js`). Açı eğrilerini
   çizerek (matplotlib) düz platoları ve ivme sıçramalarını arayın.
-- MakeHuman dinlenme pozunda el ileri-aşağı bakar: parmak bükme ekseni **Y**'dir, X değil (X'te pençe olur).
+- Parmak bükme eksenini tahmin etmeyin: her parmak için `yön × avuç normali` hesaplayın (`handPose`). Tek eksen
+  (X ya da Y) yelpaze parmaklarda pençe/yana kayma yapar. Gevşek elde büküm MCP'de toplanır; PIP çoksa pençe olur.
+- Kol IK jestinde açıları birlikte slerp'lemeyin: el gövdenin önünde savrulur. Dirseği önden, omzu gecikmeli
+  götürün (`P.gesture`).
+- Ensede/arkada sert koyu bir blok görünürse önce ışığı kontrol edin: çoğu zaman başın gölgesidir. Maskeleri
+  `applySkin(..., {debug: 1})` ile boyayın.
+- Yakın ayrıntı (kaş, el, saç) için `films/lab_test.js` laboratuvarını kullanın: sabit duruşta 13 kamera,
+  yalnız gereken kareleri render edin. Bellek sınırı yüzünden aynı anda en çok 2 render çalıştırın.
 - `sd.interp(kaba)` çizim köşesi sırasıyla döner. İnce ağ (`sd.fine`, `sd.disp`) için `sd.interp(kaba, true)`
   kullanın; karıştırılırsa kumaşta kapitone kabarcıklar çıkar.
 - Kumaş örgüsü gibi ince periyodik kabartılar piksel ölçüsüne yaklaşınca moiré yapar. `fwidth` ile erken söndürün.

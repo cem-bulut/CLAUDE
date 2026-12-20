@@ -345,9 +345,8 @@ Tüm vücut katmanı:
 
 Tüm vücutta bulunan gerçekçilik dışı ayrıntılar ve çözümleri:
 - **Simetrik manken duruşu** (ayaklar 39 cm açık, iki bacak eşit yüklü) → contrapposto ve kalça genişliğinde ayaklar.
-- **Pençe eller**: parmaklar dünya X ekseninde döndürülüyordu. Oysa dinlenmede el ileri-aşağı bakar ve bükme
-  ekseni Y'dir. Gevşek el: MCP 14–28°, PIP 22–34°, DIP 10–16°, serçeye doğru artar. Parmaklar bitişik,
-  başparmak işaret parmağının yanında. Sağ elde X ve Z ters (ayna).
+- **Pençe eller**: parmaklar dünya X ekseninde döndürülüyordu. Y ekseni de yalnız yaklaşıktı (bkz. §14: her
+  parmağın ekseni ayrı hesaplanır).
 - **Tişört**:
   - Düzenli yatay halka kıvrımları ve renk çizgileri yapay görünüyordu → yerçekimiyle sarkan, z'de uzatılmış
     yumuşak sırt gürültüsü.
@@ -361,6 +360,56 @@ Tüm vücutta bulunan gerçekçilik dışı ayrıntılar ve çözümleri:
 - **Burun**: aşağı bakan burun deliği iç yüzeyleri koyu, burun kanatları kızarık, burun ucu yağlı (düşük pürüzlülük).
 - **Kulak**: ince ve kanlı olduğu için daha kırmızı.
 - **Dişler**: her dişe ±3° dönme, ±0,25 mm kemer sapması, ±0,25 mm boy farkı; köpek dişleri daha sarı, diş başına ton.
+
+## 14. El, kaş, jest ve ayrıntı gerçekçiliği (`gercek.js` `handPose`, `solveArm`; `mimik.js` `P.gesture`)
+
+Yakın plan incelemesi (`films/lab_test.js`: sabit duruş, yüz/kaş/el/saç kameraları) şu hataları gösterdi:
+
+**Eller "pençe" ve yelpaze gibiydi.** Üç neden vardı:
+1. Tek bir dünya ekseninde (Y) bükme, yelpaze açılmış parmaklarda yana kayma yapıyordu. Çözüm: her parmağın
+   ekseni kendi dinlenme kemiğinden hesaplanır. Eksen = parmak yönü × avuç normali; avuç tarafı, başparmağın
+   durduğu yan seçilerek belirlenir.
+2. Büküm dağılımı ters kurulmuştu (MCP az, PIP çok): pençe görüntüsünü bu verir. Gevşek elde bükümün çoğu MCP'dedir
+   ve işaret parmağından serçeye doğru artar (kaskad). PIP orta, DIP azdır. Ölçümler ve el muayenesi kaynakları:
+   MCP ≈45–75°, PIP ≈10–20°, DIP 0–10°. Ayakta, yerçekimiyle sarkan kolda bu değerler biraz daha düşüktür.
+   Kullanılan değerler: MCP 16/20/25/30, PIP 14/19/23/27, DIP 5/7/9/11.
+3. MakeHuman dinlenmesinde parmaklar ≈27° yelpaze açık durur. Avuç normali çevresinde kapatılır (işaret +5°,
+   serçe −5°). Başparmak işaret parmağına yanaşır (16°).
+
+**Kol duruşu.** Avuç öne bakıyordu. Ön kol (lowerarm02) +40° döndürülünce avuç uyluğa döner. Dirsek 6° bükük
+kalır; kol hafif geri alınınca (+7°) el, yandan bakışta uyluğun hemen önünde durur. Parmak bükülmesi
+yavaşça gezinir (1/f, ±%16): el hiç tam donmaz.
+
+**Kaş.** Önceki kaş ince, açık renkli ve düz bir şeritti. Yeni kaş:
+- Biçim: baş (iç uç) geniş ve küt (≈11 mm yükseklik), tepe ≈2/3'te, kuyruk dış göz köşesinin ≈1,4 cm dışında
+  incelerek biter. Kenarlar gürültüyle düzensizdir.
+- Kıl yönü (dermatoloji tanımı): başta dik ve kalkık; gövdede üst kenardakiler yana-aşağı, alt kenardakiler
+  yana-yukarı yatıp ortada birleşir (balıksırtı); kuyrukta aşağı.
+- ≈4600 kıl, saçla aynı ton ailesi, kıl başına ton farkı ve %8 açık kıl.
+- Altındaki deri, kıl dipleri ve kıl gölgesi yüzünden koyulaşır.
+
+**Yüz.** Sakal gölgesi neredeyse görünmüyordu; artık mavimsi-gri ve belirgin, üst sınırı gürültüyle düzensiz.
+Bölgesel kızarıklık artırıldı, dudak daha kırmızı. Dinlenmede dudak aralığı tamamen kapatıldı
+(`mouth-open` −0,14; gevşek, ağzı açık ifadeyi bu veriyordu).
+
+**Saç.** Ensede kesim kademeli olur: saç çizgisine yaklaştıkça teller çok kısalır ve kafaya yatar, deri koyuluğu
+3–4 cm boyunca azalır. Arkadan bakışta ensedeki sert koyu blok saç değil, başın gölgesiydi (anahtar ışık önden):
+ışık hatası ile model hatasını ayırmak için maske hata ayıklama kipine (`applySkin {debug: 1}`) bakın.
+
+**Giysi.** Tişört kol ağzının alt yüzü |y| = 0,30'u aşıyordu ve yüz seçimi bu sınırda basamaklı kesiyordu. Yüz
+seçimi gevşetildi; kenarı yalnız gölgelendirici belirliyor. Pantolon düz paça: bolluk aşağı doğru artar, kumaş
+baldırı ve bileği izlemez.
+
+**Kol jesti (IK).** `solveArm(h, yan, hedef)`: omuz serbest dönüşü + dirsek menteşesi (üst kol × ön kol düzlemine
+dik eksen). Sayısal çözümdür (koordinat iniş, 4 başlangıç; karelerde sıcak başlangıç). Dirsek belirsizliği,
+dirseği aşağıda ve gövdeye yakın tutan küçük bir cezayla çözülür. `P.gesture(t, 'R', 'çene')` hedefi başın o
+anki açısıyla döndürür; el, baş dönerken çeneyi izler. Öğrenilenler:
+- Eklem açılarını hepsini birden ara değerlemek (slerp), eli gövdenin önünde yatay savurur. Çünkü IK çözümü
+  üst kolu kendi ekseninde ≈60° döndürür. İnsanda dirsek önden gider: uzanmada dirsek bükümü %70 sürede biter,
+  omuz %25 gecikir. Bırakmada sıra tersine döner. Böylece el gövdeye yakın yükselir ve iner.
+- Üst kol iç dönüşüne ceza vermek dirseği öne-dışa kaldırır ("düşünür" heykeli değil, garip bir duruş). Dönüşü
+  serbest bırakıp zamanlamayı kademelendirmek daha iyi sonuç verir.
+- Jest motive edilmeli: Anı'da el düşünürken çeneye gider, "fark etme" anında iner.
 
 ## Kaynaklar
 
@@ -405,3 +454,5 @@ Tüm vücutta bulunan gerçekçilik dışı ayrıntılar ve çözümleri:
 - Yay-sönümleyici ile ikincil hareket ve eklemlerin sırayla kırılması: <https://par.nsf.gov//servlets/purl/10437993>, <https://isicazy.myblog.arts.ac.uk/?p=55>, <https://pixl.cs.princeton.edu/pubs/Willett_2017_SMF/paper.pdf>
 - Kol-kürek ritmi (2:1): <https://www.physio-pedia.com/Scapulohumeral_Rhythm>, <https://pmc.ncbi.nlm.nih.gov/articles/PMC3377910>
 - Doğrusal karışım derilemenin hacim kaybı ve çift dördey çözümü: <https://www.cs.utah.edu/~ladislav/kavan07skinning/kavan07skinning.pdf>, <https://la.disneyresearch.com/wp-content/uploads/Real-time-Skeletal-Skinning-with-Optimized-Centers-of-Rotation-Paper.pdf>
+- Gevşek el duruşu (MCP/PIP/DIP aralıkları): Lee & Jung, <https://yadda.icm.edu.pl/baztech/element/bwmeta1.element.baztech-785f4b91-56ad-477b-8b98-36d5dc7e344c/c/Lee.pdf>; el muayenesi: <https://www.taylorfrancis.com/books/9780429089152/chapters/10.1201/9781498713283-85>; parmak kaskadı: <https://thieme.in/image/catalog/Agrawal_2_Chapter.pdf>; Neff & Seidel, el dinlenme pozu modeli: <https://www.cs.ucdavis.edu/~neff/papers/amdo_06_NeffSeidel.pdf>
+- Kaş bölgeleri ve kıl yönü: <https://pmc.ncbi.nlm.nih.gov/articles/PMC7982014/table/T1>, <https://kopelmanhair.com/blog/why-do-my-eyebrow-hairs-grow-in-different-directions/>; kaş kılı biyolojisi: <https://pubmed.ncbi.nlm.nih.gov/24385126/>; kıl kılavuzu ve yoğunluk haritası: <https://anatomy4sculptors.com/blog/realistic-human-3d-model-hair-teeth/>; EMS kaş yeniden yapılandırma: <https://arxiv.org/abs/2309.12787v1>

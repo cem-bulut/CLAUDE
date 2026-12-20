@@ -190,9 +190,14 @@ P.nod(3); P.shake(4); P.tilt(5, 4); P.laugh(6, 1.6); P.sigh(9); P.shrug(11); P.b
 P.bake(0, SÜRE);  h.finish();
 ```
 
-Gövde: `P.shift(t, ±1, {dur})` ağırlık aktarımı (+1 sol bacak). `createPerformer` seçenekleri: `autoShift`
+Gövde: `P.shift(t, ±1, {dur})` ağırlık aktarımı (+1 sol bacak). Kol jesti:
+`P.gesture(t, 'R', 'çene' | [x,y,z], {dur, hold, back, tw, curl, wrist, elbowOut})`. El hedefe uzanır, tutar ve
+bırakır; 'çene' başı izler, IK her kare çözülür. `gercek.js` ayrıca şunları sunar:
+`handPose(api, h, f, {mcp, pip, dip, fan, thumb, curl, curlL, curlR})` (parmak eksenleri kemikten),
+`solveArm(h, yan, hedef, {tw, wrist})` (sayısal kol IK) ve `forearmTwist(h, yan, °)`. `relaxPose(api, h, f,
+{arm, elbow, armFwd, twist, hand})` bunları kullanır. `createPerformer` seçenekleri: `autoShift`
 (varsayılan açık), `breath` (sn), `facialNoise`, `rest` (dudak dinlenme şekilleri). `bake(t0, t1, {stance, feet,
-arm, elbow})`: kök (konum+dönme), bacaklar (IK), omurga, boyun, baş, gözler, köprücük ve kollar her kare yaylardan
+arm, elbow, armFwd, hands, hand})`: kök (konum+dönme), bacaklar (IK), omurga, boyun, baş, gözler, köprücük ve kollar her kare yaylardan
 geçirilip anahtarlanır. Yüz ağırlıkları önceden hesaplanır (gülmede çene de yaylıdır).
 
 Hazır ifadeler (`IFADELER`): gülümseme, içten gülüş, kapalı gülümseme, şaşkınlık, üzüntü, kızgınlık, tiksinme,

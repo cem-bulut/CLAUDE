@@ -10,7 +10,7 @@
 //   P.bake(0, 10);                          // en sonda (h.finish()'ten ÖNCE)
 //
 // Açılar derece; zaman saniye. Bakış açıları gövdeye göre: yaw + karakterin solu, pitch + aşağı.
-import { handPose } from './gercek.js';
+import { handPose, solveArm, forearmTwist, quat, quatToEulerXYZ } from './gercek.js';
 
 // --- FACS eylem birimlerinin MakeHuman karşılıkları (yaklaşık) ---
 //  AU1 iç kaş kaldırma: eyebrows-*-inner-up   AU2 dış kaş: eyebrows-*-extern-up / -up
@@ -77,10 +77,14 @@ function spring(f, z) {
 }
 export function createPerformer(api, h, opt = {}) {
   const fps = opt.fps ?? 60, R = rng(opt.seed ?? 11);
-  const exprs = [], looks = [], heads = [], blinks = [], body = [], shifts = [];
+  const exprs = [], looks = [], heads = [], blinks = [], body = [], shifts = [], gestures = [];
   const P = { exprs, looks, heads, blinks, body, shifts };
   /** Ağırlık aktarımı: side +1 sol bacak, −1 sağ bacak taşır (0 iki ayak). */
   P.shift = (t, side, o = {}) => { shifts.push({ t, side, dur: o.dur ?? 1.5 }); return t + (o.dur ?? 1.5); };
+  /** Kol jesti: el bir hedefe uzanır, tutar, bırakır. hedef: 'çene' (düşünme) ya da kök yerelinde [x,y,z] (göğüs
+   *  dinlenme çerçevesi). 'çene' başın o anki açısını izler (IK her karede sıcak başlangıçla çözülür). Uzanma ve
+   *  dönüş minimum sarsıntılı; dinlenme kolu ile jest kolu arasında kuaterniyon küresel ara değeri. */
+  P.gesture = (t, side, target, o = {}) => { gestures.push({ t, side, target, dur: o.dur ?? 0.85, hold: o.hold ?? 1.5, back: o.back ?? 0.95, tw: o.tw ?? -60, curl: o.curl ?? 1.8, wrist: o.wrist || [0, 0, 0], elbowOut: o.elbowOut }); return t + (o.dur ?? 0.85) + (o.hold ?? 1.5); };
 
   /** İfade: ad (IFADELER) ya da {şekil: ağırlık}. Dönüş: bitiş zamanı. */
   P.expr = (t, name, o = {}) => {
@@ -228,7 +232,14 @@ export function createPerformer(api, h, opt = {}) {
     const N = Array.from({ length: 18 }, (_, i) => fbm(sd + i * 13));
     const sp = {}; const S = (name, f, z) => (sp[name] ||= spring(f, z));
     let ph = 0;
-    const FW = {};
+    const FW = {}, curlG = {};
+    const gestureAt = (t, sd_) => { for (const g of gestures) { if (g.side !== sd_) continue; const u = t - g.t; if (u < 0 || u > g.dur + g.hold + g.back) continue;
+      // uzanma: dirsek önden gider (el gövdeye yakın yükselir), omuz ≈%25 gecikir; bırakma: tersi
+      let k, ke, ku;
+      if (u < g.dur) { ke = mj(u / (0.7 * g.dur)); ku = mj((u - 0.25 * g.dur) / (0.75 * g.dur)); }
+      else if (u < g.dur + g.hold) ke = ku = 1;
+      else { const v = u - g.dur - g.hold; ku = 1 - mj(v / (0.75 * g.back)); ke = 1 - mj((v - 0.25 * g.back) / (0.75 * g.back)); }
+      k = Math.max(ke, ku); return { g, k, ke, ku }; } return null; };
     // küçük dönme yardımcıları (kök yereli, XYZ sırası, derece)
     const rot = (v, rx, ry, rz) => { let [x, y, z] = v; const a = d2r(rx), b = d2r(ry), c = d2r(rz);
       [y, z] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
@@ -300,12 +311,33 @@ export function createPerformer(api, h, opt = {}) {
         const parentRoll = chest[0] + (sg > 0 ? -sh.L : sh.R) * 0.5, parentPitch = chest[1];
         // dünya hedefi: dinlenme açısı + göğsün yalnızca bir kısmı (kol omuza asılı ama sarkar)
         const wR = S('aR' + sd_, 1.05, 0.28)(restRoll + parentRoll * 0.35, dt), wP = S('aP' + sd_, 0.95, 0.25)(restPitch + parentPitch * 0.4, dt);
-        k('upperarm01.' + sd_, f, [wR - parentRoll, wP - parentPitch, 0]);
         const e = S('el' + sd_, 1.6, 0.4)(el + 1.2 * N[14 + (sg > 0 ? 0 : 1)](t * 0.25), dt);
-        k('lowerarm01.' + sd_, f, [0, e, 0]);
+        const up0 = [wR - parentRoll, wP - parentPitch, 0], lo0 = [0, e, 0];
+        // kol jesti (varsa): göğüs çerçevesinde IK, dinlenme kolundan kuaterniyonla geçiş
+        const G = gestureAt(t, sd_);
+        if (G) {
+          const { g, k: gk, ke, ku } = G;
+          let tgt = g.target;
+          if (tgt === 'çene') {     // çene noktası, başın göğse göre açısıyla boyun dibinden döndürülür
+            const EZ = h.L.eyeL[2], c = [0.115 + (g.dx || 0), sg * 0.012, EZ - 0.103], pv = H('neck01');
+            const q = rot([c[0] - pv[0], c[1] - pv[1], c[2] - pv[2]], hw[0] - chest[0], hw[1] - chest[1], hw[2] - chest[2]);
+            tgt = [pv[0] + q[0], pv[1] + q[1], pv[2] + q[2]];
+          }
+          const sol = solveArm(h, sd_, tgt, { tw: g.tw, wrist: g.wrist, elbowOut: g.elbowOut, x0: g.x }); g.x = sol.x;
+          k('upperarm01.' + sd_, f, quatToEulerXYZ(quat.slerp(quat.fromEulerXYZ(up0), sol.qu, ku)));
+          k('lowerarm01.' + sd_, f, quatToEulerXYZ(quat.slerp(quat.fromEulerXYZ(lo0), sol.ql, ke)));
+          k('lowerarm02.' + sd_, f, forearmTwist(h, sd_, 40 * (1 - gk)));
+          k('wrist.' + sd_, f, quatToEulerXYZ(quat.slerp([0, 0, 0, 1], sol.qw, gk)));
+          curlG[sd_] = [g.curl, gk];
+        } else {
+          k('upperarm01.' + sd_, f, up0); k('lowerarm01.' + sd_, f, lo0);
+          if (gestures.length) { k('lowerarm02.' + sd_, f, forearmTwist(h, sd_, 40)); k('wrist.' + sd_, f, [0, 0, 0]); }
+          curlG[sd_] = null;
+        }
       }
       // --- eller: gevşek parmaklar hiç tam durmaz; bükülme yavaşça gezinir, kol sallanınca hafif açılır ---
-      if (o.hands !== false && f % 3 === 0) handPose(api, h, f, { ...(o.hand || {}), curlL: 1 + 0.16 * N[16](t * 0.17), curlR: 1 + 0.16 * N[17](t * 0.17) });
+      const cL = 1 + 0.16 * N[16](t * 0.17), cR = 1 + 0.16 * N[17](t * 0.17), mixC = (c, g) => g ? c + (g[0] - c) * g[1] : c;
+      if (o.hands !== false && (f % 3 === 0 || curlG.L || curlG.R)) handPose(api, h, f, { ...(o.hand || {}), curlL: mixC(cL, curlG.L), curlR: mixC(cR, curlG.R) });
       // --- yüz: önceden hesapla; çene darbeleri yaydan geçer ---
       const W = faceAt(t);
       if (W['mouth-open'] !== undefined) W['mouth-open'] = S('jaw', 6, 0.5)(W['mouth-open'], dt);
