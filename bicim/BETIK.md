@@ -191,10 +191,13 @@ P.bake(0, SÜRE);  h.finish();
 ```
 
 Gövde: `P.shift(t, ±1, {dur})` ağırlık aktarımı (+1 sol bacak). Kol jesti:
-`P.gesture(t, 'R', 'çene' | [x,y,z], {dur, hold, back, tw, curl, wrist, elbowOut})`. El hedefe uzanır, tutar ve
-bırakır; 'çene' başı izler, IK her kare çözülür. `gercek.js` ayrıca şunları sunar:
+`P.gesture(t, 'R', 'çene' | [x,y,z], {dur, hold, back, tw, curl, wrist, elbowOut, palm, fingers, elbowRel})`. El hedefe
+uzanır, tutar ve bırakır; 'çene' başı izler, IK her kare çözülür. `palm`/`elbowRel` verilince (ya da 'çene'de) yol kipi:
+el min-jerk yay üzerinde gider, yön ve dirsek hedefleri yol boyunca güçlenir. `gercek.js` ayrıca şunları sunar:
 `handPose(api, h, f, {mcp, pip, dip, fan, thumb, curl, curlL, curlR})` (parmak eksenleri kemikten),
-`solveArm(h, yan, hedef, {tw, wrist})` (sayısal kol IK) ve `forearmTwist(h, yan, °)`. `relaxPose(api, h, f,
+`solveArm(h, yan, hedef, {tw, wrist, palm, fingers, orientW, elbowRel, elbowW, x0})` (sayısal kol IK; `palm`/`fingers` avuç
+normali ve parmak yönü hedefi, ön kol dönüşünü de çözer; `elbowRel` omza göre dirsek hedefi [ileri, dışa, yukarı]), `addCheekShapes(h)`
+(yordamsal yanak kaldırma AU6: `cheek-raise`, `@L`, `@R`; `createPerformer` kendisi çağırır) ve `forearmTwist(h, yan, °)`. `relaxPose(api, h, f,
 {arm, elbow, armFwd, twist, hand})` bunları kullanır. `createPerformer` seçenekleri: `autoShift`
 (varsayılan açık), `breath` (sn), `facialNoise`, `rest` (dudak dinlenme şekilleri). `bake(t0, t1, {stance, feet,
 arm, elbow, armFwd, hands, hand})`: kök (konum+dönme), bacaklar (IK), omurga, boyun, baş, gözler, köprücük ve kollar her kare yaylardan

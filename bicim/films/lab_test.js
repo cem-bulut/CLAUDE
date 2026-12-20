@@ -1,7 +1,7 @@
 // Laboratuvar: sabit duruşta yüz, kaş ve el ayrıntısı (kare 1 yüz önden, 2 yüz 3/4, 3 kaş makro,
 // 4 sağ el yandan, 5 sağ el önden, 6 sol el arkadan-yandan, 7 tam boy, 8 önden, 9 yandan, 10 baş yandan, 11 baş arkadan).
 //   node tools/render.mjs films/lab_test.js --1080p --frame N -o out.png
-import { solveArm, handPose, createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
+import { armRig, solveArm, handPose, createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
 
 export default async function lab(api) {
   api.clear();
@@ -27,9 +27,10 @@ export default async function lab(api) {
   for (const [n, v] of Object.entries(REST)) h.shape(n, 1, v);
   const ER = h.boneHead('eye.R');
   // kare 12–13: sağ el çenede (düşünme)
-  const g = globalThis.__G || { t: [0.115, -0.012, ER[2] - 0.095], tw: -60, wrist: [0, 0, 0], curl: 1.8 };
-  const sol = solveArm(h, 'R', g.t, { tw: g.tw, wrist: g.wrist });
-  console.error('IK hata', sol.err.toFixed(4), sol.upper.map(x => x.toFixed(0)), sol.lower.map(x => x.toFixed(0)));
+  // avuç boyna/orta çizgiye, parmaklar yukarı: başparmak-işaret arası çeneyi taşır
+  const g = globalThis.__G || { t: [0.128, -0.016, ER[2] - 0.118], tw: 0, wrist: [0, 0, 0], curl: 2.0, palm: [-0.55, 0.6, 0.25], fingers: [0.25, 0.1, 0.95], elbowRel: [0.13, -0.01, -0.23] };
+  const sol = solveArm(h, 'R', g.t, { tw: g.tw, wrist: g.wrist, palm: g.palm, fingers: g.fingers, elbowRel: g.elbowRel });
+  console.error('IK hata', sol.err.toFixed(4), sol.upper.map(x => x.toFixed(0)), sol.lower.map(x => x.toFixed(0)), 'tw', sol.tw.toFixed(0), 'E', sol.E.map(x => x.toFixed(3)), 'K', sol.K.map(x => x.toFixed(3)), 'x', sol.x.map(x => x.toFixed(2)), 'S', armRig(h, 'R').S.map(x => x.toFixed(3)));
   for (const [n, r] of [['upperarm01.R', [-34 * -1, 7, 0]], ['lowerarm01.R', [0, 6, 0]]]) api.key(h.bones[n], 11, { rot: r });
   api.key(h.bones['upperarm01.R'], 12, { rot: sol.upper }); api.key(h.bones['lowerarm01.R'], 12, { rot: sol.lower });
   api.key(h.bones['lowerarm02.R'], 12, { rot: [0, 0, 0] }); api.key(h.bones['wrist.R'], 12, { rot: sol.wrist });

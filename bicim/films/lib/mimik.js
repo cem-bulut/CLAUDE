@@ -10,7 +10,7 @@
 //   P.bake(0, 10);                          // en sonda (h.finish()'ten ÖNCE)
 //
 // Açılar derece; zaman saniye. Bakış açıları gövdeye göre: yaw + karakterin solu, pitch + aşağı.
-import { handPose, solveArm, forearmTwist, quat, quatToEulerXYZ } from './gercek.js';
+import { armRig, addCheekShapes, handPose, solveArm, forearmTwist, quat, quatToEulerXYZ } from './gercek.js';
 
 // --- FACS eylem birimlerinin MakeHuman karşılıkları (yaklaşık) ---
 //  AU1 iç kaş kaldırma: eyebrows-*-inner-up   AU2 dış kaş: eyebrows-*-extern-up / -up
@@ -22,9 +22,11 @@ import { handPose, solveArm, forearmTwist, quat, quatToEulerXYZ } from './gercek
 //  AU18 büzme: mouth-pursing   AU20 dudak germe: mouth-retraction   AU23/24 sıkma: mouth-compression
 //  AU25 dudak aralama: mouth-parling   AU26 çene düşürme: mouth-open
 export const IFADELER = {
-  'gülümseme': { 'mouth-corner-puller': 0.55, 'mouth-upward-retraction': 0.06, 'eye-left-slit': 0.12, 'eye-right-slit': 0.12, 'mouth-compression': -0.15 },
-  'içten gülüş': { 'mouth-corner-puller': 0.85, 'mouth-upward-retraction': 0.30, 'eye-left-slit': 0.50, 'eye-right-slit': 0.46, 'mouth-parling': 0.18, 'mouth-open': 0.08, 'eyebrows-left-down': 0.08, 'eyebrows-right-down': 0.08, 'mouth-compression': -0.3 },
-  'kapalı gülümseme': { 'mouth-corner-puller': 0.40, 'mouth-compression': 0.20, 'eye-left-slit': 0.18, 'eye-right-slit': 0.16, 'mouth-elevation': 0.10 },
+  // Gülüş ailesi: gözü daraltan yanak kaldırmadır (AU6, 'cheek-raise', gercek.js addCheekShapes), kapak sıkma değil.
+  // Üst dişler görünür, alt dudak hafifçe aşağı-geri çekilir (mouth-depression-retraction).
+  'gülümseme': { 'mouth-corner-puller': 0.60, 'cheek-raise': 0.6, 'mouth-upward-retraction': 0.15, 'mouth-depression-retraction': 0.10, 'mouth-parling': 0.06, 'eye-left-slit': 0.05, 'eye-right-slit': 0.04, 'mouth-compression': -0.25 },
+  'içten gülüş': { 'mouth-corner-puller': 0.75, 'cheek-raise': 0.8, 'mouth-upward-retraction': 0.45, 'mouth-depression-retraction': 0.35, 'mouth-parling': 0.25, 'mouth-open': 0.20, 'eye-left-slit': 0.08, 'eye-right-slit': 0.07, 'eyebrows-left-down': 0.06, 'eyebrows-right-down': 0.06, 'mouth-compression': -0.35 },
+  'kapalı gülümseme': { 'mouth-corner-puller': 0.45, 'cheek-raise': 0.5, 'mouth-compression': 0.12, 'eye-left-slit': 0.04, 'eye-right-slit': 0.03, 'mouth-elevation': 0.06 },
   'şaşkınlık': { 'eyebrows-left-up': 0.85, 'eyebrows-right-up': 0.85, 'eyebrows-left-inner-up': 0.3, 'eyebrows-right-inner-up': 0.3, 'eye-left-opened-up': 0.55, 'eye-right-opened-up': 0.55, 'mouth-open': 0.25, 'mouth-compression': -0.3 },
   'üzüntü': { 'eyebrows-left-inner-up': 0.75, 'eyebrows-right-inner-up': 0.75, 'eyebrows-left-down': 0.15, 'eyebrows-right-down': 0.15, 'mouth-depression': 0.45, 'mouth-elevation': 0.25, 'eye-left-closure': 0.12, 'eye-right-closure': 0.12 },
   'kızgınlık': { 'eyebrows-left-down': 0.9, 'eyebrows-right-down': 0.9, 'eye-left-slit': 0.22, 'eye-right-slit': 0.22, 'eye-left-opened-up': 0.15, 'eye-right-opened-up': 0.15, 'mouth-compression': 0.55, 'nose-compression': 0.25, 'nose-left-dilatation': 0.3, 'nose-right-dilatation': 0.3 },
@@ -77,6 +79,7 @@ function spring(f, z) {
 }
 export function createPerformer(api, h, opt = {}) {
   const fps = opt.fps ?? 60, R = rng(opt.seed ?? 11);
+  addCheekShapes(h);
   const exprs = [], looks = [], heads = [], blinks = [], body = [], shifts = [], gestures = [];
   const P = { exprs, looks, heads, blinks, body, shifts };
   /** Ağırlık aktarımı: side +1 sol bacak, −1 sağ bacak taşır (0 iki ayak). */
@@ -84,7 +87,12 @@ export function createPerformer(api, h, opt = {}) {
   /** Kol jesti: el bir hedefe uzanır, tutar, bırakır. hedef: 'çene' (düşünme) ya da kök yerelinde [x,y,z] (göğüs
    *  dinlenme çerçevesi). 'çene' başın o anki açısını izler (IK her karede sıcak başlangıçla çözülür). Uzanma ve
    *  dönüş minimum sarsıntılı; dinlenme kolu ile jest kolu arasında kuaterniyon küresel ara değeri. */
-  P.gesture = (t, side, target, o = {}) => { gestures.push({ t, side, target, dur: o.dur ?? 0.85, hold: o.hold ?? 1.5, back: o.back ?? 0.95, tw: o.tw ?? -60, curl: o.curl ?? 1.8, wrist: o.wrist || [0, 0, 0], elbowOut: o.elbowOut }); return t + (o.dur ?? 0.85) + (o.hold ?? 1.5); };
+  P.gesture = (t, side, target, o = {}) => {
+    const sg = side === 'L' ? 1 : -1, chin = target === 'çene';
+    // 'çene' (düşünme): çene yumruğun üstünde; avuç boyna ve orta çizgiye, parmaklar yukarı, dirsek göğsün önünde
+    gestures.push({ t, side, target, dur: o.dur ?? 0.85, hold: o.hold ?? 1.5, back: o.back ?? 0.95, tw: o.tw ?? (chin ? 0 : -60), curl: o.curl ?? (chin ? 2.0 : 1.8), wrist: o.wrist || [0, 0, 0], elbowOut: o.elbowOut,
+      palm: o.palm ?? (chin ? [-0.55, -sg * 0.6, 0.25] : null), fingers: o.fingers ?? (chin ? [0.25, -sg * 0.1, 0.95] : null), elbowRel: o.elbowRel ?? (chin ? [0.13, -0.01, -0.23] : null) });
+    return t + (o.dur ?? 0.85) + (o.hold ?? 1.5); };
 
   /** İfade: ad (IFADELER) ya da {şekil: ağırlık}. Dönüş: bitiş zamanı. */
   P.expr = (t, name, o = {}) => {
@@ -107,7 +115,7 @@ export function createPerformer(api, h, opt = {}) {
   /** Gülme: 'ha' darbeleri (≈4,5 Hz) göğüs, omuz ve çenede; baş geriye ve yana; altta içten gülüş. */
   P.laugh = (t, dur = 1.5, o = {}) => {
     body.push({ kind: 'laugh', t, dur, amt: o.amount ?? 1, hz: o.hz ?? 4.6 });
-    P.expr(t - 0.05, 'içten gülüş', { amount: 1, onset: 0.25, hold: dur, offset: 1.4, relax: 0.3 });
+    P.expr(t - 0.05, 'içten gülüş', { amount: 1, onset: 0.25, hold: dur, offset: o.offset ?? 1.0, relax: 0.3 });
     P.head(t, { pitch: -7, roll: 4, yaw: -3 }, 0.5, { hold: dur - 0.3 });
     return t + dur;
   };
@@ -164,7 +172,7 @@ export function createPerformer(api, h, opt = {}) {
     for (const b of body) {
       const u = t - b.t; if (u < 0 || u > b.dur + 1.2) continue;
       if (b.kind === 'sigh') { const inh = ss(0, 1.0, u) * (1 - ss(1.1, b.dur, u)); o.chest += 2.2 * inh * b.amt; o.shoulder += 2.5 * inh * b.amt - 1.0 * ss(1.2, b.dur, u) * (1 - ss(b.dur, b.dur + 1.2, u)) * b.amt; }
-      if (b.kind === 'laugh') { const env = ss(0, 0.2, u) * (1 - ss(b.dur - 0.3, b.dur + 0.5, u)); const pulse = Math.pow(Math.max(0, Math.sin(2 * Math.PI * b.hz * u)), 1.6) * (0.75 + 0.25 * Math.sin(u * 2.3)); o.chest += -2.0 * env * pulse * b.amt; o.shoulder += 1.6 * env * pulse * b.amt; o.jaw += 0.22 * env * pulse * b.amt; o.back += 3 * env * b.amt; }
+      if (b.kind === 'laugh') { const env = ss(0, 0.2, u) * (1 - ss(b.dur - 0.3, b.dur + 0.5, u)); const pulse = Math.pow(Math.max(0, Math.sin(2 * Math.PI * b.hz * u)), 1.6) * (0.75 + 0.25 * Math.sin(u * 2.3)); o.chest += -2.0 * env * pulse * b.amt; o.shoulder += 1.6 * env * pulse * b.amt; o.jaw += 0.30 * env * pulse * b.amt; o.back += 3 * env * b.amt; }
       if (b.kind === 'shrug') { const k = u < b.dur * 0.35 ? ss(0, b.dur * 0.35, u) : 1 - ss(b.dur * 0.55, b.dur, u); o.shoulder += 9 * k * b.amt; }
     }
     return o;
@@ -198,7 +206,7 @@ export function createPerformer(api, h, opt = {}) {
     const eyeP = g.ep - (g.hp + hg.p);                 // göz küresinin başa göre eğimi (+ aşağı)
     for (const [s, lag] of [['left', 0], ['right', 0.008]]) {
       const blS = blinkAt(t - lag);
-      add(`eye-${s}-closure`, Math.min(1, 0.03 + Math.max(0, eyeP) * 0.022 + blS));
+      add(`eye-${s}-closure`, Math.min(1, 0.03 + Math.max(0, eyeP) * 0.012 + blS));
       add(`eye-${s}-opened-up`, Math.max(0, -eyeP) * 0.02 * (1 - blS));
     }
     // gülmede çene darbeleri
@@ -239,7 +247,10 @@ export function createPerformer(api, h, opt = {}) {
       if (u < g.dur) { ke = mj(u / (0.7 * g.dur)); ku = mj((u - 0.25 * g.dur) / (0.75 * g.dur)); }
       else if (u < g.dur + g.hold) ke = ku = 1;
       else { const v = u - g.dur - g.hold; ku = 1 - mj(v / (0.75 * g.back)); ke = 1 - mj((v - 0.25 * g.back) / (0.75 * g.back)); }
-      k = Math.max(ke, ku); return { g, k, ke, ku }; } return null; };
+      k = Math.max(ke, ku);
+      // yol parametresi: el, dinlenme konumundan hedefe min-jerk yay üzerinde gider (eklem açıları değil)
+      const sP = u < g.dur ? mj(u / g.dur) : u < g.dur + g.hold ? 1 : 1 - mj((u - g.dur - g.hold) / g.back);
+      return { g, k, ke, ku, sP, back: u >= g.dur + g.hold }; } return null; };
     // küçük dönme yardımcıları (kök yereli, XYZ sırası, derece)
     const rot = (v, rx, ry, rz) => { let [x, y, z] = v; const a = d2r(rx), b = d2r(ry), c = d2r(rz);
       [y, z] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)];
@@ -319,9 +330,32 @@ export function createPerformer(api, h, opt = {}) {
           const { g, k: gk, ke, ku } = G;
           let tgt = g.target;
           if (tgt === 'çene') {     // çene noktası, başın göğse göre açısıyla boyun dibinden döndürülür
-            const EZ = h.L.eyeL[2], c = [0.115 + (g.dx || 0), sg * 0.012, EZ - 0.103], pv = H('neck01');
+            const EZ = h.L.eyeL[2], c = [0.124 + (g.dx || 0), sg * 0.016, EZ - 0.110], pv = H('neck01');
             const q = rot([c[0] - pv[0], c[1] - pv[1], c[2] - pv[2]], hw[0] - chest[0], hw[1] - chest[1], hw[2] - chest[2]);
             tgt = [pv[0] + q[0], pv[1] + q[1], pv[2] + q[2]];
+          }
+          const hr = v => v && (g.target === 'çene' ? rot(v, hw[0] - chest[0], hw[1] - chest[1], hw[2] - chest[2]) : v);
+          if (g.palm || g.elbowRel) {
+            // YOL KİPİ: el hedefe yay üzerinde gider, her kare IK. Yön ve dirsek hedefleri yol boyunca güçlenir.
+            const R = armRig(h, sd_), qu0 = quat.fromEulerXYZ(up0), ql0 = quat.fromEulerXYZ(lo0);
+            const sub = (a, b) => a.map((x, i) => x - b[i]), add = (a, b) => a.map((x, i) => x + b[i]);
+            const E_ = add(R.S, quat.rot(qu0, sub(R.E0, R.S))), qul0 = quat.mul(qu0, ql0);
+            const K_ = add(add(E_, quat.rot(qul0, sub(R.W0, R.E0))), quat.rot(qul0, sub(R.K0, R.W0)));
+            const sP = G.sP, arc = Math.sin(Math.PI * sP);
+            // yay: önce öne-yukarı (gövdeden uzak), sonra hedefe; bırakırken aynı yol
+            const pt = [K_[0] + (tgt[0] - K_[0]) * sP + 0.07 * arc, K_[1] + (tgt[1] - K_[1]) * sP - sg * 0.015 * arc, K_[2] + (tgt[2] - K_[2]) * sP];
+            const eR0 = sub(E_, R.S), eT = g.elbowRel || [eR0[0], sg * eR0[1], eR0[2]];
+            const eRel = [eR0[0] + (eT[0] - eR0[0]) * sP, sg * eR0[1] + (eT[1] - sg * eR0[1]) * sP, eR0[2] + (eT[2] - eR0[2]) * sP];
+            if (!g.x) { const l = quat.log(qu0); g.x = [l[0], l[1], l[2], d2r(e), 0]; }
+            const sol = solveArm(h, sd_, pt, { tw: g.tw, wrist: g.wrist, elbowOut: g.elbowOut, palm: hr(g.palm), fingers: hr(g.fingers), orientW: 0.004 * sP * sP, elbowRel: eRel, elbowW: 0.3, x0: g.x }); g.x = sol.x;
+            const b = mj(Math.min(1, sP / 0.25));
+            k('upperarm01.' + sd_, f, quatToEulerXYZ(quat.slerp(qu0, sol.qu, b)));
+            k('lowerarm01.' + sd_, f, quatToEulerXYZ(quat.slerp(ql0, sol.ql, b)));
+            if (G.sP <= 0.001 && G.back) g.x = null;
+            k('lowerarm02.' + sd_, f, forearmTwist(h, sd_, 40 * (1 - b)));
+            k('wrist.' + sd_, f, quatToEulerXYZ(quat.slerp([0, 0, 0, 1], sol.qw, b)));
+            curlG[sd_] = [g.curl, gk];
+            continue;
           }
           const sol = solveArm(h, sd_, tgt, { tw: g.tw, wrist: g.wrist, elbowOut: g.elbowOut, x0: g.x }); g.x = sol.x;
           k('upperarm01.' + sd_, f, quatToEulerXYZ(quat.slerp(quat.fromEulerXYZ(up0), sol.qu, ku)));

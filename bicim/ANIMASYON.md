@@ -437,6 +437,43 @@ bir leke gibi yaktı. Arka (kontur) ışığı gölge düşürmeli: gölgesiz ı
 kulak kırmızı), şakak ve göz kapağında ince mavimsi damarlar. Hepsi küçük genlikli (%2–5): fark tek tek değil,
 birlikte okunur.
 
+## 16. Gülüş ve el jesti (`gercek.js` `addCheekShapes`, `solveArm` yön hedefi; `mimik.js` gülüş ailesi, `P.gesture` yol kipi)
+
+**Gülüşü gözü kapatarak değil, yanakla kurun.** İlk sürümde göz kısma (`eye-*-slit` 0,5) kapakları neredeyse
+kapatıyordu ve yüz acı çeker gibi görünüyordu. Gerçek (Duchenne) gülüşte gözü daraltan, orbicularis oculi dış
+halkasının (AU6) yanağı yukarı itmesidir. Alt kapak yükselir, üst kapak az iner, kaz ayakları belirir (Ekman vd.).
+MakeHuman'da bu birim yok. `addCheekShapes` onu yordamsal olarak üretir: yanak elması ≈5 mm yukarı ve ≈3 mm öne
+kabarır, alt kapak ≈1,5 mm yükselir, dış köşe hafifçe toplanır. Ağırlıklar: gülümseme 0,6, kahkaha 0,8. Kapak
+sıkma 0,05–0,08'e indi.
+
+**Dişler.** Doğal gülüşte üst dişler görünür, alt dişleri alt dudak büyük ölçüde örter. Bunu üst dudak kaldırma
+(AU10) ile alt dudağın aşağı-geri çekilmesi (`mouth-depression-retraction`) sağlar. Kahkahada çene gerçekten
+açılır (0,2 + 0,3 darbe). Kenetli iki diş sırası sırıtma ya da öfke gibi okunur. Diş kronları kesici uçta
+yuvarlaklaştı, mine açıldı. Clearcoat düştü: güçlü clearcoat dişlerde metalik pırıltı yapar.
+
+**Üst üste binen ifadeler.** Kahkahanın sönüşü (1,4 sn) sıcak gülümsemeyle çakışınca, ikisinin toplamı yine geniş
+bir sırıtma oldu. Sönüşü 1 sn'ye indirin ya da gülümsemeyi kahkaha bittikten sonra başlatın.
+
+**Gülerken gözler.** Baş geriye giderken bakış kameradaysa göz başa göre aşağı bakar ve kapak bakışı izleyerek
+iner. Bu kapanmayı yarıya indirdim (katsayı 0,022 → 0,012), yoksa gülerken gözler kapanır.
+
+**Düşünme jesti.** Önceki pozda ön kol göğse yapışık ve dikeydi, el çenenin altından sarkıyordu, avucun sırtı
+kameraya bakıyordu. Doğru pozda çene yumruğun üstüne konur: avuç boyna ve orta çizgiye döner, parmaklar
+yukarı bakar, dirsek göğsün önünde, omzun ≈13 cm önünde ve ≈23 cm altındadır. `solveArm` artık şunları alır:
+- `palm`, `fingers`: el yönü hedefleri. Verilince ön kol dönüşü de bilinmeyen olur.
+- `elbowRel`: dirsek hedefi.
+
+Yalnız yön hedefi verilince çözücü dirseği gövdenin içine soktu. Dirsek hedefi şarttır.
+
+**Uzanma yolu.** Eklem açılarını ara değerlemek (kademeli bile olsa) eli yana savurdu. İnsan uzanırken eklem
+açılarını değil, **elin yolunu** planlar. Yol düzgün ve neredeyse düzdür, hız eğrisi çan biçimlidir (Flash & Hogan,
+minimum sarsıntı). `P.gesture` yol kipi bunu yapar:
+- El, dinlenme konumundan hedefe min-jerk bir yay üzerinde gider, gövdeden ≈7 cm önden geçer.
+- Her karede bir önceki çözümden başlayan IK çözülür.
+- Yön ve dirsek hedeflerinin ağırlığı yol boyunca artar.
+
+'çene' hedefi bu kipi kendiliğinden kullanır.
+
 ## Kaynaklar
 
 - Blender Kılavuzu — F-Curves: <https://docs.blender.org/manual/en/2.90/editors/graph_editor/fcurves/introduction.html>, <https://docs.blender.org/manual/en/3.3/editors/graph_editor/fcurves/properties.html>
@@ -485,3 +522,5 @@ birlikte okunur.
 - Deri gölgelendirme: GPU Gems 3 bölüm 14 (d'Eon & Luebke), <https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch14.html>; d'Eon vd., <https://research.nvidia.com/publication/efficient-rendering-human-skin>; NVIDIA Advanced Skin: <https://developer.download.nvidia.com/presentations/2007/gdc/Advanced_Skin.pdf>; Sander 2004: <https://history.siggraph.org/wp-content/uploads/2022/12/2004-Talks-Sander_Real-Time-Skin-Rendering-on-Graphics-Hardware.pdf>
 - Işık geçirgenliği: Jimenez vd., <https://graphics.unizar.es/papers/Real-Time-Realistic-Skin-Translucency.pdf>; Whelan tezi: <https://publications.scss.tcd.ie/theses/diss/2009/TCD-SCSS-DISSERTATION-2009-061.pdf>
 - Pratik deri: Unreal deri kılavuzu, <https://dev.epicgames.com/documentation/en-us/unreal-engine/creating-human-skin-in-unreal-engine>; <https://nofilmschool.com/cgi-skin>; <https://arxiv.org/pdf/2611.14451>
+- Duchenne gülüşü (AU6 + AU12): Ekman, Davidson & Friesen 1990, <https://pubmed.ncbi.nlm.nih.gov/2319446/>; Ekman 1993, <https://sanlab.psych.ucla.edu/wp-content/uploads/sites/31/2016/03/Ekman-American_Psychologist_1993.pdf>; güncel değerlendirme: <https://pmc.ncbi.nlm.nih.gov/articles/PMC8317937>
+- Uzanma yolu (minimum sarsıntı, düz yol, çan biçimli hız): Flash & Hogan 1985, <https://pmc.ncbi.nlm.nih.gov/articles/PMC6565116>

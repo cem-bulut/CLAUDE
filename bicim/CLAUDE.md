@@ -24,7 +24,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
-  Tam boy/el testi: `films/jest_test.js`. Ayrıntı laboratuvarı: `films/lab_test.js` (yüz, kaş makro, el, baş, jest).
+  Tam boy/el testi: `films/jest_test.js`. Ayrıntı laboratuvarı: `films/lab_test.js` (yüz, kaş makro, el, baş, jest). Gülüş sürümleri: `films/gulus_test.js`.
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -115,8 +115,6 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   çizerek (matplotlib) düz platoları ve ivme sıçramalarını arayın.
 - Parmak bükme eksenini tahmin etmeyin: her parmak için `yön × avuç normali` hesaplayın (`handPose`). Tek eksen
   (X ya da Y) yelpaze parmaklarda pençe/yana kayma yapar. Gevşek elde büküm MCP'de toplanır; PIP çoksa pençe olur.
-- Kol IK jestinde açıları birlikte slerp'lemeyin: el gövdenin önünde savrulur. Dirseği önden, omzu gecikmeli
-  götürün (`P.gesture`).
 - Ensede/arkada sert koyu bir blok görünürse önce ışığı kontrol edin: çoğu zaman başın gölgesidir. Maskeleri
   `applySkin(..., {debug: 1})` ile boyayın.
 - Yakın ayrıntı (kaş, el, saç) için `films/lab_test.js` laboratuvarını kullanın: sabit duruşta 13 kamera,
@@ -133,6 +131,10 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   tamamen yok eder.
 - Geniş kırmızı sarmalama (wrap ≥0,5) deriyi mum gibi yapar. Işık geçirgenliği maskesi yalnız kulak kepçesini
   (|y|) kapsamalı. Kontur ışığında `shadow: true` olmalı, yoksa saç altındaki deri yanar.
+- Gülüşte gözü `eye-*-slit` ile kısmayın, yüz acı çeker gibi görünür. Yanak kaldırma (`cheek-raise`, AU6) kullanın.
+  Kenetli iki diş sırası sırıtma gibi okunur: üst dişler görünsün, kahkahada çene açılsın.
+- Kol jestinde eklem açılarını ara değerlemeyin, el yana savrulur. Elin yolunu min-jerk yayla planlayıp her karede
+  IK çözün (`P.gesture` yol kipi). Yön hedefi (`palm`) verirken dirsek hedefi (`elbowRel`) de verin, yoksa dirsek gövdeye girer.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri

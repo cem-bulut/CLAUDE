@@ -368,6 +368,41 @@ export function landmarks(h) {
   return { eyeL, eyeR, eyeRad: 0.0122, nose, earL, mouthZ: h.opt?.mouthZ ?? 1.5545, lipUp: 1.5640, lipLo: 1.5430, prof };
 }
 
+/** Yanak kaldırma (FACS AU6, orbicularis oculi dış halkası) yordamsal şekli: 'cheek-raise', '@L', '@R'.
+ *  MakeHuman'da yok. Gerçek (Duchenne) gülüşte gözü daraltan şey kapağın kapanması değil, yanağın
+ *  yükselip alt kapağı yukarı itmesidir. Yanak elması yukarı-öne kabarır, alt kapak 1–1,5 mm yükselir. */
+export function addCheekShapes(h, opt = {}) {
+  const A = h.A, P = h.REST;
+  if (A._shapes['cheek-raise']) return;
+  const L = h.L || landmarks(h), E = L.eyeL;
+  const amp = opt.amp ?? 1.15;
+  const build = sg => {
+    const idx = [], d = [];
+    const ey = sg * Math.abs(E[1]);
+    for (let v = 0; v < 13380; v++) {
+      const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+      if (y * sg <= 0 || x < E[0] - 0.035) continue;
+      // yanak elması: gözün ≈3 cm altı, biraz dışı; yukarı doğru dar düşüş (kapağa taşmasın)
+      const cx = E[0] - 0.002, cy = ey + sg * 0.006, cz = E[2] - 0.030;
+      const dzc = z - cz, rz = dzc > 0 ? 0.017 : 0.026;
+      const w = Math.exp(-(((x - cx) / 0.024) ** 2) - (((y - cy) / 0.024) ** 2) - ((dzc / rz) ** 2));
+      // alt kapak: göz merkezinin 4–16 mm altı, göz genişliğinde
+      const lz = z - E[2], ly = (y - ey) / 0.017;
+      const wl = (x > E[0] + 0.004) ? Math.exp(-ly * ly) * Math.exp(-(((lz + 0.010) / 0.006) ** 2)) : 0;
+      // dış göz köşesi (kaz ayağı bölgesi) hafif içe-yukarı toplanır
+      const wc = Math.exp(-(((x - (E[0] - 0.006)) / 0.012) ** 2) - (((y - (ey + sg * 0.020)) / 0.010) ** 2) - (((z - (E[2] - 0.004)) / 0.012) ** 2));
+      const dx = (0.0026 * w + 0.0006 * wl) * amp, dy = (sg * 0.0008 * w - sg * 0.0006 * wc) * amp, dz = (0.0045 * w + 0.0013 * wl + 0.0008 * wc) * amp;
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 2e-6) continue;
+      idx.push(v); d.push(dx, dy, dz);
+    }
+    return { idx: Uint32Array.from(idx), d: Float32Array.from(d) };
+  };
+  const Ls = build(1), Rs = build(-1);
+  A._shapes['cheek-raise@L'] = Ls; A._shapes['cheek-raise@R'] = Rs;
+  A._shapes['cheek-raise'] = { idx: Uint32Array.from([...Ls.idx, ...Rs.idx]), d: Float32Array.from([...Ls.d, ...Rs.d]) };
+  h.shapeNames.push('cheek-raise', 'cheek-raise@L', 'cheek-raise@R');
+}
+
 /** Deri malzemesi: pişirilmiş dokular + deri gölgelendirici. part = h.mk('body', …) */
 export async function applySkin(api, h, part, opt = {}) {
   const { bakeSkin, skinHook } = await import('./deri.js');
@@ -386,8 +421,8 @@ export async function applySkin(api, h, part, opt = {}) {
     const browUp = Math.max(g('eyebrows-left-up'), g('eyebrows-right-up'), 0.8 * g('eyebrows-left-inner-up'), 0.8 * g('eyebrows-right-inner-up'), 0.5 * g('eyebrows-left-extern-up'), 0.5 * g('eyebrows-right-extern-up'));
     const frown = Math.max(g('eyebrows-left-down'), g('eyebrows-right-down')) + 0.5 * Math.min(g('eyebrows-left-inner-up'), g('eyebrows-right-inner-up'));
     const lr = { L: 'left', R: 'right' };
-    const smile = sd => c(0.9 * g(`eye-${lr[sd]}-slit`) + 0.7 * g('mouth-corner-puller', sd) + 0.5 * g('mouth-upward-retraction', sd));
-    const naso = sd => c(1.1 * g('mouth-corner-puller', sd) + 0.9 * g('mouth-upward-retraction', sd) + 0.6 * g(`nose-${lr[sd]}-elevation`));
+    const smile = sd => c(0.9 * g(`eye-${lr[sd]}-slit`) + 0.8 * g('cheek-raise', sd) + 0.7 * g('mouth-corner-puller', sd) + 0.5 * g('mouth-upward-retraction', sd));
+    const naso = sd => c(1.1 * g('mouth-corner-puller', sd) + 0.5 * g('cheek-raise', sd) + 0.9 * g('mouth-upward-retraction', sd) + 0.6 * g(`nose-${lr[sd]}-elevation`));
     wrinkles.a.value.set(c(browUp * 1.2), c(frown * 1.1 + 0.4 * g('nose-compression')), smile('L'), smile('R'));
     wrinkles.b.value.set(naso('L') + 0.12, naso('R') + 0.12, c(g('nose-compression') + 0.6 * g('nose-left-elevation') + 0.6 * g('nose-right-elevation')), c(g('mouth-compression') * 0.8 + g('mouth-elevation')));
   });
@@ -804,14 +839,14 @@ export function addMouth(api, h, opt = {}) {
       for (let j = 0; j < NU; j++) {
         const th = j / NU * 2 * Math.PI;
         const sg = (x, e) => Math.sign(x) * Math.pow(Math.abs(x), e);
-        let cu = sg(Math.cos(th), 0.30), cv = sg(Math.sin(th), kind === 'kesici' ? 0.8 : 0.5);
+        let cu = sg(Math.cos(th), 0.40), cv = sg(Math.sin(th), kind === 'kesici' ? 0.8 : 0.5);
         // biçim: kesici uca doğru incelir (dil yönü), köpekte sivri uç, azıda tümsekler
         let ww = w * (kind === 'köpek' ? 1 - 0.45 * Math.pow(Math.max(0, t - 0.55) / 0.45, 1.5) : 1 - 0.08 * t);
         let dd = d * (kind === 'kesici' ? 1 - 0.7 * Math.pow(t, 1.6) : 1 - 0.25 * t);
-        const cz = Math.pow(Math.abs(Math.cos(ph)), 0.35);
+        const cz = Math.pow(Math.abs(Math.cos(ph)), ph > 0 ? 0.6 : 0.35);   // kesici ucu yuvarlak köşeli, diş boynu dolgun
         const along = hgt * (0.5 + 0.5 * sg(Math.sin(ph), 0.4));
         let tipBump = kind === 'azı' ? 0.6 * Math.cos(cu * 3.1) * Math.cos(cv * 3.1) * Math.max(0, t - 0.8) / 0.2 : 0;
-        const lu = 0.535 * ww * cu * cz * 1e-3, lv = 0.5 * dd * (cv * cz - (kind === 'kesici' ? 0.25 * t * t : 0)) * 1e-3, lt = (along + tipBump) * 1e-3;
+        const lu = 0.56 * ww * cu * cz * 1e-3, lv = 0.5 * dd * (cv * cz - (kind === 'kesici' ? 0.25 * t * t : 0)) * 1e-3, lt = (along + tipBump) * 1e-3;
         // labiyal yüz hafif dışbükey, uçta hafif dalga (gerçek kesici kenarı düz değil)
         const wav = kind === 'kesici' ? 0.00015 * Math.sin(cu * 9 + R() * 0.3) * Math.max(0, t - 0.85) / 0.15 : 0;
         const p = [0, 1, 2].map(k => c[k] + tan[k] * lu + out[k] * lv + up[k] * (lt + wav));
@@ -868,7 +903,7 @@ export function addMouth(api, h, opt = {}) {
         const c = [p[0], p[1], tipZ - tdir * hgtV * 1e-3];
         const back = sm_(xF - 0.001, xF - D * 0.55, p[0]);
         const occl = 0.85 - 0.65 * back;                              // dudak ve yanak gölgesi: arkaya doğru hızla kararır
-        const ena = opt.enamel || [0.66, 0.61, 0.51];
+        const ena = opt.enamel || [0.76, 0.72, 0.63];
         // renk: köpek dişleri belirgin sarı (kalın dentin), azılar biraz koyu; diş başına bağımsız ton/parlaklık
         const tone = kind === 'köpek' ? [0.93, 0.88, 0.78] : kind === 'azı' ? [0.95, 0.93, 0.88] : [1, 1, 1];
         const yl = (R() - 0.5) * 0.06, br_ = 0.93 + 0.09 * R();
@@ -922,7 +957,7 @@ export function addMouth(api, h, opt = {}) {
     build(teeth, list, mn, mx, upper);
     const X = upper ? null : jaw;
     groups[key] = {
-      teeth: mk(upper ? 'Üst dişler' : 'Alt dişler', pos, nrm, col, idx.slice(), roots.slice(), { color: '#ffffff', rough: 0.25, specular: 0.55, clearcoat: 0.5, clearcoatRough: 0.18, castShadow: true }, X),
+      teeth: mk(upper ? 'Üst dişler' : 'Alt dişler', pos, nrm, col, idx.slice(), roots.slice(), { color: '#ffffff', rough: 0.34, specular: 0.45, clearcoat: 0.25, clearcoatRough: 0.28, castShadow: true }, X),
       gums: mk(upper ? 'Üst diş eti' : 'Alt diş eti', gpos, gnrm, null, gidx.slice(), groots.slice(), { color: opt.gum || '#b0645c', rough: 0.32, specular: 0.5, clearcoat: 0.7, clearcoatRough: 0.12, side: 2, castShadow: true }, X),
     };
   }
@@ -1330,30 +1365,51 @@ export function solveArm(h, sd, target, opt = {}) {
   const qw = opt.wrist ? (() => { const D = Math.PI / 180, [x, y, z] = opt.wrist; return qMul(qMul(qAx([1, 0, 0], x * D), qAx([0, 1, 0], y * D)), qAx([0, 0, 1], z * D)); })() : [0, 0, 0, 1];
   const eOut = opt.elbowOut ?? 0.06;
   const uaN = (() => { const d = R.E0.map((x, i) => x - R.S[i]), l = Math.hypot(...d); return d.map(x => x / l); })();
+  // isteğe bağlı el yönelimi: avuç normali (palm) ve bilekten parmaklara yön (fingers), kök yerelinde birim vektör.
+  // Verilirse ön kol dönüşü de bilinmeyen olur (x[4], rad).
+  const HF = (opt.palm || opt.fingers) ? handFrame(h, sd) : null;
+  const n0 = HF ? HF.n : null, m0 = HF ? HF.mid : null, solveTw = !!HF;
+  const nrm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+  const pT = opt.palm ? nrm(opt.palm) : null, fT = opt.fingers ? nrm(opt.fingers) : null, wO = opt.orientW ?? 0.004;
+  // not: orientW ve elbowW yol boyunca artırılabilir (P.gesture yol kipi)
   const cost = x => {
-    const qu = qVec([x[0], x[1], x[2]]), { E, K } = armFK(R, qu, x[3], tw, qw);
+    const twx = solveTw ? tw + (x[4] || 0) : tw;
+    const qu = qVec([x[0], x[1], x[2]]), { E, K, qul } = armFK(R, qu, x[3], twx, qw);
+    let orientC = 0;
+    if (HF) {
+      const qh = qMul(qul, qw);
+      if (pT) { const pn = qRot(qh, n0); orientC += wO * (1 - (pn[0] * pT[0] + pn[1] * pT[1] + pn[2] * pT[2])); }
+      if (fT) { const fd = qRot(qh, m0); orientC += wO * (1 - (fd[0] * fT[0] + fd[1] * fT[1] + fd[2] * fT[2])); }
+      orientC += 0.0004 * (x[4] || 0) ** 2;
+    }
     let c = (K[0] - target[0]) ** 2 + (K[1] - target[1]) ** 2 + (K[2] - target[2]) ** 2;
     c += 0.02 * ((E[1] - (R.S[1] + sg * eOut)) ** 2) + 0.02 * ((E[0] - (R.S[0] + (opt.elbowFwd ?? 0.03))) ** 2) + 0.01 * Math.max(0, E[2] - (R.S[2] - 0.12)) ** 2;
     c += 1e-5 * (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+    // isteğe bağlı dirsek hedefi, omza göre (elbowRel: [ileri, dışa, aşağı(-)] m): poz tanımlı jestlerde dirseği yerine koyar
+    if (opt.elbowRel) { const r = opt.elbowRel, tE = [R.S[0] + r[0], R.S[1] + sg * r[1], R.S[2] + r[2]]; c += (opt.elbowW ?? 0.3) * ((E[0] - tE[0]) ** 2 + (E[1] - tE[1]) ** 2 + (E[2] - tE[2]) ** 2); }
     // üst kolun kendi ekseninde dönüşü (iç/dış rotasyon) pahalı: insan uzanırken dirseği büker, omzu az döndürür
     const twA = 2 * Math.atan2(qu[0] * uaN[0] + qu[1] * uaN[1] + qu[2] * uaN[2], qu[3]);
     c += (opt.twistCost ?? 0) * twA * twA;
     if (x[3] < 0) c += x[3] * x[3]; if (x[3] > 2.6) c += (x[3] - 2.6) ** 2;
+    if (solveTw) { c += orientC; const tx = x[4] || 0; if (Math.abs(tx) > 1.6) c += (Math.abs(tx) - 1.6) ** 2; }
     return c;
   };
   let best = null;
-  const starts = opt.x0 ? [opt.x0] : [[0, 0, 0, 1.2], [0.4 * sg, -0.6, 0, 1.8], [-0.4 * sg, -0.3, 0.3 * sg, 2.2], [0.8 * sg, 0, 0, 1.0]];
+  let starts = opt.x0 ? [opt.x0] : [[0, 0, 0, 1.2], [0.4 * sg, -0.6, 0, 1.8], [-0.4 * sg, -0.3, 0.3 * sg, 2.2], [0.8 * sg, 0, 0, 1.0]];
+  if (solveTw && !opt.x0) starts = starts.flatMap(s0 => [-1.0, 0, 1.0].map(t0 => [...s0, t0]));
+  const ND = solveTw ? 5 : 4;
   for (const s0 of starts) {
     let x = s0.slice(), c = cost(x), st = opt.x0 ? 0.04 : 0.3;
     for (let it = 0; it < 4000 && st > 1e-5; it++) {
       let imp = false;
-      for (let j = 0; j < 4; j++) for (const d of [st, -st]) { const y = x.slice(); y[j] += d; const cy = cost(y); if (cy < c) { x = y; c = cy; imp = true; } }
+      for (let j = 0; j < ND; j++) for (const d of [st, -st]) { const y = x.slice(); y[j] = (y[j] || 0) + d; const cy = cost(y); if (cy < c) { x = y; c = cy; imp = true; } }
       if (!imp) st *= 0.5;
     }
     if (!best || c < best.c) best = { x, c };
   }
-  const qu = qVec(best.x.slice(0, 3)), fk = armFK(R, qu, best.x[3], tw, qw);
-  return { x: best.x, qu, ql: fk.ql, qw, upper: quatToEulerXYZ(qu), lower: quatToEulerXYZ(fk.ql), wrist: quatToEulerXYZ(qw), err: Math.sqrt((fk.K[0] - target[0]) ** 2 + (fk.K[1] - target[1]) ** 2 + (fk.K[2] - target[2]) ** 2), E: fk.E, K: fk.K };
+  const twB = solveTw ? tw + (best.x[4] || 0) : tw;
+  const qu = qVec(best.x.slice(0, 3)), fk = armFK(R, qu, best.x[3], twB, qw);
+  return { x: best.x, qu, ql: fk.ql, qw, upper: quatToEulerXYZ(qu), lower: quatToEulerXYZ(fk.ql), wrist: quatToEulerXYZ(qw), tw: twB * 180 / Math.PI, err: Math.sqrt((fk.K[0] - target[0]) ** 2 + (fk.K[1] - target[1]) ** 2 + (fk.K[2] - target[2]) ** 2), E: fk.E, K: fk.K };
 }
 
 /** Ön kol dönüşü (lowerarm02 kendi ekseninde, derece; + avucu uyluğa çevirir). Dönen: XYZ Euler derece. */
@@ -1361,7 +1417,8 @@ export function forearmTwist(h, sd, deg) {
   const b = h.A.bones.find(x => x.name === 'lowerarm02.' + sd), d = b.tail.map((x, i) => x - b.head[i]);
   return quatToEulerXYZ(qAx(d, (sd === 'L' ? 1 : -1) * deg * Math.PI / 180));
 }
-export const quat = { mul: qMul, ax: qAx, rot: qRot,
+const qLog = q => { const s = Math.hypot(q[0], q[1], q[2]); if (s < 1e-9) return [0, 0, 0]; const a = 2 * Math.atan2(s, q[3]); return [q[0] / s * a, q[1] / s * a, q[2] / s * a]; };
+export const quat = { mul: qMul, ax: qAx, rot: qRot, log: qLog, vec: qVec,
   fromEulerXYZ: e => { const D = Math.PI / 180; return qMul(qMul(qAx([1, 0, 0], e[0] * D), qAx([0, 1, 0], e[1] * D)), qAx([0, 0, 1], e[2] * D)); },
   slerp: (a, b, t) => { let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; const bb = d < 0 ? b.map(x => -x) : b; d = Math.abs(d);
     if (d > 0.9995) { const r = a.map((x, i) => x + (bb[i] - x) * t), l = Math.hypot(...r); return r.map(x => x / l); }
