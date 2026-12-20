@@ -167,8 +167,9 @@ gerçekçi oranlı bir yetişkin kurar (Z yukarı, yüz +x, boy ≈1,76 m). `SKI
   konumu ve ağırlıklar. `h.mk(grup, düzey, malzeme)` alt bölünmüş bir parça kurar (`'body'`).
 - `await applySkin(api, h, parça, {micro, size, debug})`: deriyi pişirir ve deri gölgelendiricisini bağlar.
   `debug: 1` bölge maskelerini renkli gösterir.
-- `addEyes`, `addBrows(api, h, parça)`, `addLashes`, `addHair(api, h, parça, {count, top, side, color})`,
-  `addShirt(api, h, {color, neckZ, sleeve, hemZ})`, `addPants(api, h, {color, waistZ, cuffZ})`,
+- `addEyes`, `addBrows(api, h, parça, {count, color})` (erkek kaşı; biçim `BROW`, denemede `globalThis.__BROW`),
+  `addStubble(api, h, parça, {length, count, color})` (kirli sakal telleri; `h.L` için önce `applySkin`), `addLashes`, `addHair(api, h, parça, {count, top, side, color})`,
+  `addShirt(api, h, {color, neckZ, sleeve, hemZ, drape})` (`drape: {z1, taper, bridge, maxGap, folds}` göğüsten sarkma zarfı; `false` kapatır), `addPants(api, h, {color, waistZ, cuffZ})`,
   `relaxPose(api, h, kare, {arm, elbow, leg, curl})`.
 - İfade: `h.shape(ad, kare, değer)` ya da yordamsal `h.addProc(f => ({ad: değer}))`. Adlar `h.shapeNames`
   (ör. `eye-left-closure`, `mouth-corner-puller`, `eyebrows-left-inner-up`). En sonda `h.finish()`.

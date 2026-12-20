@@ -173,7 +173,7 @@ float scalpLine(vec3 p){
   H = mix(H, EZ - 0.014, sm(58.0, 80.0, a));                  // favori (kulak önü)
   H = mix(H, EZ + 0.030, sm(84.0, 94.0, a));                  // kulak üstü
   H = mix(H, EZ - 0.030, sm(100.0, 118.0, a));                // kulak arkası
-  H = mix(H, EZ - 0.095, sm(112.0, 170.0, a));                // ense
+  H = mix(H, EZ - 0.080, sm(112.0, 170.0, a));                // ense
   return H;
 }
 float earMask(vec3 p){ vec3 e = vec3(EAR_L.x - 0.016, sign(p.y) * (EAR_L.y - 0.010), EAR_L.z - 0.002); return ell(p, e, vec3(0.020, 0.020, 0.033), 0.2); }
@@ -186,7 +186,7 @@ float scalpMask(vec3 p){
   float sb = sm(60.0, 66.0, a) * (1.0 - sm(80.0, 86.0, a));
   m *= mix(1.0, sm(0.020, 0.032, p.x * -1.0 + 0.085), 0.0);
   m *= 1.0 - earMask(p);
-  m *= 1.0 - sm(0.066, 0.072, abs(p.y)) * sm(EAR_L.x - 0.045, EAR_L.x - 0.035, p.x) * (1.0 - sm(EAR_L.x + 0.005, EAR_L.x + 0.015, p.x)) * (1.0 - sm(EAR_L.z + 0.040, EAR_L.z + 0.050, p.z));
+  m *= 1.0 - sm(0.064, 0.071, abs(p.y)) * ell(vec3(p.x, 0.0, p.z), vec3(EAR_L.x - 0.017, 0.0, EAR_L.z + 0.002), vec3(0.024, 1.0, 0.040), 0.25);
   m *= 1.0 - 0.0 * sb;
   return sat(m);
 }
@@ -216,12 +216,15 @@ float beardMask(vec3 p){
   m *= 1.0 - 0.6 * ell(p, vec3(NOSE.x - 0.01, 0.0, NOSE.z - 0.01), vec3(0.025, 0.017, 0.012), 0.3);   // burun altı boşluğu değil, burun
   return sat(m * dens) * (1.0 - scalpMask(p));
 }
+float browHW(float t){ return t < 0.55 ? mix(BROW_HWH, BROW_HWM, t / 0.55) : mix(BROW_HWM, BROW_HWT, pow((t - 0.55) / 0.45, 1.2)); }
 float browMask(vec3 p){
-  float y = abs(p.y); if (p.x < 0.08 || y < 0.008 || y > 0.066) return 0.0;
-  float t = sat((y - 0.0105) / 0.052);
-  float zc = EZ + 0.0160 + 0.0050 * sin(3.14159 * pow(t, 0.75)) - 0.0032 * t;
-  float hw = t < 0.5 ? mix(0.0056, 0.0043, t / 0.5) : mix(0.0043, 0.0016, pow((t - 0.5) / 0.5, 1.3));
-  return (1.0 - sm(hw * 0.75, hw * 1.25, abs(p.z - zc))) * sm(0.0, 0.07, t) * (1.0 - sm(0.9, 1.0, t));
+  float y = abs(p.y); if (p.x < 0.08 || y < 0.006 || y > BROW_Y0 + BROW_LEN + 0.01) return 0.0;
+  float t = sat((y - BROW_Y0) / BROW_LEN);
+  float zc = EZ + BROW_Z0 + BROW_ARCH * sin(3.14159 * pow(t, 0.8)) - BROW_SLOPE * pow(t, 1.5);
+  float hw = browHW(t);
+  // erkek kaşı: baş yumuşak ve seyrek (deri görünür), kuyruk kısa; alt kenar yoğun, üst kenar seyrek
+  float d = p.z - zc;
+  return (1.0 - sm(hw * 0.6, hw * 1.3, abs(d))) * mix(0.75, 1.0, sm(hw * 0.6, -hw * 0.4, d)) * sm(-0.06, 0.16, t) * (1.0 - sm(0.86, 1.0, t));
 }
 // Kapak kenarı: alt bölümlenmiş ağda göz merkezinden ≈16–17 mm (kaba ağda 13–14 mm; Catmull–Clark dışa iter)
 float eyeRim(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return 1.0 - sm(0.0160, 0.0171, d); }
@@ -506,10 +509,13 @@ export function skinHook(defs, opt = {}) {
   };
 }
 
+// Kaş biçimi parametreleri (gercek.js BROW ile aynı): JS kök örnekleme ve GLSL deri maskesi aynı şekli kullanır
+const BROW_DEF = { y0: 0.0095, len: 0.050, z0: 0.0105, arch: 0.0030, slope: 0.0030, hwH: 0.0058, hwM: 0.0052, hwT: 0.0028 };
+function browDefs(b = BROW_DEF) { return Object.entries({ ...BROW_DEF, ...b }).map(([k, v]) => `#define BROW_${k.toUpperCase()} ${(+v).toFixed(5)}\n`).join(''); }
 /** Deri dokularını pişirir. Dönüş: {map, normalMap, roughnessMap} */
 export function bakeSkin(api, geo, L, { size = 4096, debug = 0, normalStrength = 1 } = {}) {
   const f3 = v => `vec3(${v.map(x => (+x).toFixed(5)).join(',')})`;
-  const defs = `#define EYE_L ${f3(L.eyeL)}\n#define EYE_R ${f3(L.eyeR)}\n#define EYE_RAD ${(+L.eyeRad).toFixed(5)}\n#define NOSE ${f3(L.nose)}\n#define EAR_L ${f3(L.earL)}\n#define MOUTH_Z ${L.mouthZ.toFixed(5)}\n#define LIP_UP ${L.lipUp.toFixed(5)}\n#define LIP_LO ${L.lipLo.toFixed(5)}\n`;
+  const defs = `#define EYE_L ${f3(L.eyeL)}\n#define EYE_R ${f3(L.eyeR)}\n#define EYE_RAD ${(+L.eyeRad).toFixed(5)}\n#define NOSE ${f3(L.nose)}\n#define EAR_L ${f3(L.earL)}\n#define MOUTH_Z ${L.mouthZ.toFixed(5)}\n#define LIP_UP ${L.lipUp.toFixed(5)}\n#define LIP_LO ${L.lipLo.toFixed(5)}\n` + browDefs(L.brow);
   const bk = createBaker(api, geo, { size, common: defs + SKIN_GLSL, uniforms: { uDebug: { value: debug } } });
   bk.bake('h', `vec4 shade(vec3 p, vec3 n, vec3 tu, vec3 tv, vec2 uv){ return vec4(skinHeight(p, n), length(tu) * texel * 1000.0, length(tv) * texel * 1000.0, 1.0); }`, { float: true, mip: false, passes: 4 });
   const normalMap = bk.normalFrom('h', 'normal', normalStrength * 1e-3);

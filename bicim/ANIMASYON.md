@@ -474,6 +474,50 @@ minimum sarsıntı). `P.gesture` yol kipi bunu yapar:
 
 'çene' hedefi bu kipi kendiliğinden kullanır.
 
+## 17. Erkek kaşı, kirli sakal, saç yanları ve giysi dökümü (`gercek.js` `BROW`, `addStubble`, `drapeEnvelope`)
+
+**Kaş cinsiyete göre farklıdır.** Erkek kaşı supraorbital çıkıntının (kaş kemiği) tam üzerinde, düz ve kalın durur.
+Kadın kaşı ise birkaç mm yukarıda, kemerli ve kuyruğa doğru incelir. Göz çukuru derin olan erkekte kaş daha alçaktadır.
+Eski kaş yanlış görünüyordu: ≈2 cm yukarıda, gökkuşağı kemerli, ince kuyruklu ve kenarları keskindi. Bu, alınmış ya da çizilmiş "bakımlı kadın kaşı" gibi okunuyordu.
+
+Yeni kaş (`BROW` ve deri.js'te `BROW_DEF`; JS kök örnekleme ile GLSL maske aynı parametreleri kullanır):
+- Merkez göz merkezinin ≈1 cm üstünde. Kemer 3 mm, kuyruk 3 mm iner.
+- Yarı kalınlık baştan kuyruğa 5,8 → 5,2 → 2,8 mm.
+- Baş, burun kökünde yumuşak geçişle seyrekleşir; deri görünür, kıllar dik durur.
+- Alt kenar yoğun, üst kenar seyrek.
+- Sınırın dışında tek tük başıboş kıllar var, ama yalnız kaş boyunca (kuyruğun ötesinde yok).
+- Kıllar daha uzun (6–9 mm) ve deriye daha yatık.
+- `globalThis.__BROW` ile denemede değiştirilebilir.
+
+**Kirli sakal, erkek yüzünün en güçlü "gerçek kişi" ipucudur.** Yalnız renk gölgesi (mavi-gri koyulaşma) yakın planda
+boyalı görünür. `addStubble` tek tek kısa telleri ekler:
+- ≈24 bin tel, uzunluk 0,7–1,5 mm. Bu 1–2 günlük uzamaya denk gelir; sakal günde ≈0,4–0,5 mm uzar.
+- Kalın (0,09 mm), koyu ve küt uçlu.
+- Yön bölgeye göre değişir: yanakta aşağı, bıyıkta aşağı-yana, çene altı ve boyunda yukarı-yana. Teller deriden ≈30–50° kalkık.
+- Bölge `beardMaskJS` ile belirlenir (deri.js `beardMask` eşi). Sınırlar: yanak çizgisi favoriden ağız köşesine çapraz iner, boyun çizgisi gırtlak üstünde.
+- Yoğunluk bölgeye göre değişir: bıyık ve çene yoğun, yanak seyrek.
+- Burun dışlama elipsi bıyığı yememeli. İlk denemede üst dudak boş kalmıştı.
+
+**Saç yanları kısa kesilir.** Şakaktan kökenlenen uzun teller aşağı sarkınca, kafa elipsoidinin dışında kafadan ayrık,
+dik kenarlı bir perde oluşuyordu; profilde "kask" gibi görünüyordu. Çözüm:
+- Yanlarda (|y| > 4,5 cm) uzunluk yüksekliğe göre kısalır.
+- Teller kulağa doğru geriye yatar; hacim azalır.
+- Kulak kepçesi dışlaması dikdörtgen kutu yerine yumuşak elips oldu. Kutu favoride basamak bırakıyordu.
+
+**Giysi gövdeyi sarmaz, destek noktalarından sarkar.** Tişört göğüs ve kürek kemiğinden (destek) aşağı dik iner.
+Belin, bel çukurunun ve göğüs altının içbükeyliğini izlemez. Desen çiziminde bu "sarkma/boru (pipe) kıvrımı" ailesidir;
+klasik yedi kıvrım türü boru, zikzak, sarmal, yarım kilit, bez, düşme ve durgundur. `drapeEnvelope` bunu yapar:
+- Gövde 1 cm'lik z dilimlerine ve 96 açı kutusuna bölünür. Her hücrede en büyük yarıçap bulunur.
+- Yukarıdan aşağı "max(kendi, üstteki − daralma)" uygulanır.
+- Yatayda ±52°'lik kiriş izdüşümüyle (yaklaşık dışbükey zarf) göğüsler arası köprülenir.
+- İnce ağ köşesi zarfa kadar dışa ötelenir, en çok 1,6 cm. Boşlukta sarkma kıvrımları büyür.
+
+Bu işte öğrenilen dersler:
+- Zarf dilimleri ara değerlenmeli ve yumuşatılmalı. Yoksa göğüs altında yatay kontur çizgileri çıkar.
+- Köprüleme dar olursa (±26°) her göğüs kası ayrı bir tümsek olarak kalır ve altından perde sarkar. Bu, kadın
+  göğsü gibi okunur. Köprü geniş, dökülme koltuk altı hizasından başlamalı.
+- Boşluk sınırlanmalı. Yoksa kol göğsün önüne geldiğinde kumaş kola girer.
+
 ## Kaynaklar
 
 - Blender Kılavuzu — F-Curves: <https://docs.blender.org/manual/en/2.90/editors/graph_editor/fcurves/introduction.html>, <https://docs.blender.org/manual/en/3.3/editors/graph_editor/fcurves/properties.html>
@@ -524,3 +568,10 @@ minimum sarsıntı). `P.gesture` yol kipi bunu yapar:
 - Pratik deri: Unreal deri kılavuzu, <https://dev.epicgames.com/documentation/en-us/unreal-engine/creating-human-skin-in-unreal-engine>; <https://nofilmschool.com/cgi-skin>; <https://arxiv.org/pdf/2611.14451>
 - Duchenne gülüşü (AU6 + AU12): Ekman, Davidson & Friesen 1990, <https://pubmed.ncbi.nlm.nih.gov/2319446/>; Ekman 1993, <https://sanlab.psych.ucla.edu/wp-content/uploads/sites/31/2016/03/Ekman-American_Psychologist_1993.pdf>; güncel değerlendirme: <https://pmc.ncbi.nlm.nih.gov/articles/PMC8317937>
 - Uzanma yolu (minimum sarsıntı, düz yol, çan biçimli hız): Flash & Hogan 1985, <https://pmc.ncbi.nlm.nih.gov/articles/PMC6565116>
+- Erkek kaşı (topografik analiz): <https://read.qxmd.com/read/16052142/the-male-eyebrow-a-topographic-anatomic-analysis>
+- İdeal kaş biçimi ve konumu: <https://pubmed.ncbi.nlm.nih.gov/25348339/>
+- Kaş kılının biyolojisi ve yapısı: <https://pubmed.ncbi.nlm.nih.gov/24385126/>
+- Kaş kemiği (supraorbital çıkıntı) cinsiyet farkı: <https://futurelearn.com/info/courses/forensic-facial-reconstruction/0/steps/25656>
+- Sakal bölgeleri (yanak çizgisi, boyun çizgisi): <https://beards.org/terminology.php>, <https://www.wikipedia.org/wiki/Facial_hair>
+- Yedi kıvrım türü: <https://www.proko.com/lesson/a-review-of-the-7-folds>, *Drawing the Draped Figure* (Dover): <https://mitpressbookstore.mit.edu/book/9780486418025>
+- Gerçek zamanlı deri (GPU Gems 3, bölüm 14): <https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch14.html>

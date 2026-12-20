@@ -1,7 +1,7 @@
 // Laboratuvar: sabit duruşta yüz, kaş ve el ayrıntısı (kare 1 yüz önden, 2 yüz 3/4, 3 kaş makro,
 // 4 sağ el yandan, 5 sağ el önden, 6 sol el arkadan-yandan, 7 tam boy, 8 önden, 9 yandan, 10 baş yandan, 11 baş arkadan).
 //   node tools/render.mjs films/lab_test.js --1080p --frame N -o out.png
-import { armRig, solveArm, handPose, createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
+import { armRig, solveArm, handPose, createRealHuman, applySkin, addEyes, addBrows, addStubble, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
 
 export default async function lab(api) {
   api.clear();
@@ -20,7 +20,7 @@ export default async function lab(api) {
   const h = await createRealHuman(api, { name: 'Arda' });
   const body = h.mk('body', 2, { label: 'Deri', color: '#ffffff', rough: 0.5, maps: {} });
   await applySkin(api, h, body, { micro: 3 });
-  addEyes(api, h); addBrows(api, h, body); addLashes(api, h); addMouth(api, h); addHair(api, h, body);
+  addEyes(api, h); addBrows(api, h, body); addStubble(api, h, body); addLashes(api, h); addMouth(api, h); addHair(api, h, body);
   addPants(api, h); addShirt(api, h);
   relaxPose(api, h);
   const REST = { 'mouth-compression@L': 0.35, 'mouth-compression@R': 0.35, 'mouth-elevation': 0.18, 'mouth-open': -0.14 };

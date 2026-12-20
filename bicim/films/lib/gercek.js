@@ -406,7 +406,7 @@ export function addCheekShapes(h, opt = {}) {
 /** Deri malzemesi: pişirilmiş dokular + deri gölgelendirici. part = h.mk('body', …) */
 export async function applySkin(api, h, part, opt = {}) {
   const { bakeSkin, skinHook } = await import('./deri.js');
-  const L = landmarks(h); Object.assign(L, opt.landmarks || {});
+  const L = landmarks(h); Object.assign(L, opt.landmarks || {}); L.brow = browP();
   h.L = L;
   const t = bakeSkin(api, part.sd.geo, L, opt);
   // çizim anı mikro kabartı: dinlenme konumu özniteliği + gölgelendirici kancası
@@ -546,10 +546,15 @@ export function addEyes(api, h, opt = {}) {
 const sm_ = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix_ = (a, b, t) => a + (b - a) * t;
 const deg_ = r => r * 180 / Math.PI;
+// Kaş biçimi (erkek; deri.js BROW_DEF ile aynı). Erkek kaşı supraorbital çıkıntının ÜZERİNDE, düz ve kalın durur;
+// kadın kaşı birkaç mm yukarıda, kemerli ve incelen kuyruklu. globalThis.__BROW ile denemede değiştirilebilir.
+export const BROW = { y0: 0.0095, len: 0.050, z0: 0.0105, arch: 0.0030, slope: 0.0030, hwH: 0.0058, hwM: 0.0052, hwT: 0.0028 };
+const browP = () => ({ ...BROW, ...(globalThis.__BROW || {}) });
 export function browShape(y, EZ) {
-  const t = Math.max(0, Math.min(1, (y - 0.0105) / 0.052));
-  const zc = EZ + 0.0160 + 0.0050 * Math.sin(Math.PI * Math.pow(t, 0.75)) - 0.0032 * t;
-  const hw = t < 0.5 ? mix_(0.0056, 0.0043, t / 0.5) : mix_(0.0043, 0.0016, Math.pow((t - 0.5) / 0.5, 1.3));
+  const B = browP();
+  const t = Math.max(0, Math.min(1, (y - B.y0) / B.len));
+  const zc = EZ + B.z0 + B.arch * Math.sin(Math.PI * Math.pow(t, 0.8)) - B.slope * Math.pow(t, 1.5);
+  const hw = t < 0.55 ? mix_(B.hwH, B.hwM, t / 0.55) : mix_(B.hwM, B.hwT, Math.pow((t - 0.55) / 0.45, 1.2));
   return { t, zc, hw };
 }
 export function jsMasks(L) {
@@ -561,12 +566,13 @@ export function jsMasks(L) {
     H = mix_(H, EZ - 0.014, sm_(58, 80, a));
     H = mix_(H, EZ + 0.030, sm_(84, 94, a));
     H = mix_(H, EZ - 0.030, sm_(100, 118, a));
-    H = mix_(H, EZ - 0.095, sm_(112, 170, a));
+    H = mix_(H, EZ - 0.080, sm_(112, 170, a));
     return H;
   };
   const ell = (p, c, r, soft) => { const q = Math.hypot((p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]); return 1 - sm_(1 - soft, 1 + soft, q); };
   const ear = p => ell(p, [L.earL[0] - 0.016, Math.sign(p[1]) * (L.earL[1] - 0.010), L.earL[2] - 0.002], [0.020, 0.020, 0.033], 0.2);
-  const earBox = p => sm_(0.066, 0.072, Math.abs(p[1])) * sm_(L.earL[0] - 0.045, L.earL[0] - 0.035, p[0]) * (1 - sm_(L.earL[0] + 0.005, L.earL[0] + 0.015, p[0])) * (1 - sm_(L.earL[2] + 0.040, L.earL[2] + 0.050, p[2]));
+  // kulak kepçesinin dış yüzü (|y| büyük): yumuşak elips. Dikdörtgen kutu favoride basamak bırakıyordu.
+  const earBox = p => sm_(0.064, 0.071, Math.abs(p[1])) * ell([p[0], L.earL[1] * Math.sign(p[1]), p[2]], [L.earL[0] - 0.017, L.earL[1] * Math.sign(p[1]), L.earL[2] + 0.002], [0.024, 1, 0.040], 0.25);
   // saç çizgisi düzensiz ve yumuşak: ≈1 cm boyunca seyrelir (tek tek ince teller), çizgi gürültüyle dalgalanır
   // ense ve kulak arkası: kademeli kısaltma (fade) için geçiş ≈3,5 cm'e genişler
   const backA = p => sm_(105, 150, deg_(Math.atan2(Math.abs(p[1]), p[0] - 0.035)));
@@ -574,10 +580,17 @@ export function jsMasks(L) {
   // Kaş biçimi (erkek): baş burun kökü hizasında (|y|≈1,1 cm) geniş ve küt, tepe ≈2/3'te, kuyruk dış göz köşesinin
   // ≈1,4 cm dışında incelerek biter. Kenarlar gürültüyle düzensiz (gerçek kaşın sınırı çizgi değildir).
   const brow = p => {
-    const y = Math.abs(p[1]); if (p[0] < 0.08 || y < 0.008 || y > 0.066) return 0;
+    const y = Math.abs(p[1]), B = browP(); if (p[0] < 0.08 || y < 0.006 || y > B.y0 + B.len + 0.01) return 0;
     const { t, zc, hw } = browShape(y, EZ);
-    const nz = 0.0009 * vnoise3(p[0] * 700, p[1] * 700, p[2] * 700);
-    return (1 - sm_(hw * 0.55, hw * 1.35, Math.abs(p[2] - zc) + nz)) * sm_(0, 0.07, t) * (1 - sm_(0.9, 1, t));
+    const nz = 0.0012 * vnoise3(p[0] * 600, p[1] * 600, p[2] * 600) + 0.0006 * vnoise3(p[0] * 2000, p[1] * 2000, p[2] * 2000);
+    const d = p[2] - zc + nz;
+    // çekirdek: yoğun; üst kenar seyrek, baş (burun kökü) yumuşak geçişli, kuyruk kısa
+    const core = (1 - sm_(hw * 0.5, hw * 1.25, Math.abs(d))) * mix_(0.55, 1, sm_(hw * 0.7, -hw * 0.3, d));
+    const ends = sm_(-0.08, 0.20, t) * (1 - sm_(0.84, 1.0, t));
+    // başıboş kıllar: sınırın 1,8 hw'ye kadar dışında seyrek tek kıllar (gerçek kaşın sınırı çizgi değildir)
+    const tu = (y - B.y0) / B.len;   // kırpılmamış: kuyruğun ötesinde başıboş kıl olmaz
+    const stray = 0.06 * (1 - sm_(hw, hw * 1.9, Math.abs(d))) * sm_(-0.15, 0.1, tu) * (1 - sm_(0.88, 1.0, tu));
+    return Math.max(core * ends, stray);
   };
   return { scalp, scalpLine, brow, ear, EZ, backA };
 }
@@ -748,7 +761,7 @@ const tangentOf = (d, n) => { const k = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
 export function addBrows(api, h, part, opt = {}) {
   const Mk = jsMasks(h.L), R = rng(opt.seed ?? 21), EZ = h.L.eyeL[2];
   const base = srgbLin(opt.color || [30, 20, 14]);
-  const roots = sampleRoots(h, part, opt.count ?? 4600, p => Mk.brow(p), 11);
+  const roots = sampleRoots(h, part, opt.count ?? 6200, p => Mk.brow(p), 11);
   const strands = roots.map(r => {
     const s = Math.sign(r.p[1]), { t, zc, hw } = browShape(Math.abs(r.p[1]), EZ);
     const v = Math.max(-1, Math.min(1, (r.p[2] - zc) / hw));             // −1 alt kenar … +1 üst kenar
@@ -757,9 +770,9 @@ export function addBrows(api, h, part, opt = {}) {
     a += (R() - 0.5) * (head > 0.5 ? 18 : 14);
     const ar = a * Math.PI / 180;
     const d = tangentOf([0, s * Math.cos(ar), Math.sin(ar)], r.n);
-    const L = mix_(mix_(0.0072, 0.0050, t), 0.0055, head) * (0.65 + 0.55 * R());
+    const L = mix_(mix_(0.0088, 0.0062, t), 0.0060, head) * (0.6 + 0.6 * R()) * (Math.abs((r.p[2] - zc) / hw) > 1.05 ? 0.7 : 1);
     const curl = (R() - 0.35) * 0.3;
-    const stand = mix_(0.10, 0.32, head) * (0.6 + 0.8 * R());           // kalkıklık (L'ye oranla)
+    const stand = mix_(0.08, 0.30, head) * (0.6 + 0.8 * R());           // kalkıklık (L'ye oranla)
     const pts = [], w = [];
     const side = nrm3([d[1] * r.n[2] - d[2] * r.n[1], d[2] * r.n[0] - d[0] * r.n[2], d[0] * r.n[1] - d[1] * r.n[0]]);
     for (let k = 0; k <= 6; k++) {
@@ -771,6 +784,54 @@ export function addBrows(api, h, part, opt = {}) {
     return { pts, w, n: r.n, root: r.root, col: base.map(x => x * tone * light) };
   });
   return strandMesh(api, h, strands, { name: `${h.name} Kaşlar`, color: '#ffffff', vertexColors: true, rough: 1, specular: 0.02, castShadow: true, hair: { spec1: 0.0015, spec2: 0.10, tipFade: 0.5 } });
+}
+
+/** Sakal bölgesi (deri.js beardMask'ın JS eşi): yanak çizgisi favoriden ağız köşesine çapraz iner, boyun çizgisi
+ *  gırtlak üstünde; dudak kırmızısı ve burun hariç. Bıyık ve çene yoğun, yanaklar seyrek (bölgeler eşit çıkmaz). */
+export function beardMaskJS(L, p) {
+  const EZ = L.eyeL[2], Mk = jsMasks(L);
+  if (p[2] > EZ + 0.01 || p[2] < EZ - 0.20) return 0;
+  const a = deg_(Math.atan2(Math.abs(p[1]), p[0] - 0.035));
+  let top = mix_(EZ - 0.016, EZ - 0.058, sm_(70, 25, a)) + 0.004 * vnoise3(p[0] * 180, p[1] * 180, p[2] * 180) + 0.002 * vnoise3(p[0] * 600, p[1] * 600, p[2] * 600);
+  let m = 1 - sm_(top - 0.010, top + 0.006, p[2]);
+  m *= sm_(95, 80, a) * sm_(EZ - 0.165, EZ - 0.135, p[2]);
+  // dudak kırmızısı (yaklaşık elips) ve burun
+  const ly = Math.abs(p[1]) / 0.0245, lz = (p[2] - L.mouthZ) / (p[2] > L.mouthZ ? (L.lipUp - L.mouthZ) * 1.15 : (L.mouthZ - L.lipLo) * 1.15);
+  if (p[0] > 0.11) m *= sm_(0.85, 1.15, Math.hypot(ly, lz));
+  const nq = Math.hypot((p[0] - L.nose[0] + 0.012) / 0.025, p[1] / 0.016, (p[2] - L.nose[2] + 0.004) / 0.009);
+  m *= 1 - 0.95 * (1 - sm_(0.7, 1.3, nq));
+  const dens = mix_(0.62, 1, sm_(45, 15, a)) * mix_(0.5, 1, sm_(EZ - 0.03, EZ - 0.06, p[2]));
+  return Math.max(0, Math.min(1, m * dens)) * (1 - Mk.scalp(p));
+}
+
+/** Kirli sakal: kısa (≈1–2 gün, 0,5–1,5 mm/gün) kalın, koyu teller. Yanakta aşağı, çenede aşağı-öne, bıyıkta aşağı-yana,
+ *  boyunda yukarı-yana yatar; deriden ≈30–50° kalkık. opt.length (m), opt.count, opt.color. */
+export function addStubble(api, h, part, opt = {}) {
+  const Lm = h.L, R = rng(opt.seed ?? 33), EZ = Lm.eyeL[2];
+  const base = srgbLin(opt.color || [26, 18, 13]);
+  const len = opt.length ?? 0.0012;
+  const roots = sampleRoots(h, part, opt.count ?? 24000, p => beardMaskJS(Lm, p), 41);
+  const strands = roots.map(r => {
+    const s = Math.sign(r.p[1]), p = r.p;
+    const a = deg_(Math.atan2(Math.abs(p[1]), p[0] - 0.035));
+    const neck = sm_(EZ - 0.105, EZ - 0.135, p[2]);                 // çene altı/boyun: kıllar yukarı-yana
+    const mous = p[2] > Lm.mouthZ && p[0] > 0.11 ? 1 : 0;            // bıyık: aşağı ve yana
+    let dir = [0.25 * sm_(40, 10, a), s * (0.15 + 0.35 * mous), -1];
+    dir = [0, 1, 2].map(j => mix_(dir[j], [0.0, s * 0.8, 0.6][j], neck));
+    const ar = (R() - 0.5) * 0.9;                                     // tek tek kıl yön sapması
+    let d = tangentOf(nrm3([dir[0] + ar * 0.3, dir[1] + ar * 0.5, dir[2] + ar * 0.2]), r.n);
+    const Ls = len * (0.55 + 0.75 * R());
+    const lift = 0.55 + 0.35 * R();                                   // kalkıklık
+    const pts = [], w = [];
+    for (let k = 0; k <= 3; k++) {
+      const u = k / 3;
+      pts.push([0, 1, 2].map(j => p[j] + d[j] * Ls * u * (1 - 0.3 * lift) + r.n[j] * (Ls * lift * u + 0.00004)));
+      w.push(0.00009 * (1 - 0.45 * u));
+    }
+    const tone = 0.75 + 0.5 * R();
+    return { pts, w, n: r.n, root: r.root, col: base.map(x => x * tone) };
+  });
+  return strandMesh(api, h, strands, { name: `${h.name} Sakal`, color: '#ffffff', vertexColors: true, rough: 1, specular: 0.02, castShadow: false, hair: { spec1: 0.0015, spec2: 0.06, tipFade: 0.9 } });
 }
 
 /** Kirpikler: MakeHuman kirpik kartlarının (5 × n ızgara) eğrisini izler; kırpmayla kapakla birlikte iner. */
@@ -1065,7 +1126,11 @@ export function addHair(api, h, part, opt = {}) {
     const p0 = r.p, n = r.n;
     const zt = sm_(EZ + 0.020, EZ + 0.085, p0[2]);
     const nape = 1 - sm_(EZ - 0.09, EZ - 0.02, p0[2]);
-    let L = mix_(sideL, topL, zt) * (1 - 0.4 * nape) * (0.75 + 0.5 * R());
+    // yanlar (şakak, kulak üstü) kısa kesilir: uzun tel yalnız başın üst kısmında. Yoksa şakak telleri aşağı sarkıp
+    // kafadan ayrık, dik kenarlı bir perde (blok) oluşturur.
+    const sideZ = sm_(0.045, 0.068, Math.abs(p0[1])), zt2 = sm_(EZ + 0.055, EZ + 0.105, p0[2]);
+    const ztL = mix_(zt, zt2, sideZ);
+    let L = mix_(sideL, topL, ztL) * (1 - 0.4 * nape) * (0.75 + 0.5 * R());
     // akış yönü
     let d = nrm3([p0[0] - K[0], p0[1] - K[1], p0[2] - K[2]]);
     const front = sm_(-0.02, 0.07, p0[0]) * zt;
@@ -1076,14 +1141,15 @@ export function addHair(api, h, part, opt = {}) {
     // ense kademesi: saç çizgisine yaklaştıkça çok kısa ve kafaya yatık (makine izi gibi), sert perde oluşmaz
     const bk = Mk.backA(p0), fade = bk * (1 - sm_(0.15, 0.95, Mk.scalp(p0)));
     L *= 1 - 0.8 * fade;
-    const sideW = sm_(0.05, 0.075, Math.abs(p0[1])) * (1 - zt);
-    d = nrm3([d[0] * (1 - sideW) - 0.35 * sideW, d[1] * (1 - sideW), d[2] * (1 - sideW) - 1.0 * sideW]);
+    // yanlarda teller kulağa doğru geriye ve hafif aşağı yatar (makine/makas kesimi), dik aşağı değil
+    const sideW = sideZ * (1 - ztL);
+    d = nrm3([d[0] * (1 - sideW) - 0.9 * sideW, d[1] * (1 - sideW), d[2] * (1 - sideW) - 0.45 * sideW]);
     // tutarlı gürültü (tutamlar)
     const s1 = 1 / 0.018, s2 = 1 / 0.006;
     const nx = vnoise3(p0[0] * s1, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 9, p0[1] * s2, p0[2] * s2) * 0.25;
     const ny = vnoise3(p0[0] * s1 + 31, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 17, p0[1] * s2, p0[2] * s2) * 0.25;
     d = tangentOf([d[0] + nx * 0.5 + (R() - 0.5) * 0.18, d[1] + ny * 0.5 + (R() - 0.5) * 0.18, d[2] + (nx - ny) * 0.3], n);
-    const r0 = er(p0), vol = L * (0.16 + 0.14 * R()) * (opt.volume ?? 1) * (0.5 + 0.5 * zt) * (0.3 + 0.7 * sm_(0.3, 0.9, Mk.scalp(p0))) * (1 - 0.85 * fade);
+    const r0 = er(p0), vol = L * (0.16 + 0.14 * R()) * (opt.volume ?? 1) * (0.5 + 0.5 * zt) * (0.3 + 0.7 * sm_(0.3, 0.9, Mk.scalp(p0))) * (1 - 0.85 * fade) * (1 - 0.6 * sideZ * (1 - zt2));
     const SEG = 8, pts = [], w = [];
     let p = p0.slice(), dir = d.slice();
     const step = L / SEG;
@@ -1133,6 +1199,56 @@ export function addHair(api, h, part, opt = {}) {
 // Giysi: MakeHuman "tights" yardımcı ağından tişört ve pantolon. Yüzler cömert seçilir, kesim (yaka, kol ağzı,
 // etek ucu) çizim anında dinlenme konumuna göre "discard" ile yapılır: kenarlar pürüzsüz eğriler olur.
 // Kaba köşeler normal boyunca dışa ötelenir (bolluk), ince ağda kıvrımlar, çizimde örgü/dokuma kabartısı.
+/** Dökülme zarfı: gövde kumaşı göğüs ve kürek kemiğinden (destek noktaları) aşağı neredeyse dik sarkar; belin,
+ *  bel çukurunun ve göğüs altının içbükeyliğini izlemez. Yatay kesitte de çukurları köprüler (dışbükey zarf). İnce ağ
+ *  köşesi zarfa kadar dışa ötelenir; kumaşın gövdeden ayrıldığı yerde (boşluk) sarkma (boru) kıvrımları büyür.
+ *  o: {z0, z1 (destek üst sınırı), amt (0–1), taper (m/m, aşağı doğru daralma), folds (boru kıvrım ölçeği)} */
+function drapeEnvelope(sd, disp, AFF, o) {
+  const FP = sd.fine, N = sd.fineN, n = sd.nFine;
+  const z0 = o.z0 ?? 0.86, z1 = o.z1 ?? 1.36, DZ = 0.01, NZ = Math.ceil((z1 - z0) / DZ) + 1, NA = 96, DA = 2 * Math.PI / NA;
+  const torso = q => AFF[q * 3 + 1] < 0.2 && Math.abs(FP[q * 3 + 1]) < 0.26 && FP[q * 3 + 2] > z0 && FP[q * 3 + 2] < z1 + 0.02;
+  const zb = z => Math.max(0, Math.min(NZ - 1, Math.round((z - z0) / DZ)));
+  // her z diliminde gövde ekseni (önden-arkaya orta nokta)
+  const mn = new Float32Array(NZ).fill(9), mx = new Float32Array(NZ).fill(-9);
+  for (let q = 0; q < n; q++) if (torso(q) && Math.abs(FP[q * 3 + 1]) < 0.06) { const b = zb(FP[q * 3 + 2]); mn[b] = Math.min(mn[b], FP[q * 3]); mx[b] = Math.max(mx[b], FP[q * 3]); }
+  const cx = new Float32Array(NZ); let last = 0;
+  for (let b = 0; b < NZ; b++) { cx[b] = mx[b] > mn[b] ? (mn[b] + mx[b]) / 2 : last; last = cx[b]; }
+  // yumuşat (eksen dalgalanmasın)
+  const cxs = cx.map((_, b) => { let s = 0, c = 0; for (let k = -3; k <= 3; k++) { const j = b + k; if (j >= 0 && j < NZ) { s += cx[j]; c++; } } return s / c; });
+  const cxAt = z => { const fb = Math.max(0, Math.min(NZ - 1.001, (z - z0) / DZ)), b0 = Math.floor(fb), t = fb - b0; return cxs[b0] * (1 - t) + cxs[Math.min(NZ - 1, b0 + 1)] * t; };
+  const polar = q => { const b = zb(FP[q * 3 + 2]), x = FP[q * 3] - cxAt(FP[q * 3 + 2]), y = FP[q * 3 + 1]; return { b, r: Math.hypot(x, y), a: Math.atan2(y, x), x, y }; };
+  const rmax = new Float32Array(NZ * NA);
+  for (let q = 0; q < n; q++) if (torso(q)) { const P = polar(q), ai = ((Math.floor((P.a + Math.PI) / DA) % NA) + NA) % NA; const r = P.r + disp[q]; if (r > rmax[P.b * NA + ai]) rmax[P.b * NA + ai] = r; }
+  // boş açı kutularını komşudan doldur
+  for (let b = 0; b < NZ; b++) for (let it = 0; it < 4; it++) for (let a = 0; a < NA; a++) if (!rmax[b * NA + a]) rmax[b * NA + a] = Math.max(rmax[b * NA + (a + 1) % NA], rmax[b * NA + (a + NA - 1) % NA]) * 0.999;
+  // yukarıdan aşağı sarkma: zarf = max(kendi, üstteki − daralma)
+  const env = new Float32Array(NZ * NA), taper = (o.taper ?? 0.06) * DZ;
+  for (let b = NZ - 1; b >= 0; b--) for (let a = 0; a < NA; a++) env[b * NA + a] = Math.max(rmax[b * NA + a], b < NZ - 1 ? env[(b + 1) * NA + a] - taper : 0);
+  // yatay köprüleme: komşu açıların kiriş izdüşümü (yaklaşık dışbükey zarf)
+  const envH = new Float32Array(NZ * NA);
+  for (let b = 0; b < NZ; b++) for (let a = 0; a < NA; a++) { let m = 0; for (let k = -(o.bridge ?? 14); k <= (o.bridge ?? 14); k++) m = Math.max(m, env[b * NA + (a + k + NA) % NA] * Math.cos(k * DA)); envH[b * NA + a] = m; }
+  // dilim/açı basamaklarını yumuşat (yoksa göğüs altında yatay kontur çizgileri görünür)
+  for (let it = 0; it < 3; it++) { const T = envH.slice(); for (let b = 0; b < NZ; b++) for (let a = 0; a < NA; a++) { let sum = 0, c = 0; for (let db = -1; db <= 1; db++) { const bb = b + db; if (bb < 0 || bb >= NZ) continue; for (let da = -1; da <= 1; da++) { sum += T[bb * NA + (a + da + NA) % NA]; c++; } } envH[b * NA + a] = Math.max(T[b * NA + a] * 0.6, sum / c); } }
+  const envAt = (z, fa) => { const fb = Math.max(0, Math.min(NZ - 1.001, (z - z0) / DZ)), b0 = Math.floor(fb), tb = fb - b0, a0 = ((Math.floor(fa) % NA) + NA) % NA, a1 = (a0 + 1) % NA, ta = fa - Math.floor(fa);
+    const e = b => envH[b * NA + a0] * (1 - ta) + envH[b * NA + a1] * ta; return e(b0) * (1 - tb) + e(Math.min(NZ - 1, b0 + 1)) * tb; };
+  const amt = o.amt ?? 0.85, fk = o.folds ?? 1;
+  for (let q = 0; q < n; q++) {
+    if (!torso(q)) continue;
+    const P = polar(q), fa = (P.a + Math.PI) / DA - 0.5;
+    const E = envAt(FP[q * 3 + 2], fa);
+    const gap = Math.min(o.maxGap ?? 0.016, Math.max(0, E - (P.r + disp[q])) * amt);
+    // geçiş: kol tarafı ve üst sınırda yumuşak
+    const wgt = (1 - sm_(0.1, 0.2, AFF[q * 3 + 1])) * sm_(z1 + 0.02, z1 - 0.04, FP[q * 3 + 2]);
+    const nl = Math.hypot(N[q * 3], N[q * 3 + 1], N[q * 3 + 2]) || 1;
+    const cosr = Math.max(0.45, (N[q * 3] * P.x + N[q * 3 + 1] * P.y) / (nl * Math.max(P.r, 1e-4)));
+    let d = gap / cosr;
+    // boşlukta sarkan boru kıvrımları: dikey, tepeleri yuvarlak, aralığı ≈4–7 cm; derinlik boşlukla artar
+    const rg = (a, b, c) => { const v = vnoise3(a, b, c); return 1 - v * v; };
+    d += fk * Math.min(0.007, 0.45 * gap + 0.0008) * (rg(P.a * 6.5, FP[q * 3 + 2] * 2.2, 3.1) - 0.72) * sm_(0.002, 0.012, gap);
+    disp[q] += d * wgt;
+  }
+}
+
 function garment(api, h, opt) {
   const A = h.A, P = h.REST;
   const G = A.groups['helper-tights'], F = DEC(G.f, Uint32Array), T = DEC(G.t, Uint32Array);
@@ -1165,6 +1281,7 @@ function garment(api, h, opt) {
   // bolluk ve kıvrımlar ince ağda (kol ölçüsü de verilir: kolda kumaş daha dar, omuzda kanat yapmasın)
   const sd = part.sd, FP = sd.fine, n = sd.nFine, disp = new Float32Array(n), AFF = sd.interp(AQ, true);
   for (let q = 0; q < n; q++) { const am = [AFF[q * 3], AFF[q * 3 + 1]]; disp[q] = opt.loose([FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2]], am) + opt.disp(FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2], am); }
+  if (opt.drape) drapeEnvelope(sd, disp, AFF, opt.drape);
   sd.disp = disp; sd.update(h.REST); api.touch(part.m);
   part.sd.geo.setAttribute('rest', part.sd.geo.attributes.position.clone());
   part.m.userData.shaderHook = sh_ => {
@@ -1189,6 +1306,7 @@ export function addShirt(api, h, opt = {}) {
   const f = x => x.toFixed(4);
   const part = garment(api, h, {
     label: 'Tişört', color: opt.color || '#33433b', sheenColor: opt.sheenColor || '#93a89c',
+    drape: opt.drape ?? { z0: 0.86, z1: 1.40, taper: 0.10, folds: 0.5 },
     keep: p => p[2] > 0.84 && !(Math.abs(p[1]) < 0.06 && p[2] > 1.53) && !(Math.abs(p[1]) > 0.40) && !(p[2] < 0.97 && Math.abs(p[1]) < 0.03 && p[2] < 0.90),
     // gövdede göğüsten aşağı açılan bolluk; kolda dar (kol ağırlığı am[1]), kol ağzına doğru hafif açılma
     loose: (p, am) => { const aw = Math.min(1, am[1]); const body = (opt.loose ?? 0.0035) + 0.014 * sm_(1.15, 0.92, p[2]);

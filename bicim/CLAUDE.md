@@ -24,7 +24,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
-  Tam boy/el testi: `films/jest_test.js`. Ayrıntı laboratuvarı: `films/lab_test.js` (yüz, kaş makro, el, baş, jest). Gülüş sürümleri: `films/gulus_test.js`.
+  Tam boy/el testi: `films/jest_test.js`. Ayrıntı laboratuvarı: `films/lab_test.js` (yüz, kaş makro, el, baş, jest). Gülüş sürümleri: `films/gulus_test.js`. Kirli sakal: `addStubble`.
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -135,6 +135,12 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   Kenetli iki diş sırası sırıtma gibi okunur: üst dişler görünsün, kahkahada çene açılsın.
 - Kol jestinde eklem açılarını ara değerlemeyin, el yana savrulur. Elin yolunu min-jerk yayla planlayıp her karede
   IK çözün (`P.gesture` yol kipi). Yön hedefi (`palm`) verirken dirsek hedefi (`elbowRel`) de verin, yoksa dirsek gövdeye girer.
+- Erkek kaşı kaş kemiğinin üzerinde, düz ve kalın durur (göz merkezinin ≈1 cm üstü). Yüksek, kemerli, ince kuyruklu kaş
+  "alınmış kadın kaşı" gibi okunur. JS kök maskesi ile GLSL deri maskesi aynı `BROW` parametrelerini kullanmalı.
+- Yalnız renk gölgesiyle sakal boyalı görünür. Yakın planda tek tek kısa teller gerekir (`addStubble`).
+- Saçın yanları kısa olmalı. Şakaktan sarkan uzun teller kafadan ayrık, dik kenarlı bir perde oluşturur.
+- Giysiyi ofsetle gövdeye sarmayın: göğüs ve sırttan sarkma zarfı (`drapeEnvelope`) kullanın. Köprüleme dar olursa göğüs
+  kasları kadın göğsü gibi tümsek olur; zarf dilimlerini ara değerleyip yumuşatın, boşluğu sınırlayın.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri

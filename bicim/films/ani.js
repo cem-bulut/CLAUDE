@@ -8,7 +8,7 @@
 //   B 2,5–9,0 sn  bel planı (bakış kaçınca kesme): düşünme, sağ el çenede; fark etme, el iner; içten gülme.
 //   C 9,0–13,5 sn yakın: sıcak gülümseme, iç çekme, onay.
 // Hareket: lib/mimik.js (min-jerk geçişler, zincir yayları, ters sarkaç salınımı, contrapposto, kol sarkacı).
-import { createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
+import { createRealHuman, applySkin, addEyes, addBrows, addStubble, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
 import { createPerformer } from './lib/mimik.js';
 
 const FPS = 60, F = t => Math.round(t * FPS) + 1, DUR = 13.5, END = F(DUR);
@@ -34,6 +34,7 @@ export default async function ani(api) {
   await applySkin(api, h, body, { micro: 3 });
   addEyes(api, h);
   addBrows(api, h, body);
+  addStubble(api, h, body);   // 1–2 günlük kirli sakal
   addLashes(api, h);
   addMouth(api, h);
   addHair(api, h, body);
