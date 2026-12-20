@@ -221,7 +221,13 @@ float browMask(vec3 p){
   float hw = mix(0.0062, 0.0022, t);
   return (1.0 - sm(hw * 0.7, hw * 1.2, abs(p.z - zc))) * sm(0.0, 0.08, t) * (1.0 - sm(0.92, 1.0, t));
 }
-float eyeRim(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return 1.0 - sm(EYE_RAD + 0.0006, EYE_RAD + 0.0022, d); }
+// Kapak kenarı: alt bölümlenmiş ağda göz merkezinden ≈16–17 mm (kaba ağda 13–14 mm; Catmull–Clark dışa iter)
+float eyeRim(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return 1.0 - sm(0.0160, 0.0171, d); }
+// Gözün iç köşesindeki pembe et (karünkül) ve alt kapak kenarının ıslak şeridi (gözyaşı menisküsü)
+float caruncle(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float s = sign(p.y); return ell(p, e + vec3(0.0005, -s * 0.0168, -0.0008), vec3(0.0030, 0.0028, 0.0028), 0.5); }
+float wetLid(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return (1.0 - sm(0.0159, 0.0166, d)) * sm(-0.0008, -0.0030, p.z - e.z); }
+// Burun delikleri: burun ucunun altında, aşağı bakan yüzeylerde koyu iç
+float nostril(vec3 p, vec3 n){ float s = sign(p.y); return ell(p, NOSE + vec3(-0.018, s * 0.0085, -0.0160), vec3(0.0075, 0.0055, 0.0050), 0.45) * sm(0.1, -0.4, n.z); }
 float isFace(vec3 p){ return sm(EZ - 0.16, EZ - 0.12, p.z) * sm(-0.02, 0.06, p.x + 0.0 * p.y); }
 
 `;
@@ -270,7 +276,8 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   red += 0.70 * ell(p, vec3(EYE_L.x + 0.010, sign(p.y) * 0.040, EZ - 0.032), vec3(0.030, 0.028, 0.026), 0.6);
   red += 0.80 * ell(p, NOSE + vec3(-0.008, 0.0, -0.004), vec3(0.022, 0.024, 0.020), 0.5);
   red += 0.40 * ell(p, vec3(EYE_L.x - 0.006, sign(p.y) * abs(EYE_L.y), EZ + 0.004), vec3(0.016, 0.018, 0.010), 0.5);   // üst kapak
-  red += 0.45 * ell(p, vec3(EAR_L.x, sign(p.y) * EAR_L.y, EAR_L.z), vec3(0.03, 0.03, 0.04), 0.5);
+  red += 0.70 * ell(p, vec3(EAR_L.x, sign(p.y) * EAR_L.y, EAR_L.z), vec3(0.03, 0.03, 0.04), 0.5);   // kulak: ince, kanlı
+  red += 0.35 * ell(p, NOSE + vec3(-0.012, 0.0, -0.010), vec3(0.016, 0.018, 0.010), 0.5);              // burun kanatları
   red += 0.25 * ell(p, vec3(0.13, 0.0, LIP_LO - 0.022), vec3(0.025, 0.03, 0.016), 0.6);   // çene
   red += 0.10 * face * (0.5 + 0.5 * fbm(p * 45.0, 3));
   red += 0.12 * sm(0.5, 1.0, gnoise(p * 160.0)) * face;     // kılcal damar lekeleri
@@ -284,7 +291,10 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   c *= mix(vec3(1.0), vec3(0.86, 0.80, 0.86), uc * 0.8);
   // göz kapağı kıvrımı ve iç köşe pembeliği
   float rim = eyeRim(p);
-  c = mix(c, pow(vec3(0.60, 0.34, 0.32), vec3(2.2)), rim * 0.85);
+  c = mix(c, pow(vec3(0.66, 0.40, 0.37), vec3(2.2)), rim * 0.55);
+  c = mix(c, pow(vec3(0.78, 0.45, 0.44), vec3(2.2)), caruncle(p) * 0.9);
+  c = mix(c, pow(vec3(0.70, 0.38, 0.36), vec3(2.2)), wetLid(p) * 0.6);
+  c = mix(c, pow(vec3(0.20, 0.08, 0.07), vec3(2.2)), nostril(p, n));
   // dudaklar
   float lip = lipMask(p);
   vec3 lipC = pow(vec3(0.62, 0.40, 0.37), vec3(2.2)) * (1.0 + 0.06 * gnoise(p * 900.0));
@@ -338,6 +348,8 @@ float skinRough(vec3 p, float cav){
   r = mix(r, 0.54, ell(p, vec3(0.12, sign(p.y) * 0.04, EZ - 0.03), vec3(0.03, 0.03, 0.03), 0.6));
   r = mix(r, 0.40, lipMask(p));
   r = mix(r, 0.40, eyeRim(p));
+  r = mix(r, 0.16, max(caruncle(p), wetLid(p)));     // ıslak: keskin parlama
+  r = mix(r, 0.44, ell(p, NOSE + vec3(-0.006, 0.0, 0.0), vec3(0.012, 0.012, 0.010), 0.5));   // burun ucu yağlı
   r = mix(r, 0.62, scalpMask(p));
   r += 0.05 * fbm(p * 90.0, 2) + 0.10 * sat(-cav / 20.0);
   return clamp(r, 0.2, 0.9);

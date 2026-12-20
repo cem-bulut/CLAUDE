@@ -190,6 +190,11 @@ P.nod(3); P.shake(4); P.tilt(5, 4); P.laugh(6, 1.6); P.sigh(9); P.shrug(11); P.b
 P.bake(0, SÜRE);  h.finish();
 ```
 
+Gövde: `P.shift(t, ±1, {dur})` ağırlık aktarımı (+1 sol bacak). `createPerformer` seçenekleri: `autoShift`
+(varsayılan açık), `breath` (sn), `facialNoise`, `rest` (dudak dinlenme şekilleri). `bake(t0, t1, {stance, feet,
+arm, elbow})`: kök (konum+dönme), bacaklar (IK), omurga, boyun, baş, gözler, köprücük ve kollar her kare yaylardan
+geçirilip anahtarlanır. Yüz ağırlıkları önceden hesaplanır (gülmede çene de yaylıdır).
+
 Hazır ifadeler (`IFADELER`): gülümseme, içten gülüş, kapalı gülümseme, şaşkınlık, üzüntü, kızgınlık, tiksinme,
 korku, düşünceli, şüphe, küçümseme, kaş kaldırma, yorgun, dudak ısırma. Otomatik: kırpma, bakışa eşlik eden
 kırpma, kapak takibi, VOR, mikro sakkad, yüz kıpırtısı, nefes, dudak dinlenmesi (`rest`). `bake` baş, boyun,

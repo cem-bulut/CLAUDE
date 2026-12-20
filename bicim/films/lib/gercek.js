@@ -159,6 +159,13 @@ function buildSubdiv(THREE, A, groupName, levels, opt = {}) {
     // isteğe bağlı ince ölçek kabartı (kumaş kıvrımı): normal boyunca öteleme, sonra normaller yeniden
     if (out.disp) {
       const Dd = out.disp;
+      // Öteleme yönü: yumuşatılmış normal. Ham ince normaller ağdaki küçük dalgaları içerir; 1–2 cm'lik bollukta bunlar
+      // büyüyüp "kapitone" kabarcıklara dönüşür (ofset yüzey büyütmesi). Kenar komşuluğunda birkaç Jacobi adımı yeterli.
+      if (!out._adj) { const nb = Array.from({ length: np }, () => new Set()); for (let f = 0; f < fineQ.length; f += 4) for (let c = 0; c < 4; c++) { const a = fineQ[f + c], b = fineQ[f + (c + 1) % 4]; nb[a].add(b); nb[b].add(a); }
+        const off = new Uint32Array(np + 1); for (let q = 0; q < np; q++) off[q + 1] = off[q] + nb[q].size; const ix = new Uint32Array(off[np]); for (let q = 0; q < np; q++) ix.set([...nb[q]], off[q]); out._adj = { off, ix }; out._tmpN = new Float32Array(np * 3); }
+      { const { off, ix } = out._adj, Tn = out._tmpN; for (let q = 0; q < np; q++) { const l = Math.hypot(N[q * 3], N[q * 3 + 1], N[q * 3 + 2]) || 1; N[q * 3] /= l; N[q * 3 + 1] /= l; N[q * 3 + 2] /= l; }
+        for (let it = 0; it < (out.dispSmooth ?? 6); it++) { for (let q = 0; q < np; q++) { let x = N[q * 3], y = N[q * 3 + 1], z = N[q * 3 + 2]; for (let e = off[q]; e < off[q + 1]; e++) { const r = ix[e] * 3; x += N[r]; y += N[r + 1]; z += N[r + 2]; } Tn[q * 3] = x; Tn[q * 3 + 1] = y; Tn[q * 3 + 2] = z; }
+          for (let q = 0; q < np * 3; q += 3) { const l = Math.hypot(Tn[q], Tn[q + 1], Tn[q + 2]) || 1; N[q] = Tn[q] / l; N[q + 1] = Tn[q + 1] / l; N[q + 2] = Tn[q + 2] / l; } } }
       for (let q = 0; q < np; q++) { const d = Dd[q]; if (!d) continue; const l = Math.hypot(N[q * 3], N[q * 3 + 1], N[q * 3 + 2]) || 1; P[q * 3] += d * N[q * 3] / l; P[q * 3 + 1] += d * N[q * 3 + 1] / l; P[q * 3 + 2] += d * N[q * 3 + 2] / l; }
       N.fill(0);
       for (let f = 0; f < fineQ.length; f += 4) {
@@ -178,10 +185,11 @@ function buildSubdiv(THREE, A, groupName, levels, opt = {}) {
     posAttr.needsUpdate = true; nrmAttr.needsUpdate = true;
   };
   /** Kaba köşe başına 3 değeri (konum dışı veri) aynı alt bölümle ince çizim köşelerine taşır. */
-  out.interp = (coarse) => {
+  out.interp = (coarse, fine = false) => {
     let src = new Float32Array(vlist.length * 3);
     for (let i = 0; i < vlist.length; i++) for (let k = 0; k < 3; k++) src[i * 3 + k] = coarse[vlist[i] * 3 + k];
     steps.forEach(s => { const d = new Float32Array(s.nv * 3); applyRows(s, src, d); src = d; });
+    if (fine) return src;                 // ince ağ sırası (sd.fine/disp ile aynı)
     const r = new Float32Array(R2P.length * 3);
     for (let i = 0; i < R2P.length; i++) for (let k = 0; k < 3; k++) r[i * 3 + k] = src[R2P[i] * 3 + k];
     return r;
@@ -484,7 +492,7 @@ export function addEyes(api, h, opt = {}) {
       ca.set([0.02, 0.008, 0.006, Math.min(0.92, Math.max(up, lo, cor))], i * 4);
     }
     sg.setAttribute('color', new THREE.BufferAttribute(ca, 4));
-    const occ = api.raw(sg, { name: `${h.name} Göz gölgesi ${s}`, parent: bone.parent, p: off.map((x, k) => x + hc[k] - h.boneHead(B_PARENT(h, 'eye.' + s))[k]), color: '#ffffff', rough: 1, specular: 0, opacity: 0.999, castShadow: false });
+    const occ = api.raw(sg, { name: `${h.name} Göz gölgesi ${s}`, parent: bone.parent, p: off.map((x, k) => x + hc[k] - h.boneHead(B_PARENT(h, 'eye.' + s))[k]), color: '#ffffff', rough: 1, specular: 0.02, opacity: 0.999, castShadow: false });
     occ.material.vertexColors = true; occ.material.needsUpdate = true;
     out.push({ s, bone, ball, cornea, occ });
   }
@@ -830,18 +838,25 @@ export function addMouth(api, h, opt = {}) {
         const p2 = ar.pt(Math.min(1, a + 0.01)), p1 = ar.pt(Math.max(-1, a - 0.01));
         let tan = nrm3([p2[0] - p1[0], p2[1] - p1[1], 0]);
         let out = nrm3([tan[1], -tan[0], 0]); if (out[0] * (p[0] - (xF - D)) + out[1] * p[1] < 0) out = out.map(x => -x);
+        // gerçek dişler hiçbir zaman kusursuz dizilmez: her dişe küçük bir dönme (±3°) ve kemerden sapma (±0,25 mm)
+        { const tw = (R() - 0.5) * 0.10, ct = Math.cos(tw), st = Math.sin(tw); const t0 = tan, o0 = out;
+          tan = nrm3([t0[0] * ct + o0[0] * st, t0[1] * ct + o0[1] * st, 0]); out = nrm3([o0[0] * ct - t0[0] * st, o0[1] * ct - t0[1] * st, 0]);
+          const dv = (R() - 0.5) * 0.0005; p[0] += out[0] * dv; p[1] += out[1] * dv; }
         const lean = kind === 'kesici' ? (upper ? 0.20 : 0.12) : 0.04;
         const tdir = upper ? -1 : 1;
         const up = nrm3([out[0] * lean, out[1] * lean, tdir]);
         const hgtV = hgt * (1 + (R() - 0.5) * 0.06) * (upper ? 1 : 0.95);
         // kron ucu kapanış düzleminde: üst kesiciler 1 mm aşağı sarkar (örtü), azılar hafif "Spee eğrisi"
         const spee = 0.0012 * Math.pow(Math.min(1, sMid / 0.035), 2);
-        const tipZ = upper ? Zo - (kind === 'kesici' ? 0.0010 : 0.0) + spee : Zo + 0.0003 + spee;
+        const tipZ = (upper ? Zo - (kind === 'kesici' ? 0.0010 : 0.0) + spee : Zo + 0.0003 + spee) + (upper ? -1 : 1) * (R() - 0.5) * 0.0005;
         const c = [p[0], p[1], tipZ - tdir * hgtV * 1e-3];
         const back = sm_(xF - 0.001, xF - D * 0.55, p[0]);
         const occl = 0.85 - 0.65 * back;                              // dudak ve yanak gölgesi: arkaya doğru hızla kararır
         const ena = opt.enamel || [0.66, 0.61, 0.51];
-        const enamel = ena.map(x => x * (0.96 + 0.06 * R()));
+        // renk: köpek dişleri belirgin sarı (kalın dentin), azılar biraz koyu; diş başına bağımsız ton/parlaklık
+        const tone = kind === 'köpek' ? [0.93, 0.88, 0.78] : kind === 'azı' ? [0.95, 0.93, 0.88] : [1, 1, 1];
+        const yl = (R() - 0.5) * 0.06, br_ = 0.93 + 0.09 * R();
+        const enamel = ena.map((x, k) => x * tone[k] * br_ * (1 + [yl * 0.3, 0, -yl][k]));
         addTooth(c, tan, out, up, wv, d, hgtV, kind, enamel, occl, list, opt.flipW ? upper : !upper);
         crowns.push({ a, z: c[2] });
       });
@@ -1085,24 +1100,26 @@ function garment(api, h, opt) {
   const restCopy = new Map(used.map(v => [v, [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]]));
   const faces = { f: Uint32Array.from(fv), t: Uint32Array.from(ft) };
   const part = h.mk('helper-tights', 2, { label: opt.label, color: opt.color, rough: opt.rough ?? 0.9, sheen: opt.sheen ?? 0.5, sheenColor: opt.sheenColor || '#9aa', sheenRough: 0.6, specular: opt.specular ?? 0.25 }, { faces, flip });
-  const sd = part.sd, FP = sd.fine, n = sd.nFine, disp = new Float32Array(n);
-  for (let q = 0; q < n; q++) disp[q] = opt.loose([FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2]]) + opt.disp(FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2]);
-  sd.disp = disp; sd.update(h.REST); api.touch(part.m);
-  part.sd.geo.setAttribute('rest', part.sd.geo.attributes.position.clone());
   // kol ölçüsü: omuzdan kol boyunca uzaklık × kol ağırlığı (gövdede ≈0). Kol ağzı bununla kesilir.
   const B = h.A.bones;
   const arm = {};
   for (const s of ['L', 'R']) { let off = 0; for (const n of ['upperarm01', 'upperarm02', 'lowerarm01', 'lowerarm02']) { const b = B.find(x => x.name === n + '.' + s); const d = [b.tail[0] - b.head[0], b.tail[1] - b.head[1], b.tail[2] - b.head[2]]; const L = Math.hypot(...d); arm[B.indexOf(b)] = { o: off, h: b.head, d: d.map(x => x / L) }; off += L; } }
   const WI = h.A._wIdx, WV = h.A._wVal, AQ = new Float32Array(P.length);
   for (const v of used) { let s_ = 0, w_ = 0; for (let k = 0; k < 4; k++) { const a = arm[WI[v * 4 + k]]; if (!a) continue; const w = WV[v * 4 + k] / 255; const r = restCopy.get(v); s_ += w * (a.o + (r[0] - a.h[0]) * a.d[0] + (r[1] - a.h[1]) * a.d[1] + (r[2] - a.h[2]) * a.d[2]); w_ += w; } AQ[v * 3] = s_; AQ[v * 3 + 1] = w_; }
-  part.sd.geo.setAttribute('armp', new api.THREE.BufferAttribute(part.sd.interp(AQ), 3));
+  const AF = part.sd.interp(AQ);
+  part.sd.geo.setAttribute('armp', new api.THREE.BufferAttribute(AF, 3));
+  // bolluk ve kıvrımlar ince ağda (kol ölçüsü de verilir: kolda kumaş daha dar, omuzda kanat yapmasın)
+  const sd = part.sd, FP = sd.fine, n = sd.nFine, disp = new Float32Array(n), AFF = sd.interp(AQ, true);
+  for (let q = 0; q < n; q++) { const am = [AFF[q * 3], AFF[q * 3 + 1]]; disp[q] = opt.loose([FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2]], am) + opt.disp(FP[q * 3], FP[q * 3 + 1], FP[q * 3 + 2], am); }
+  sd.disp = disp; sd.update(h.REST); api.touch(part.m);
+  part.sd.geo.setAttribute('rest', part.sd.geo.attributes.position.clone());
   part.m.userData.shaderHook = sh_ => {
     sh_.vertexShader = sh_.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest; attribute vec3 armp; varying vec3 vRest; varying vec3 vArm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest; vArm = armp;');
     sh_.fragmentShader = sh_.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying vec3 vArm;\n' + opt.glsl)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n float cutD = cutDist(vRest, vArm); if (cutD < 0.0) discard;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= clothTint(vRest, cutD);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { float fw = length(fwidth(vRest)); float fade = 1.0 - smoothstep(0.0003, 0.0010, fw);
+      { float fw = length(fwidth(vRest)); float fade = 1.0 - smoothstep(0.00010, 0.00028, fw);   // örgü yalnız piksel ≪ ilmek iken: yoksa moiré kabarcıkları
         float hh = clothH(vRest, cutD) * fade;
         vec3 sp_ = -vViewPosition; vec3 sx = dFdx(sp_), sy = dFdy(sp_);
         vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
@@ -1118,30 +1135,42 @@ export function addShirt(api, h, opt = {}) {
   const f = x => x.toFixed(4);
   const part = garment(api, h, {
     label: 'Tişört', color: opt.color || '#33433b', sheenColor: opt.sheenColor || '#93a89c',
-    keep: p => p[2] > 0.84 && !(Math.abs(p[1]) < 0.06 && p[2] > 1.50) && !(Math.abs(p[1]) > 0.30) && !(p[2] < 0.97 && Math.abs(p[1]) < 0.03 && p[2] < 0.90),
-    loose: p => (opt.loose ?? 0.005) + 0.014 * sm_(1.15, 0.92, p[2]) + 0.003 * sm_(1.30, 1.40, p[2]),
-    disp: (x, y, z) => {
-      let d = 0.0024 * vnoise3(x * 18, y * 18, z * 9) + 0.0010 * vnoise3(x * 45 + 3, y * 45, z * 30);
-      d += 0.0018 * Math.sin(z * 2 * Math.PI / 0.03 + 3 * vnoise3(x * 20, y * 20, z * 5)) * sm_(1.08, 0.95, z);
-      const ay = Math.abs(y); d += 0.0016 * Math.sin((z + ay) * 2 * Math.PI / 0.022 + 2 * vnoise3(x * 30, y * 30, z * 30)) * sm_(0.12, 0.17, ay);
+    keep: p => p[2] > 0.84 && !(Math.abs(p[1]) < 0.06 && p[2] > 1.53) && !(Math.abs(p[1]) > 0.30) && !(p[2] < 0.97 && Math.abs(p[1]) < 0.03 && p[2] < 0.90),
+    // gövdede göğüsten aşağı açılan bolluk; kolda dar (kol ağırlığı am[1]), kol ağzına doğru hafif açılma
+    loose: (p, am) => { const aw = Math.min(1, am[1]); const body = (opt.loose ?? 0.0035) + 0.014 * sm_(1.15, 0.92, p[2]);
+      const sleeve = 0.0028 + 0.0045 * sm_(0.04, 0.16, am[0] / Math.max(aw, 1e-3)); return mix_(body, sleeve, sm_(0.25, 0.75, aw)); },
+    // yerçekimi dökümü: göğüs/kürek kemiğinden sarkan dikey kıvrımlar (z'de uzatılmış sırt gürültüsü), belde toplanma,
+    // koltuk altında çapraz çekme kıvrımları. Düzenli halkalar YOK: göz periyodikliği hemen yakalar.
+    disp: (x, y, z, am) => {
+      const aw = Math.min(1, am[1]), ay = Math.abs(y);
+      const ridge = (a, b, c) => { const n = vnoise3(a, b, c); return 1 - n * n; };   // yumuşak tepe (|n| sivri çizgi yapar)
+      let d = 0.0010 * vnoise3(x * 12, y * 12, z * 6);
+      d += 0.0045 * (ridge(x * 9, y * 14, z * 2.0) - 0.75) * sm_(1.22, 1.0, z) * (1 - aw);                 // sarkan dikey dökümler
+      d += 0.0012 * (ridge(x * 9 + 5, y * 12, z * 7) - 0.75) * sm_(1.02, 0.93, z) * (1 - aw);            // etek üstü toplanma
+      d += 0.0014 * (ridge((z - ay * 0.8) * 26, x * 10, 1.3) - 0.75) * sm_(0.10, 0.16, ay) * sm_(1.12, 1.24, z) * (1 - aw);  // koltuk altı çapraz
+      d += 0.0012 * (ridge(am[0] * 34, x * 20 + z * 20, 7.7) - 0.75) * aw;                                  // kol kıvrımları
       return d;
     },
     glsl: `
       const vec3 SH = vec3(${f(sh[0])}, ${f(sh[1])}, ${f(sh[2])});
       float cutDist(vec3 p, vec3 am){
         float d = 1.0;
-        // bisiklet yaka: önde 2 cm aşağı inen eğri
+        // bisiklet yaka: boyun çevresinde kapalı eğri. Boyun ekseni etrafında eliptik silindirin İÇİNDE ve yaka
+        // yüksekliğinin ÜSTÜNDE kalan kumaş atılır; yükseklik önden (alçak) arkaya (yüksek) yumuşakça değişir.
+        // (Eski yöntem |y| < 0,09 şeridiyle sınırlıydı ve boynun yanlarında basamaklı "boynuzlar" bırakıyordu.)
+        vec2 q = vec2((p.x - 0.010) / 0.088, p.y / 0.086);
+        float rr = length(q), cth = q.x / max(rr, 1e-4);
         float ay = abs(p.y);
-        float neck = ${f(opt.neckZ ?? 1.452)} - 0.024 * smoothstep(0.0, 0.10, p.x) * (1.0 - smoothstep(0.0, 0.075, ay)) * (1.0 - smoothstep(0.03, 0.08, ay));
-        float rim = length(vec2(ay / 0.075, (p.z - neck) / 0.03));
-        if (ay < 0.09) d = min(d, neck - p.z + 0.012 * smoothstep(0.055, 0.09, ay));
+        float neckF = ${f(opt.neckZ ?? 1.430)} + 0.042 * pow(min(1.0, ay / 0.086), 2.2);   // önden U eğrisi
+        float neck = mix(${f(opt.neckBackZ ?? 1.478)}, neckF, smoothstep(-0.7, 0.5, cth));
+        d = min(d, max(neck - p.z, (rr - 1.08) * 0.06));
         // kol ağzı: omuz eklemine uzaklık
         d = min(d, ${f(opt.sleeve ?? 0.17)} - am.x);
         // etek ucu
         d = min(d, p.z - ${f(opt.hemZ ?? 0.905)} - 0.004 * sin(p.y * 40.0));
         return d;
       }
-      vec3 clothTint(vec3 p, float c){ return vec3(1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.012, c))) * (0.94 + 0.06 * sin(p.z * 900.0)); }
+      vec3 clothTint(vec3 p, float c){ return vec3(1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.012, c))); }
       float clothH(vec3 p, float c){
         float arc = atan(p.y, p.x + 0.02) * 0.16 + p.y * 0.0;
         float wale = pow(abs(sin(arc / 0.00085 * 3.14159)), 0.6);
@@ -1159,10 +1188,12 @@ export function addPants(api, h, opt = {}) {
     label: 'Pantolon', color: opt.color || '#1f2a3a', sheen: 0.3, sheenColor: '#55637a', rough: 0.85,
     keep: p => p[2] < 1.02 && p[2] > 0.05,
     loose: p => (opt.loose ?? 0.004) + 0.008 * sm_(0.7, 0.3, p[2]),
-    disp: (x, y, z) => sm_(0.99, 0.90, z) * 0.002 * vnoise3(x * 15, y * 15, z * 6) + 0.0018 * Math.sin(z * 2 * Math.PI / 0.035 + 4 * vnoise3(x * 10, y * 10, z * 3)) * (sm_(0.62, 0.52, z) * sm_(0.38, 0.46, z) + sm_(0.2, 0.08, z)),
+    disp: (x, y, z) => { const r = (a, b, c) => { const n = vnoise3(a, b, c); return 1 - n * n; };
+      return sm_(0.99, 0.90, z) * (0.0018 * vnoise3(x * 15, y * 15, z * 6) + 0.0020 * (r(x * 10, y * 18, z * 2.5) - 0.75))
+        + 0.0018 * (r(x * 18 + 2, y * 18, z * 18) - 0.75) * (sm_(0.60, 0.50, z) * sm_(0.38, 0.45, z) + sm_(0.22, 0.10, z)); },
     glsl: `
       float cutDist(vec3 p, vec3 am){ return min(${f(opt.waistZ ?? 1.0)} - p.z, p.z - ${f(opt.cuffZ ?? 0.075)}); }
-      vec3 clothTint(vec3 p, float c){ return vec3(0.9 + 0.1 * sin(p.z * 700.0 + p.x * 700.0)) * (1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.01, c))); }
+      vec3 clothTint(vec3 p, float c){ return vec3(1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.01, c))); }
       float clothH(vec3 p, float c){ return pow(abs(sin((p.z + p.x + abs(p.y)) / 0.0011 * 3.14159)), 0.8) * 0.00010; }`,
   });
   h.pants = part; return part;
@@ -1175,11 +1206,22 @@ export function relaxPose(api, h, f = 1, opt = {}) {
   k('upperarm01.L', [-a, 4, 0]); k('upperarm01.R', [a, 4, 0]);
   k('lowerarm01.L', [0, el, 0]); k('lowerarm01.R', [0, el, 0]);
   k('clavicle.L', [-4, 0, 0]); k('clavicle.R', [4, 0, 0]);
-  k('wrist.L', [10, 0, 0]); k('wrist.R', [-10, 0, 0]);
+  // Dinlenmede el ileri-aşağı bakar: parmak bükme ekseni dünya Y'si (iki el için aynı işaret), yana açma ekseni avuç
+  // normali (1,0,1)/√2 (sağ elde x ve z ters). Gevşek el: MCP/PIP/DIP bükümü serçeye doğru artar, parmaklar bitişik,
+  // başparmak işaret parmağının yanında hafif bükük (hiçbir eklem düz ya da tam bükük değildir).
   const lg = opt.leg ?? 3;
   k('upperleg01.L', [-lg, 0, 0]); k('upperleg01.R', [lg, 0, 0]);
-  // gevşek el: parmaklar avuca doğru hafif kıvrık, serçe parmağa doğru artar
   const cu = opt.curl ?? 1;
-  for (let i = 2; i <= 5; i++) for (let j = 1; j <= 3; j++) { const a = cu * (8 + 4 * (i - 2) + (j === 1 ? 0 : 6)); k(`finger${i}-${j}.L`, [-a, 0, 0]); k(`finger${i}-${j}.R`, [a, 0, 0]); }
+  const mir = (sd, r) => sd === 'L' ? r : [-r[0], r[1], -r[2]];
+  for (const sd of ['L', 'R']) {
+    k('wrist.' + sd, mir(sd, [-3, 6, -3]));
+    const flex = { 2: [14, 22, 10], 3: [18, 27, 12], 4: [23, 31, 14], 5: [28, 34, 16] };
+    const spread = { 2: -6, 3: 0, 4: 5, 5: 10 };                       // orta parmağa doğru topla
+    for (let i = 2; i <= 5; i++) for (let j = 1; j <= 3; j++) {
+      const a = cu * flex[i][j - 1], sp_ = j === 1 ? spread[i] * 0.7071 : 0;
+      k(`finger${i}-${j}.${sd}`, mir(sd, [sp_, a, sp_]));
+    }
+    k(`finger1-1.${sd}`, mir(sd, [6, 8 * cu, 10])); k(`finger1-2.${sd}`, mir(sd, [0, 12 * cu, 0])); k(`finger1-3.${sd}`, mir(sd, [0, 14 * cu, 0]));
+  }
   return h;
 }

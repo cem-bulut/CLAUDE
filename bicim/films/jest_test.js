@@ -1,0 +1,83 @@
+// Anı: tek planlık yakın çekim performans (13,5 sn, 60 fps). lib/mimik.js ile oynatılır.
+// Hikâye: Arda karşısındakini (kamera) dinliyor. Bir soru üzerine düşünür, bakışı yukarı kayar; aklına gelen
+// komik bir anıyla yüzü aydınlanır, içten güler. Gülüşü sıcak bir gülümsemeye döner; derin bir iç çeker,
+// sonra yeniden karşısındakine bakıp başını sallar.
+//   node tools/render.mjs films/ani.js --1080p -o ani.mp4
+// Plan listesi:
+//   A 0,0–5,4 sn  orta yakın, 3/4, çok yavaş yaklaşma: dinleme, kaş selamı, baş sallama, düşünme (yukarı-sol bakış).
+//   B 5,4–13,5 sn yakın, hareket üstünde kesme (fark etme → gülme): gülme, gülümseme, iç çekme, onay.
+import { createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
+import { createPerformer } from './lib/mimik.js';
+
+const FPS = 60, F = t => Math.round(t * FPS) + 1, DUR = 13.5, END = F(DUR);
+const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+export default async function jestTest(api) {
+  api.clear();
+  api.scene({ start: 1, end: END, fps: FPS, w: 1920, h: 1080, shadows: true });
+  api.world({ strength: 0.42, sky: { zenith: '#121418', horizon: '#20232a', ground: '#121212', curve: 0.8, glows: [
+    { dir: [0.75, 0.55, 0.45], color: '#fff0e0', size: 22, power: 2.0, halo: 0.05 },
+    { dir: [0.75, -0.65, 0.15], color: '#d9e4ff', size: 35, power: 0.16, halo: 0.05 },
+    { dir: [-0.7, -0.45, 0.5], color: '#ffe2c4', size: 12, power: 5.5, halo: 0.02 },
+  ] } });
+  api.post({ bloom: 0.08, bloomThreshold: 1.0, exposure: 0.0, vignette: 0.28, contrast: 1.04, grain: 0.025, dofScale: 1 });
+  api.mesh('plane', { params: { size: 20 }, color: '#2e2e30', rough: 0.9, castShadow: false });
+  api.mesh('plane', { name: 'Fon', params: { size: 6 }, p: [-1.6, 0, 2], rot: [0, 90, 0], color: '#3a3630', rough: 0.95, castShadow: false });
+  api.light('sun', { name: 'Anahtar', p: [3, 2.2, 3.2], target: [0, 0, 1.6], power: 4.5, color: '#fff0de', shadow: true, shadowSize: 1.2, sunAngle: 3 });
+
+  const h = await createRealHuman(api, { name: 'Arda' });
+  const body = h.mk('body', 2, { label: 'Deri', color: '#ffffff', rough: 0.5, maps: {} });
+  await applySkin(api, h, body, { micro: 3 });
+  addEyes(api, h);
+  addBrows(api, h, body);
+  addLashes(api, h);
+  addMouth(api, h);
+  addHair(api, h, body);
+  addPants(api, h);
+  addShirt(api, h);
+  relaxPose(api, h);
+
+  // --- Performans ---
+  // Kamera karakterin sağ önünde (−y): kameraya bakış ≈ yaw −13°.
+  const CAM = { yaw: -13, pitch: 1 };
+  const P = createPerformer(api, h, { fps: FPS, seed: 5 });
+  P.look(0, CAM);
+  // dinleme: hafif ilgi, kapalı gülümseme ipucu; kaş selamı (≈1/3 sn) ve küçük onay
+  P.expr(0.0, 'kapalı gülümseme', { amount: 0.25, onset: 0.6, hold: 2.0, offset: 0.8 });
+  P.expr(0.75, 'kaş kaldırma', { amount: 0.75, onset: 0.12, hold: 0.18, offset: 0.35, relax: 0 });
+  P.nod(1.45, { count: 2, amp: 4.5, period: 0.38 });
+  // soru: düşünme. Bakış yukarı-sola kaçar (sakkad, başı geriden gelir), dudak büzülür, tek kaş iner
+  P.look(2.55, { yaw: 24, pitch: -13 }, { head: 0.45 });
+  P.expr(2.6, 'düşünceli', { amount: 0.95, onset: 0.5, hold: 1.7, offset: 0.4 });
+  P.look(3.5, { yaw: 17, pitch: -9 }, { head: 0.45 });
+  P.look(4.15, { yaw: 21, pitch: -15 }, { head: 0.45 });
+  P.head(3.0, { roll: -3 }, 1.0, { hold: 1.0 });
+  // fark etme: kaşlar kalkar, gözler açılır, çene hafif düşer; bakış hızla karşısındakine döner
+  P.expr(4.85, 'şaşkınlık', { amount: 0.5, onset: 0.13, hold: 0.25, offset: 0.45, relax: 0.2 });
+  P.look(4.95, CAM, { head: 0.6 });
+  // içten gülme: 'ha' darbeleri, baş geriye ve yana
+  P.laugh(5.45, 1.75, { amount: 1 });
+  // gülüş sıcak gülümsemeye döner, baş hafif yana eğik
+  P.expr(7.0, 'gülümseme', { amount: 0.85, onset: 0.6, hold: 2.0, offset: 1.2 });
+  P.tilt(7.4, 4, 1.0, 1.4);
+  P.look(8.2, { yaw: -9, pitch: 3 });
+  // bakış aşağı kayar, derin iç çekme
+  P.look(9.55, { yaw: -2, pitch: 13 }, { head: 0.5 });
+  P.expr(9.6, 'üzüntü', { amount: 0.25, onset: 0.8, hold: 1.0, offset: 1.0 });
+  P.sigh(9.9, { dur: 2.3 });
+  // yeniden karşısındakine: kapalı gülümseme ve onay
+  P.look(11.75, CAM);
+  P.expr(11.85, 'kapalı gülümseme', { amount: 0.7, onset: 0.5, hold: 1.6, offset: 0.8 });
+  P.nod(12.2, { count: 2, amp: 5, period: 0.42 });
+  P.bake(0, DUR);
+  h.finish();
+
+  const C = api.camera({ name: 'Tam boy', fov: 30, p: [3.4, -1.3, 1.05], dof: { fstop: 8, focus: h.bones['eye.R'] } });
+  api.key(C, 1, { p: [3.4, -1.3, 1.05], aim: [0, 0, 0.92] });
+  const C2 = api.camera({ name: 'Bel', fov: 28, p: [1.7, -0.7, 1.35], dof: { fstop: 5, focus: h.bones['eye.R'] } });
+  api.key(C2, 1, { p: [1.7, -0.7, 1.35], aim: [0, 0, 1.25] });
+  const FR = Number(globalThis.__CAM2 || 0);
+  const C3 = api.camera({ name: 'El', fov: 20, p: [0.9, -0.85, 0.95], dof: { fstop: 8, focus: h.bones['wrist.R'] } }); api.key(C3, 1, { p: [0.9, -0.85, 0.95], aim: [0.1, -0.2, 0.92] });
+  api.cut(1, C3); api.cut(3, C); api.cut(5, C2); api.cut(7, C3);
+  api.done({ label: 'Jest testi' });
+}

@@ -4,8 +4,10 @@
 // sonra yeniden karşısındakine bakıp başını sallar.
 //   node tools/render.mjs films/ani.js --1080p -o ani.mp4
 // Plan listesi:
-//   A 0,0–5,4 sn  orta yakın, 3/4, çok yavaş yaklaşma: dinleme, kaş selamı, baş sallama, düşünme (yukarı-sol bakış).
-//   B 5,4–13,5 sn yakın, hareket üstünde kesme (fark etme → gülme): gülme, gülümseme, iç çekme, onay.
+//   A 0,0–4,6 sn  tam boy, 3/4, yavaş yaklaşma: dinleme, ağırlık aktarımı, kaş selamı, baş sallama.
+//   B 4,6–9,0 sn  bel planı: düşünme (yukarı-sol bakış), fark etme, içten gülme (omuz ve kollar sallanır).
+//   C 9,0–13,5 sn yakın: sıcak gülümseme, iç çekme, onay.
+// Hareket: lib/mimik.js (min-jerk geçişler, zincir yayları, ters sarkaç salınımı, contrapposto, kol sarkacı).
 import { createRealHuman, applySkin, addEyes, addBrows, addLashes, addHair, addShirt, addPants, addMouth, relaxPose } from './lib/gercek.js';
 import { createPerformer } from './lib/mimik.js';
 
@@ -23,7 +25,7 @@ export default async function ani(api) {
   api.post({ bloom: 0.08, bloomThreshold: 1.0, exposure: 0.0, vignette: 0.28, contrast: 1.04, grain: 0.025, dofScale: 1 });
   api.mesh('plane', { params: { size: 20 }, color: '#2e2e30', rough: 0.9, castShadow: false });
   api.mesh('plane', { name: 'Fon', params: { size: 6 }, p: [-1.6, 0, 2], rot: [0, 90, 0], color: '#3a3630', rough: 0.95, castShadow: false });
-  api.light('sun', { name: 'Anahtar', p: [3, 2.2, 3.2], target: [0, 0, 1.6], power: 4.5, color: '#fff0de', shadow: true, shadowSize: 0.8, sunAngle: 3 });
+  api.light('sun', { name: 'Anahtar', p: [3, 2.2, 3.2], target: [0, 0, 1.0], power: 4.5, color: '#fff0de', shadow: true, shadowSize: 1.3, sunAngle: 3 });
 
   const h = await createRealHuman(api, { name: 'Arda' });
   const body = h.mk('body', 2, { label: 'Deri', color: '#ffffff', rough: 0.5, maps: {} });
@@ -42,6 +44,7 @@ export default async function ani(api) {
   const CAM = { yaw: -13, pitch: 1 };
   const P = createPerformer(api, h, { fps: FPS, seed: 5 });
   P.look(0, CAM);
+  P.shift(1.6, -0.85, { dur: 1.6 });            // ağırlığı sağ bacağa aktarır (tam boy planında görünür)
   // dinleme: hafif ilgi, kapalı gülümseme ipucu; kaş selamı (≈1/3 sn) ve küçük onay
   P.expr(0.0, 'kapalı gülümseme', { amount: 0.25, onset: 0.6, hold: 2.0, offset: 0.8 });
   P.expr(0.75, 'kaş kaldırma', { amount: 0.75, onset: 0.12, hold: 0.18, offset: 0.35, relax: 0 });
@@ -74,10 +77,12 @@ export default async function ani(api) {
 
   // --- Kameralar ---
   const dof = { fstop: 4.5, focus: h.bones['eye.R'] };
-  const A = api.camera({ name: 'A orta yakın', fov: 24, p: [1.02, -0.58, 1.565], dof });
-  for (let f = 1; f <= F(5.6); f += 10) { const u = ss(0, 5.6, (f - 1) / FPS); api.key(A, f, { p: [1.02 - 0.10 * u, -0.58 + 0.06 * u, 1.565 + 0.02 * u], aim: [0.05, 0.02, 1.59 + 0.005 * u] }); }
-  const B = api.camera({ name: 'B yakın', fov: 27, p: [0.68, -0.27, 1.63], dof });
-  for (let f = F(5.3); f <= END; f += 10) { const u = ss(5.3, DUR, (f - 1) / FPS); api.key(B, f, { p: [0.68 - 0.05 * u, -0.27 + 0.03 * u, 1.63 + 0.002 * Math.sin(f * 0.04)], aim: [0.05, 0.0, 1.600 + 0.003 * u] }); }
-  api.cut(1, A); api.cut(F(5.4), B);
+  const A = api.camera({ name: 'A tam boy', fov: 33, p: [3.3, -1.55, 1.15], dof: { fstop: 8, focus: h.bones['eye.R'] } });
+  for (let f = 1; f <= F(4.8); f += 10) { const u = ss(0, 4.8, (f - 1) / FPS); api.key(A, f, { p: [3.3 - 0.35 * u, -1.55 + 0.16 * u, 1.15 + 0.03 * u], aim: [0.02, 0.0, 0.93 + 0.04 * u] }); }
+  const B = api.camera({ name: 'B bel', fov: 26, p: [1.55, -0.78, 1.42], dof });
+  for (let f = F(4.5); f <= F(9.2); f += 10) { const u = ss(4.5, 9.2, (f - 1) / FPS); api.key(B, f, { p: [1.55 - 0.12 * u, -0.78 + 0.07 * u, 1.42 + 0.02 * u], aim: [0.04, 0.0, 1.38 + 0.03 * u] }); }
+  const C = api.camera({ name: 'C yakın', fov: 27, p: [0.68, -0.27, 1.63], dof });
+  for (let f = F(8.9); f <= END; f += 10) { const u = ss(8.9, DUR, (f - 1) / FPS); api.key(C, f, { p: [0.68 - 0.05 * u, -0.27 + 0.03 * u, 1.63 + 0.002 * Math.sin(f * 0.04)], aim: [0.05, 0.0, 1.600 + 0.003 * u] }); }
+  api.cut(1, A); api.cut(F(4.6), B); api.cut(F(9.0), C);
   api.done({ label: 'Anı' });
 }

@@ -22,7 +22,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/bakis.js`: **en gerçekçi insan** (`lib/gercek.js` + `lib/deri.js`, MakeHuman CC0 tabanı): pişirilmiş deri,
   saç telleri, giysi, kırpma/sakkad/göz-baş eşgüdümü, ifade şekilleri. Test: `films/gercek_test.js` (12 kare).
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
-  Dişler, ifade kırışıklıkları, Kajiya-Kay saç. Yeni insan performansı için buradan başlayın.
+  Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
+  Yeni insan performansı için buradan başlayın. Tam boy/el testi: `films/jest_test.js` (kare 1 el, 3 tam boy, 5 bel).
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -108,6 +109,16 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Dişler eklenince temel ağın dudak aralığından beyaz çizgi görünür: dinlenmede `mouth-compression`
   + `mouth-elevation` + küçük negatif `mouth-open` (`mimik.js` `REST`).
 - İfadeleri asla simetrik ve eşzamanlı anahtarlamayın; `mimik.js` zarfını ve `@L/@R` şekillerini kullanın.
+- **Robotik hareket**: geçişlerde `smoothstep` değil minimum sarsıntı (10t³−15t⁴+6t⁵) kullanın. Hiçbir eklem
+  tamamen durmasın (1/f gürültü). Zincirleri ayrı frekanslı yaylardan geçirin (`mimik.js`). Açı eğrilerini
+  çizerek (matplotlib) düz platoları ve ivme sıçramalarını arayın.
+- MakeHuman dinlenme pozunda el ileri-aşağı bakar: parmak bükme ekseni **Y**'dir, X değil (X'te pençe olur).
+- `sd.interp(kaba)` çizim köşesi sırasıyla döner. İnce ağ (`sd.fine`, `sd.disp`) için `sd.interp(kaba, true)`
+  kullanın; karıştırılırsa kumaşta kapitone kabarcıklar çıkar.
+- Kumaş örgüsü gibi ince periyodik kabartılar piksel ölçüsüne yaklaşınca moiré yapar. `fwidth` ile erken söndürün.
+- Yüz maskelerini kaba ağdan ölçüp alt bölümlenmiş ağda kullanmayın: Catmull–Clark kapak kenarını ≈4 mm kaydırır.
+  Maskeyi renkli halkalarla boyayıp doğrulayın.
+- Giysi yakasını eksene hizalı bir şeritle değil, boyun çevresinde kapalı eğriyle kesin.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri

@@ -313,6 +313,55 @@ ifadeler simetrik, eşzamanlı ve donuktur; bu, tekinsiz vadinin en hızlı teti
   bandı. Alt kemer ve dil çene ekleminde (kulak önü) dönen çeneyi izler: dil çeneyle dönmezse ağız açılınca
   dışarı taşar.
 
+## 13. Akışkan insan hareketi ve tüm vücut gerçekçiliği (`films/lib/mimik.js` gövde katmanı)
+
+"Robotik" görünüm teşhisi (Anı filminin ilk sürümünün açı eğrileri çizilerek yapıldı):
+- Geçişler `smoothstep` (3t²−2t³) ileydi: hız sürekli ama **ivme başta ve sonda sıçrıyor**. Göz bunu "motor
+  çalıştı/durdu" diye okur. Çözüm: **minimum sarsıntı** eğrisi 10t³−15t⁴+6t⁵ (Flash & Hogan 1985). Hız çan
+  biçimli, tepe/ortalama hız oranı ≈1,875; ölçülen uzanma hareketleri ≈1,75.
+- Baş hareketler arasında **tamamen duruyordu**. Gerçek baş, konuşurken karelerin ≈%90'ında hareket halindedir.
+  Çözüm: 1/f (pembe) gürültü; baş yaw ≈1,6°, pitch ≈1,1°, roll ≈0,9°, 0,1–1 Hz.
+- Boyun, baş ve gövde **tek çubuk gibi aynı anda** dönüyordu. Çözüm: her eklem kendi yayıyla
+  (x'' = ω²(hedef−x) − 2ζωx') hedefi izler. Frekans aşağıdan yukarı artar: omurga ≈1 Hz, boyun 1,5–2,3 Hz,
+  baş 2,7 Hz (ζ 0,6–0,9). Sonuç: kalçadan başa sırayla kırılma, üst üste binen hareket, hafif taşma ve yerleşme.
+  Bunlar elle anahtarlanmaz, fizikten kendiliğinden çıkar.
+- Kalça, bacak ve kollar **hiç kıpırdamıyordu**.
+
+Tüm vücut katmanı:
+- **Ayakta salınım**: vücut ayak bileğinden ters sarkaç gibi salınır (ağırlık merkezi 0–0,5 Hz, düzeltmeler
+  0,5–5 Hz). Kök ±6 mm öne-arkaya, ±4,5 mm yana kayar; omurga eğilmenin bir kısmını telafi eder (kalça stratejisi).
+- **Ağırlık aktarımı (contrapposto)**: taşıyan kalça ≈2,4° yukarı ve ≈4 cm yana; omuzlar ters eğilir (omurga
+  −1,5× pelvis eğimi); serbest diz bükülür, serbest ayak biraz önde. Kendiliğinden 6–11 sn'de bir taraf
+  değiştirir; `P.shift(t, ±1)` ile elle de verilir.
+- **Bacak IK'sı**: ayak bilekleri yerde sabit, kalça bilinen konumda. Bacağın önden ve yandan gereken açısı
+  hesaplanır; boy açığı diz bükümüne çevrilir (eşit iki parça: diz = 2a, uyluk = −a, a = acos(boy/L)).
+  Dizler hiç tam kilitlenmez (≈5°). Ayak uçları 7° dışa döner.
+- **Kollar sarkaçtır**: kolun dünya açısı düşük frekanslı, az sönümlü (≈1 Hz, ζ≈0,25) bir yaydır. Gövde dönünce
+  kol önce dünyada kalır (atalet), sonra sallanıp yerleşir. Gülmede kollar kendiliğinden titreşir.
+- **Nefes** düzensiz (dönem ≈4,2 sn ±%12): göğüs ve köprücük kalkar, baş hafifçe izler.
+- **Baş sallama** asimetrik: iniş kısa (%40), kalkış uzun (%60). Yay sönümüyle 2. darbe küçülür.
+- **Omuz kemeri**: kol kaldırmada ≈2:1 kol-kürek oranı (Inman). Bu filmde kollar aşağıda olduğu için köprücük
+  yalnız nefes, gülme ve silkme ile oynar.
+
+Tüm vücutta bulunan gerçekçilik dışı ayrıntılar ve çözümleri:
+- **Simetrik manken duruşu** (ayaklar 39 cm açık, iki bacak eşit yüklü) → contrapposto ve kalça genişliğinde ayaklar.
+- **Pençe eller**: parmaklar dünya X ekseninde döndürülüyordu. Oysa dinlenmede el ileri-aşağı bakar ve bükme
+  ekseni Y'dir. Gevşek el: MCP 14–28°, PIP 22–34°, DIP 10–16°, serçeye doğru artar. Parmaklar bitişik,
+  başparmak işaret parmağının yanında. Sağ elde X ve Z ters (ayna).
+- **Tişört**:
+  - Düzenli yatay halka kıvrımları ve renk çizgileri yapay görünüyordu → yerçekimiyle sarkan, z'de uzatılmış
+    yumuşak sırt gürültüsü.
+  - Kapitone kabarcıklar: kaba→ince veri taşıma sırası hatası; ayrıca ofset yüzey büyütmesine karşı normaller yumuşatıldı.
+  - Örgü kabartısında moiré → ilmek, piksel ölçüsüne inince söner.
+  - Yanlarda basamaklı yaka → boyun çevresinde kapalı U eğrisi.
+  - Kolda dar kumaş.
+- **Göz**:
+  - İç köşede pembe karünkül ve alt kapakta ıslak iç kenar (pürüzlülük 0,16, keskin parlama).
+  - Alt bölümleme kapak kenarını göz merkezinden ≈4 mm dışarı iter; maskeler ince ağa göre ölçülmeli.
+- **Burun**: aşağı bakan burun deliği iç yüzeyleri koyu, burun kanatları kızarık, burun ucu yağlı (düşük pürüzlülük).
+- **Kulak**: ince ve kanlı olduğu için daha kırmızı.
+- **Dişler**: her dişe ±3° dönme, ±0,25 mm kemer sapması, ±0,25 mm boy farkı; köpek dişleri daha sarı, diş başına ton.
+
 ## Kaynaklar
 
 - Blender Kılavuzu — F-Curves: <https://docs.blender.org/manual/en/2.90/editors/graph_editor/fcurves/introduction.html>, <https://docs.blender.org/manual/en/3.3/editors/graph_editor/fcurves/properties.html>
@@ -350,3 +399,9 @@ ifadeler simetrik, eşzamanlı ve donuktur; bu, tekinsiz vadinin en hızlı teti
 - K. Schmidt vd., poz verilmiş ve kendiliğinden gülümsemelerin zamanlaması: <https://sites.pitt.edu/~kschmidt/schmidt06DS.pdf>, <https://ri.cmu.edu/?p=8877>
 - İfade asimetrisi ve başlangıç yanı: <https://pmc.ncbi.nlm.nih.gov/articles/PMC2668537>, <https://pages.ucsd.edu/~pwinkielman/carr-korb-niedenthal-winkielman-JESP.pdf>
 - Gülmenin ritmi (≈5 Hz "ha" darbeleri): <https://Ibug.Doc.Ic.Ac.Uk/media/uploads/documents/shortintrotolaughter.pdf>, <https://www.coli.uni-saarland.de/~trouvain/trouvain_2003_icphs.pdf>
+- T. Flash, N. Hogan, "The coordination of arm movements" (minimum sarsıntı), J. Neurosci. 1985: <https://dspace.mit.edu/entities/publication/3712953d-26df-40cd-b6b7-fa7311b38f72>, açıklamalı defter: <https://nbviewer.jupyter.org/github/demotu/BMC/blob/master/notebooks/MinimumJerkHypothesis.ipynb>
+- Ayakta duruş salınımı frekans bantları: <https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4393163/>, <https://pmc.ncbi.nlm.nih.gov/articles/PMC8989851>
+- Konuşmada baş hareketi kinematiği (Hadar vd.; dinleyici başı sallama): <https://pmc.ncbi.nlm.nih.gov/articles/PMC7054373>, <https://arxiv.org/pdf/2607.12329>
+- Yay-sönümleyici ile ikincil hareket ve eklemlerin sırayla kırılması: <https://par.nsf.gov//servlets/purl/10437993>, <https://isicazy.myblog.arts.ac.uk/?p=55>, <https://pixl.cs.princeton.edu/pubs/Willett_2017_SMF/paper.pdf>
+- Kol-kürek ritmi (2:1): <https://www.physio-pedia.com/Scapulohumeral_Rhythm>, <https://pmc.ncbi.nlm.nih.gov/articles/PMC3377910>
+- Doğrusal karışım derilemenin hacim kaybı ve çift dördey çözümü: <https://www.cs.utah.edu/~ladislav/kavan07skinning/kavan07skinning.pdf>, <https://la.disneyresearch.com/wp-content/uploads/Real-time-Skeletal-Skinning-with-Optimized-Centers-of-Rotation-Paper.pdf>
