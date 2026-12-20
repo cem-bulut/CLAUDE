@@ -24,7 +24,7 @@ export default async function ani(api) {
   ] } });
   api.post({ bloom: 0.08, bloomThreshold: 1.0, exposure: 0.0, vignette: 0.28, contrast: 1.04, grain: 0.025, dofScale: 1 });
   api.mesh('plane', { params: { size: 20 }, color: '#2e2e30', rough: 0.9, castShadow: false });
-  api.mesh('plane', { name: 'Fon', params: { size: 6 }, p: [-1.6, 0, 2], rot: [0, 90, 0], color: '#3a3630', rough: 0.95, castShadow: false });
+  api.mesh('plane', { name: 'Fon', params: { size: 16 }, p: [-1.6, 0, 3], rot: [0, 90, 0], color: '#3a3630', rough: 0.95, castShadow: false });
   api.light('sun', { name: 'Anahtar', p: [3, 2.2, 3.2], target: [0, 0, 1.0], power: 4.5, color: '#fff0de', shadow: true, shadowSize: 1.3, sunAngle: 3 });
 
   const h = await createRealHuman(api, { name: 'Arda' });
