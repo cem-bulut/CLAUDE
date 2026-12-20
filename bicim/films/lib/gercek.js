@@ -507,6 +507,12 @@ export function addEyes(api, h, opt = {}) {
 const sm_ = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix_ = (a, b, t) => a + (b - a) * t;
 const deg_ = r => r * 180 / Math.PI;
+export function browShape(y, EZ) {
+  const t = Math.max(0, Math.min(1, (y - 0.0105) / 0.052));
+  const zc = EZ + 0.0160 + 0.0050 * Math.sin(Math.PI * Math.pow(t, 0.75)) - 0.0032 * t;
+  const hw = t < 0.5 ? mix_(0.0056, 0.0043, t / 0.5) : mix_(0.0043, 0.0016, Math.pow((t - 0.5) / 0.5, 1.3));
+  return { t, zc, hw };
+}
 export function jsMasks(L) {
   const EZ = L.eyeL[2];
   const scalpLine = (x, y) => {
@@ -516,22 +522,25 @@ export function jsMasks(L) {
     H = mix_(H, EZ - 0.014, sm_(58, 80, a));
     H = mix_(H, EZ + 0.030, sm_(84, 94, a));
     H = mix_(H, EZ - 0.030, sm_(100, 118, a));
-    H = mix_(H, EZ - 0.100, sm_(120, 165, a));
+    H = mix_(H, EZ - 0.095, sm_(112, 170, a));
     return H;
   };
   const ell = (p, c, r, soft) => { const q = Math.hypot((p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]); return 1 - sm_(1 - soft, 1 + soft, q); };
   const ear = p => ell(p, [L.earL[0] - 0.016, Math.sign(p[1]) * (L.earL[1] - 0.010), L.earL[2] - 0.002], [0.020, 0.020, 0.033], 0.2);
   const earBox = p => sm_(0.066, 0.072, Math.abs(p[1])) * sm_(L.earL[0] - 0.045, L.earL[0] - 0.035, p[0]) * (1 - sm_(L.earL[0] + 0.005, L.earL[0] + 0.015, p[0])) * (1 - sm_(L.earL[2] + 0.040, L.earL[2] + 0.050, p[2]));
   // saç çizgisi düzensiz ve yumuşak: ≈1 cm boyunca seyrelir (tek tek ince teller), çizgi gürültüyle dalgalanır
-  const scalp = p => p[2] < EZ - 0.12 ? 0 : sm_(-0.003, 0.011, p[2] - scalpLine(p[0], p[1]) + 0.004 * vnoise3(p[0] * 160, p[1] * 160, p[2] * 160) + 0.002 * vnoise3(p[0] * 600, p[1] * 600, p[2] * 600)) * (1 - ear(p)) * (1 - earBox(p));
+  // ense ve kulak arkası: kademeli kısaltma (fade) için geçiş ≈3,5 cm'e genişler
+  const backA = p => sm_(105, 150, deg_(Math.atan2(Math.abs(p[1]), p[0] - 0.035)));
+  const scalp = p => p[2] < EZ - 0.12 ? 0 : sm_(-0.003, mix_(0.011, 0.036, backA(p)), p[2] - scalpLine(p[0], p[1]) + 0.004 * vnoise3(p[0] * 160, p[1] * 160, p[2] * 160) + 0.002 * vnoise3(p[0] * 600, p[1] * 600, p[2] * 600)) * (1 - ear(p)) * (1 - earBox(p));
+  // Kaş biçimi (erkek): baş burun kökü hizasında (|y|≈1,1 cm) geniş ve küt, tepe ≈2/3'te, kuyruk dış göz köşesinin
+  // ≈1,4 cm dışında incelerek biter. Kenarlar gürültüyle düzensiz (gerçek kaşın sınırı çizgi değildir).
   const brow = p => {
-    const y = Math.abs(p[1]); if (p[0] < 0.08 || y < 0.006 || y > 0.068) return 0;
-    const t = Math.max(0, Math.min(1, (y - 0.008) / 0.058));
-    const zc = EZ + 0.0155 + 0.0055 * Math.sin(Math.PI * Math.pow(t, 0.8)) - 0.004 * t;
-    const hw = mix_(0.0062, 0.0022, t);
-    return (1 - sm_(hw * 0.7, hw * 1.2, Math.abs(p[2] - zc))) * sm_(0, 0.08, t) * (1 - sm_(0.92, 1, t));
+    const y = Math.abs(p[1]); if (p[0] < 0.08 || y < 0.008 || y > 0.066) return 0;
+    const { t, zc, hw } = browShape(y, EZ);
+    const nz = 0.0009 * vnoise3(p[0] * 700, p[1] * 700, p[2] * 700);
+    return (1 - sm_(hw * 0.55, hw * 1.35, Math.abs(p[2] - zc) + nz)) * sm_(0, 0.07, t) * (1 - sm_(0.9, 1, t));
   };
-  return { scalp, scalpLine, brow, ear, EZ };
+  return { scalp, scalpLine, brow, ear, EZ, backA };
 }
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 // Tutarlı (konuma bağlı) yumuşak gürültü
@@ -694,32 +703,35 @@ const srgbLin = c => c.map(x => Math.pow(x / 255, 2.2));
 const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const tangentOf = (d, n) => { const k = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]; return nrm3([d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]]); };
 
-/** Kaşlar: maskeye göre kök örnekleme, iç uçta dik, ortada yana, dış uçta aşağı yatan kıllar. */
+/** Kaşlar: maskeye göre kök örnekleme. Kıl yönü (dermatoloji ve tıraş tasvirleri): başta dik ve hafif dışa, gövdede
+ *  üst kenardakiler yana-aşağı, alt kenardakiler yana-yukarı yatıp ortada birleşir (balıksırtı), kuyrukta aşağı.
+ *  Baştaki kıllar deriden kalkık durur, gövdedekiler yatıktır. Rengi saçla aynı aileden, tek tek kıllar ton değiştirir. */
 export function addBrows(api, h, part, opt = {}) {
-  const Mk = jsMasks(h.L), R = rng(opt.seed ?? 21);
-  const base = srgbLin(opt.color || [34, 23, 17]);
-  const roots = sampleRoots(h, part, opt.count ?? 2800, p => Mk.brow(p), 11);
+  const Mk = jsMasks(h.L), R = rng(opt.seed ?? 21), EZ = h.L.eyeL[2];
+  const base = srgbLin(opt.color || [30, 20, 14]);
+  const roots = sampleRoots(h, part, opt.count ?? 4600, p => Mk.brow(p), 11);
   const strands = roots.map(r => {
-    const s = Math.sign(r.p[1]), t = Math.max(0, Math.min(1, (Math.abs(r.p[1]) - 0.008) / 0.058));
-    let a = t < 0.18 ? mix_(62, 30, t / 0.18) : t < 0.65 ? mix_(38, 12, (t - 0.18) / 0.47) : mix_(12, -28, (t - 0.65) / 0.35);
-    // üst kenardakiler aşağı, alt kenardakiler yukarı yatar (kaş ortasında birleşir)
-    const zc = h.L.eyeL[2] + 0.0155 + 0.0055 * Math.sin(Math.PI * Math.pow(t, 0.8)) - 0.004 * t;
-    a += (r.p[2] > zc ? -14 : 10) * (t > 0.15 ? 1 : 0.3) + (R() - 0.5) * 22;
+    const s = Math.sign(r.p[1]), { t, zc, hw } = browShape(Math.abs(r.p[1]), EZ);
+    const v = Math.max(-1, Math.min(1, (r.p[2] - zc) / hw));             // −1 alt kenar … +1 üst kenar
+    const head = 1 - sm_(0.08, 0.24, t);
+    let a = mix_(mix_(32, -8, sm_(0.2, 0.95, t)) - 16 * v, 78 - 10 * t, head);   // ° (0: yana, 90: yukarı)
+    a += (R() - 0.5) * (head > 0.5 ? 18 : 14);
     const ar = a * Math.PI / 180;
     const d = tangentOf([0, s * Math.cos(ar), Math.sin(ar)], r.n);
-    const L = (t < 0.2 ? 0.0042 : 0.0068 - 0.0025 * t) * (0.7 + 0.5 * R());
-    const curl = (R() - 0.3) * 0.25;
+    const L = mix_(mix_(0.0072, 0.0050, t), 0.0055, head) * (0.65 + 0.55 * R());
+    const curl = (R() - 0.35) * 0.3;
+    const stand = mix_(0.10, 0.32, head) * (0.6 + 0.8 * R());           // kalkıklık (L'ye oranla)
     const pts = [], w = [];
     const side = nrm3([d[1] * r.n[2] - d[2] * r.n[1], d[2] * r.n[0] - d[0] * r.n[2], d[0] * r.n[1] - d[1] * r.n[0]]);
-    for (let k = 0; k <= 5; k++) {
-      const u = k / 5, lift = 0.00020 * Math.sin(Math.PI * Math.min(1, u * 1.2)) + 0.00006 - 0.00012 * u * u;
+    for (let k = 0; k <= 6; k++) {
+      const u = k / 6, lift = L * stand * Math.sin(Math.PI * 0.5 * Math.min(1, u * 1.6)) * (1 - 0.55 * u * u) + 0.00005;
       pts.push([0, 1, 2].map(j => r.p[j] + d[j] * L * u + side[j] * curl * L * u * u + r.n[j] * lift));
-      w.push(0.00012 * (1 - 0.65 * u));
+      w.push(0.000105 * (1 - 0.7 * u));
     }
-    const v = 0.75 + 0.5 * R();
-    return { pts, w, n: r.n, root: r.root, col: base.map(x => x * v) };
+    const tone = 0.7 + 0.6 * R(), light = R() < 0.08 ? 1.9 : 1;
+    return { pts, w, n: r.n, root: r.root, col: base.map(x => x * tone * light) };
   });
-  return strandMesh(api, h, strands, { name: `${h.name} Kaşlar`, color: '#ffffff', vertexColors: true, rough: 1, specular: 0.02, castShadow: true, hair: { spec1: 0.002, spec2: 0.15, tipFade: 0.6 } });
+  return strandMesh(api, h, strands, { name: `${h.name} Kaşlar`, color: '#ffffff', vertexColors: true, rough: 1, specular: 0.02, castShadow: true, hair: { spec1: 0.0015, spec2: 0.10, tipFade: 0.5 } });
 }
 
 /** Kirpikler: MakeHuman kirpik kartlarının (5 × n ızgara) eğrisini izler; kırpmayla kapakla birlikte iner. */
@@ -1022,6 +1034,9 @@ export function addHair(api, h, part, opt = {}) {
     d = nrm3([d[0] * (1 - front) - 0.25 * front, d[1] * (1 - front) - 0.75 * front * (opt.part ?? 1), d[2] * (1 - front) + 0.65 * front]);
     // saç çizgisinde teller kısa ve ince (bebek tüyü)
     const edge = 1 - sm_(0.30, 0.75, Mk.scalp(p0)); L *= 1 - 0.55 * edge;
+    // ense kademesi: saç çizgisine yaklaştıkça çok kısa ve kafaya yatık (makine izi gibi), sert perde oluşmaz
+    const bk = Mk.backA(p0), fade = bk * (1 - sm_(0.15, 0.95, Mk.scalp(p0)));
+    L *= 1 - 0.8 * fade;
     const sideW = sm_(0.05, 0.075, Math.abs(p0[1])) * (1 - zt);
     d = nrm3([d[0] * (1 - sideW) - 0.35 * sideW, d[1] * (1 - sideW), d[2] * (1 - sideW) - 1.0 * sideW]);
     // tutarlı gürültü (tutamlar)
@@ -1029,7 +1044,7 @@ export function addHair(api, h, part, opt = {}) {
     const nx = vnoise3(p0[0] * s1, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 9, p0[1] * s2, p0[2] * s2) * 0.25;
     const ny = vnoise3(p0[0] * s1 + 31, p0[1] * s1, p0[2] * s1) * 0.55 + vnoise3(p0[0] * s2 + 17, p0[1] * s2, p0[2] * s2) * 0.25;
     d = tangentOf([d[0] + nx * 0.5 + (R() - 0.5) * 0.18, d[1] + ny * 0.5 + (R() - 0.5) * 0.18, d[2] + (nx - ny) * 0.3], n);
-    const r0 = er(p0), vol = L * (0.16 + 0.14 * R()) * (opt.volume ?? 1) * (0.5 + 0.5 * zt) * (0.3 + 0.7 * sm_(0.3, 0.9, Mk.scalp(p0)));
+    const r0 = er(p0), vol = L * (0.16 + 0.14 * R()) * (opt.volume ?? 1) * (0.5 + 0.5 * zt) * (0.3 + 0.7 * sm_(0.3, 0.9, Mk.scalp(p0))) * (1 - 0.85 * fade);
     const SEG = 8, pts = [], w = [];
     let p = p0.slice(), dir = d.slice();
     const step = L / SEG;
@@ -1135,7 +1150,7 @@ export function addShirt(api, h, opt = {}) {
   const f = x => x.toFixed(4);
   const part = garment(api, h, {
     label: 'Tişört', color: opt.color || '#33433b', sheenColor: opt.sheenColor || '#93a89c',
-    keep: p => p[2] > 0.84 && !(Math.abs(p[1]) < 0.06 && p[2] > 1.53) && !(Math.abs(p[1]) > 0.30) && !(p[2] < 0.97 && Math.abs(p[1]) < 0.03 && p[2] < 0.90),
+    keep: p => p[2] > 0.84 && !(Math.abs(p[1]) < 0.06 && p[2] > 1.53) && !(Math.abs(p[1]) > 0.40) && !(p[2] < 0.97 && Math.abs(p[1]) < 0.03 && p[2] < 0.90),
     // gövdede göğüsten aşağı açılan bolluk; kolda dar (kol ağırlığı am[1]), kol ağzına doğru hafif açılma
     loose: (p, am) => { const aw = Math.min(1, am[1]); const body = (opt.loose ?? 0.0035) + 0.014 * sm_(1.15, 0.92, p[2]);
       const sleeve = 0.0028 + 0.0045 * sm_(0.04, 0.16, am[0] / Math.max(aw, 1e-3)); return mix_(body, sleeve, sm_(0.25, 0.75, aw)); },
@@ -1187,7 +1202,8 @@ export function addPants(api, h, opt = {}) {
   const part = garment(api, h, {
     label: 'Pantolon', color: opt.color || '#1f2a3a', sheen: 0.3, sheenColor: '#55637a', rough: 0.85,
     keep: p => p[2] < 1.02 && p[2] > 0.05,
-    loose: p => (opt.loose ?? 0.004) + 0.008 * sm_(0.7, 0.3, p[2]),
+    // düz paça: kumaş uyluğun en geniş yerinden aşağı tüp gibi iner, baldırı ve bileği izlemez (bolluk aşağı doğru artar)
+    loose: p => (opt.loose ?? 0.005) + 0.009 * sm_(0.78, 0.52, p[2]) + 0.014 * sm_(0.46, 0.14, p[2]),
     disp: (x, y, z) => { const r = (a, b, c) => { const n = vnoise3(a, b, c); return 1 - n * n; };
       return sm_(0.99, 0.90, z) * (0.0018 * vnoise3(x * 15, y * 15, z * 6) + 0.0020 * (r(x * 10, y * 18, z * 2.5) - 0.75))
         + 0.0018 * (r(x * 18 + 2, y * 18, z * 18) - 0.75) * (sm_(0.60, 0.50, z) * sm_(0.38, 0.45, z) + sm_(0.22, 0.10, z)); },
@@ -1202,26 +1218,68 @@ export function addPants(api, h, opt = {}) {
 /** Duruş: kollar aşağı, hafif dirsek bükümü (A-pozundan). */
 export function relaxPose(api, h, f = 1, opt = {}) {
   const k = (n, r) => api.key(h.bones[n], f, { rot: r });
-  const a = opt.arm ?? 34, el = opt.elbow ?? 14;
-  k('upperarm01.L', [-a, 4, 0]); k('upperarm01.R', [a, 4, 0]);
+  const a = opt.arm ?? 34, el = opt.elbow ?? 6, fw = opt.armFwd ?? 7;
+  k('upperarm01.L', [-a, fw, 0]); k('upperarm01.R', [a, fw, 0]);
   k('lowerarm01.L', [0, el, 0]); k('lowerarm01.R', [0, el, 0]);
+  // ön kol dönüşü (lowerarm02 kendi ekseninde): ayakta gevşek kolda avuç uyluğa bakar
+  const tw = opt.twist ?? 40;
+  for (const [sd, sg] of [['L', 1], ['R', -1]]) {
+    const b = h.A.bones.find(x => x.name === 'lowerarm02.' + sd), d = b.tail.map((x, i) => x - b.head[i]), l = Math.hypot(...d);
+    const q = new api.THREE.Quaternion().setFromAxisAngle(new api.THREE.Vector3(d[0] / l, d[1] / l, d[2] / l), sg * tw * Math.PI / 180);
+    const e = new api.THREE.Euler().setFromQuaternion(q, 'XYZ'); k('lowerarm02.' + sd, [e.x, e.y, e.z].map(x => x * 180 / Math.PI));
+  }
   k('clavicle.L', [-4, 0, 0]); k('clavicle.R', [4, 0, 0]);
-  // Dinlenmede el ileri-aşağı bakar: parmak bükme ekseni dünya Y'si (iki el için aynı işaret), yana açma ekseni avuç
-  // normali (1,0,1)/√2 (sağ elde x ve z ters). Gevşek el: MCP/PIP/DIP bükümü serçeye doğru artar, parmaklar bitişik,
-  // başparmak işaret parmağının yanında hafif bükük (hiçbir eklem düz ya da tam bükük değildir).
   const lg = opt.leg ?? 3;
   k('upperleg01.L', [-lg, 0, 0]); k('upperleg01.R', [lg, 0, 0]);
-  const cu = opt.curl ?? 1;
-  const mir = (sd, r) => sd === 'L' ? r : [-r[0], r[1], -r[2]];
-  for (const sd of ['L', 'R']) {
-    k('wrist.' + sd, mir(sd, [-3, 6, -3]));
-    const flex = { 2: [14, 22, 10], 3: [18, 27, 12], 4: [23, 31, 14], 5: [28, 34, 16] };
-    const spread = { 2: -6, 3: 0, 4: 5, 5: 10 };                       // orta parmağa doğru topla
-    for (let i = 2; i <= 5; i++) for (let j = 1; j <= 3; j++) {
-      const a = cu * flex[i][j - 1], sp_ = j === 1 ? spread[i] * 0.7071 : 0;
-      k(`finger${i}-${j}.${sd}`, mir(sd, [sp_, a, sp_]));
-    }
-    k(`finger1-1.${sd}`, mir(sd, [6, 8 * cu, 10])); k(`finger1-2.${sd}`, mir(sd, [0, 12 * cu, 0])); k(`finger1-3.${sd}`, mir(sd, [0, 14 * cu, 0]));
-  }
+  handPose(api, h, f, opt.hand || {});
   return h;
+}
+
+// ---------------------------------------------------------------------------------------------
+// El pozu: her parmağın bükme ekseni kendi dinlenme kemiğinden hesaplanır (eksen = parmak yönü × avuç normali),
+// yana açma avuç normali çevresinde. Kemiklerin dinlenme dönüşü birim olduğundan dinlenmedeki dünya ekseni
+// yerel eksendir. Gevşek el (Lee & Jung; el muayenesi kaynakları): bükümün çoğu MCP'de (≈30–50°, işaretten
+// serçeye artan "kaskad"), PIP orta, DIP az; parmaklar bitişik (MakeHuman dinlenmesindeki ≈27° yelpaze kapanır),
+// başparmak işaret parmağının yanında hafif bükük. Değerler kısmidir: {mcp:[4], pip:[4], dip:[4], fan:[4] (°),
+// thumb:[cmc, mp, ip], curl: çarpan}.
+const HAND_RELAX = { mcp: [16, 20, 25, 30], pip: [14, 19, 23, 27], dip: [5, 7, 9, 11], fan: [5, 1, -2, -5], thumb: [6, 10, 12], thumbAdd: 16 };
+export function handFrame(h, sd) {
+  const B = h.A.bones, bn = n => B.find(b => b.name === `${n}.${sd}`);
+  const sub = (a, b) => a.map((x, i) => x - b[i]), nr = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const across = nr(sub(bn('finger5-1').head, bn('finger2-1').head));
+  const dir = i => nr(sub(bn(`finger${i}-3`).tail, bn(`finger${i}-1`).head));
+  const mid = nr([2, 3, 4, 5].map(dir).reduce((a, b) => a.map((x, k) => x + b[k])));
+  let n = nr(cr(across, mid));
+  if (dt(n, sub(bn('finger1-1').tail, bn('finger2-1').head)) < 0) n = n.map(x => -x);   // avuç tarafı: başparmak yönü
+  const fan = i => Math.asin(dt(dir(i), nr(cr(n, mid)))) * 180 / Math.PI;
+  return { bn, across, mid, n, fan, dir, sub, nr, cr, dt };
+}
+export function handPose(api, h, f, o = {}) {
+  const { THREE } = api, D = Math.PI / 180;
+  const P = { ...HAND_RELAX, ...o }, cu0 = o.curl ?? 1;
+  const E = new THREE.Euler(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), V = new THREE.Vector3();
+  const key = (name, q) => { E.setFromQuaternion(q, 'XYZ'); api.key(h.bones[name], f, { rot: [E.x / D, E.y / D, E.z / D] }); };
+  for (const sd of ['L', 'R']) {
+    const H = handFrame(h, sd), { bn, n, nr, cr, sub } = H;
+    const cu = sd === 'L' ? (o.curlL ?? cu0) : (o.curlR ?? cu0);
+    for (let i = 2; i <= 5; i++) for (let j = 1; j <= 3; j++) {
+      const b = bn(`finger${i}-${j}`), d = nr(sub(b.tail, b.head));
+      const ang = cu * [P.mcp, P.pip, P.dip][j - 1][i - 2];
+      Q.setFromAxisAngle(V.set(...nr(cr(d, n))), ang * D);
+      if (j === 1) { const sp = (P.fan[i - 2] - H.fan(i)); Q2.setFromAxisAngle(V.set(...n), sp * D); Q.multiply(Q2); }
+      key(`finger${i}-${j}.${sd}`, Q);
+    }
+    // başparmak: uç avuca (serçe yönü + avuç normali) doğru bükülür; CMC işaret parmağına doğru yaklaşır
+    const bend = nr(H.across.map((x, k) => x + 0.6 * n[k]));
+    for (let j = 1; j <= 3; j++) {
+      const b = bn(`finger1-${j}`), d = nr(sub(b.tail, b.head));
+      Q.setFromAxisAngle(V.set(...nr(cr(d, bend))), cu * P.thumb[j - 1] * D);
+      if (j === 1) {   // işaret parmağına doğru yanaşma (addüksiyon)
+        const to = nr(sub(bn('finger2-2').head, b.tail));
+        Q2.setFromAxisAngle(V.set(...nr(cr(d, to))), P.thumbAdd * D); Q.premultiply(Q2);
+      }
+      key(`finger1-${j}.${sd}`, Q);
+    }
+  }
 }

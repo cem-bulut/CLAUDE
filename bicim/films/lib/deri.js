@@ -173,13 +173,14 @@ float scalpLine(vec3 p){
   H = mix(H, EZ - 0.014, sm(58.0, 80.0, a));                  // favori (kulak önü)
   H = mix(H, EZ + 0.030, sm(84.0, 94.0, a));                  // kulak üstü
   H = mix(H, EZ - 0.030, sm(100.0, 118.0, a));                // kulak arkası
-  H = mix(H, EZ - 0.100, sm(120.0, 165.0, a));                // ense
+  H = mix(H, EZ - 0.095, sm(112.0, 170.0, a));                // ense
   return H;
 }
 float earMask(vec3 p){ vec3 e = vec3(EAR_L.x - 0.016, sign(p.y) * (EAR_L.y - 0.010), EAR_L.z - 0.002); return ell(p, e, vec3(0.020, 0.020, 0.033), 0.2); }
 float scalpMask(vec3 p){
   if (p.z < EZ - 0.12) return 0.0;
-  float m = sm(-0.004, 0.004, p.z - scalpLine(p));
+  float bkA = sm(105.0, 150.0, degrees(atan(abs(p.y), p.x - 0.035)));
+  float m = sm(-0.004, mix(0.004, 0.034, bkA), p.z - scalpLine(p));
   // favori şeridi: kulağın önünde dar
   float a = degrees(atan(abs(p.y), p.x - 0.035));
   float sb = sm(60.0, 66.0, a) * (1.0 - sm(80.0, 86.0, a));
@@ -205,21 +206,22 @@ float beardMask(vec3 p){
   float a = degrees(atan(abs(p.y), p.x - 0.035));
   // yanak üst sınırı: favoriden ağız köşesine çapraz
   float top = mix(EZ - 0.016, EZ - 0.058, sm(70.0, 25.0, a));
-  float m = 1.0 - sm(top - 0.004, top + 0.006, p.z);
+  top += 0.004 * gnoise(p * 180.0) + 0.002 * gnoise(p * 600.0);
+  float m = 1.0 - sm(top - 0.010, top + 0.006, p.z);
   m *= sm(95.0, 80.0, a);                                          // kulak arkası yok
   m *= sm(EZ - 0.165, EZ - 0.135, p.z) + sm(0.02, 0.06, p.x) * 0.0; // boyun alt sınırı
   m *= 1.0 - lipMask(p);
   // bıyık ve dudak altı yoğun, yanaklar seyrek
-  float dens = mix(0.45, 1.0, sm(45.0, 15.0, a)) * mix(0.5, 1.0, sm(EZ - 0.03, EZ - 0.06, p.z));
+  float dens = mix(0.62, 1.0, sm(45.0, 15.0, a)) * mix(0.5, 1.0, sm(EZ - 0.03, EZ - 0.06, p.z));
   m *= 1.0 - 0.6 * ell(p, vec3(NOSE.x - 0.01, 0.0, NOSE.z - 0.01), vec3(0.025, 0.017, 0.012), 0.3);   // burun altı boşluğu değil, burun
   return sat(m * dens) * (1.0 - scalpMask(p));
 }
 float browMask(vec3 p){
-  float y = abs(p.y); if (p.x < 0.08 || y < 0.006 || y > 0.068) return 0.0;
-  float t = sat((y - 0.008) / 0.058);
-  float zc = EZ + 0.0155 + 0.0055 * sin(3.14159 * pow(t, 0.8)) - 0.004 * t;
-  float hw = mix(0.0062, 0.0022, t);
-  return (1.0 - sm(hw * 0.7, hw * 1.2, abs(p.z - zc))) * sm(0.0, 0.08, t) * (1.0 - sm(0.92, 1.0, t));
+  float y = abs(p.y); if (p.x < 0.08 || y < 0.008 || y > 0.066) return 0.0;
+  float t = sat((y - 0.0105) / 0.052);
+  float zc = EZ + 0.0160 + 0.0050 * sin(3.14159 * pow(t, 0.75)) - 0.0032 * t;
+  float hw = t < 0.5 ? mix(0.0056, 0.0043, t / 0.5) : mix(0.0043, 0.0016, pow((t - 0.5) / 0.5, 1.3));
+  return (1.0 - sm(hw * 0.75, hw * 1.25, abs(p.z - zc))) * sm(0.0, 0.07, t) * (1.0 - sm(0.9, 1.0, t));
 }
 // Kapak kenarı: alt bölümlenmiş ağda göz merkezinden ≈16–17 mm (kaba ağda 13–14 mm; Catmull–Clark dışa iter)
 float eyeRim(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return 1.0 - sm(0.0160, 0.0171, d); }
@@ -282,7 +284,7 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   red += 0.10 * face * (0.5 + 0.5 * fbm(p * 45.0, 3));
   red += 0.12 * sm(0.5, 1.0, gnoise(p * 160.0)) * face;     // kılcal damar lekeleri
   red = sat(red);
-  c *= mix(vec3(1.0), vec3(1.03, 0.84, 0.84), red);
+  c *= mix(vec3(1.0), vec3(1.04, 0.79, 0.79), red);
   // genel ton dalgalanması (melanin)
   c *= 1.0 + 0.035 * fbm(p * 25.0 + 3.0, 3) + 0.02 * gnoise(p * 400.0);
   // göz altı halkaları
@@ -297,7 +299,7 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   c = mix(c, pow(vec3(0.20, 0.08, 0.07), vec3(2.2)), nostril(p, n));
   // dudaklar
   float lip = lipMask(p);
-  vec3 lipC = pow(vec3(0.62, 0.40, 0.37), vec3(2.2)) * (1.0 + 0.06 * gnoise(p * 900.0));
+  vec3 lipC = pow(vec3(0.62, 0.37, 0.35), vec3(2.2)) * (1.0 + 0.06 * gnoise(p * 900.0));
   lipC *= mix(1.0, 0.82, sm(0.0, 0.015, abs(p.y) - 0.012));   // köşelere doğru koyulaşır
   lipC = mix(lipC, lipC * vec3(0.9, 0.75, 0.75), sm(0.0025, 0.0, abs(p.z - MOUTH_Z)));  // dudak çizgisi
   // ağız yarığı: içe dönen iç dudak yüzeyleri (normal yukarı/aşağı ya da geriye bakar) gölgede ve koyu
@@ -312,20 +314,26 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   if (bm > 0.0) {
     vec3 w = worley(p / 0.00055);
     float dot_ = 1.0 - sm(0.06, 0.17, w.x);
-    c *= mix(vec3(1.0), vec3(0.72, 0.72, 0.78), bm * 0.8);
+    c *= mix(vec3(1.0), vec3(0.64, 0.66, 0.74), bm);
     c *= mix(vec3(1.0), vec3(0.35, 0.33, 0.33), bm * dot_ * 0.85);
   }
   // saçlı deri: kök noktaları ve koyu ton
   float sc = scalpMask(p);
   if (sc > 0.0) {
     vec3 w = worley(p / 0.00045);
-    float dense = sm(0.004, 0.012, p.z - scalpLine(p));   // saç çizgisinden içeride yoğun
+    float bkA = sm(105.0, 150.0, degrees(atan(abs(p.y), p.x - 0.035)));
+    float dense = sm(0.004, mix(0.012, 0.045, bkA), p.z - scalpLine(p) + 0.003 * gnoise(p * 300.0));   // içeride yoğun; ensede kademeli
     c *= mix(vec3(1.0), vec3(0.62, 0.58, 0.56), sc);
-    c = mix(c, pow(vec3(0.20, 0.15, 0.12), vec3(2.2)), 0.85 * dense);
+    c = mix(c, pow(vec3(0.20, 0.15, 0.12), vec3(2.2)), mix(0.85, 0.7, bkA) * dense);
     c *= mix(1.0, 0.25, sc * (1.0 - sm(0.05, 0.2, w.x)));
   }
-  // kaş altı
-  c *= mix(1.0, 0.86, browMask(p));
+  // kaş altı: yoğun kıl dipleri deriyi koyulaştırır (kıl gölgesi + kısa kıllar)
+  float brm = browMask(p);
+  if (brm > 0.0) {
+    vec3 wb = worley(p / 0.0004);
+    c *= mix(vec3(1.0), vec3(0.74, 0.70, 0.68), brm);
+    c *= mix(1.0, 0.45, brm * (1.0 - sm(0.05, 0.18, wb.x)));
+  }
   // benler ve çiller
   vec3 m = worley(p / 0.022);
   float mole = (1.0 - sm(0.035, 0.05, m.x)) * step(0.93, m.z);

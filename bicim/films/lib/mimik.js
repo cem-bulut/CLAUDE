@@ -10,6 +10,7 @@
 //   P.bake(0, 10);                          // en sonda (h.finish()'ten ÖNCE)
 //
 // Açılar derece; zaman saniye. Bakış açıları gövdeye göre: yaw + karakterin solu, pitch + aşağı.
+import { handPose } from './gercek.js';
 
 // --- FACS eylem birimlerinin MakeHuman karşılıkları (yaklaşık) ---
 //  AU1 iç kaş kaldırma: eyebrows-*-inner-up   AU2 dış kaş: eyebrows-*-extern-up / -up
@@ -212,7 +213,7 @@ export function createPerformer(api, h, opt = {}) {
     BL = autoBlinks(t0, t1);
     const f0 = Math.round(t0 * fps) + 1, f1 = Math.round(t1 * fps) + 1, dt = 1 / fps;
     const k = (n, f, r) => h.bones[n] && api.key(h.bones[n], f, { rot: r });
-    const armA = o.arm ?? 34, el = o.elbow ?? 14, sd = (opt.seed ?? 11) * 1000;
+    const armA = o.arm ?? 34, el = o.elbow ?? 6, aFwd = o.armFwd ?? 7, sd = (opt.seed ?? 11) * 1000;
     const D = 180 / Math.PI, r2d = x => x * D, d2r = x => x / D;
     // --- dinlenme geometrisi (kök yereli) ---
     const H = n => h.boneHead(n), RH = H('root');
@@ -224,7 +225,7 @@ export function createPerformer(api, h, opt = {}) {
     if (auto) { let t = t0 + 4 + R() * 4, side = -(o.stance ?? 0.7); while (t < t1 - 1) { if (!SH.some(x => Math.abs(x.t - t) < 3)) SH.push({ t, side: side * (0.6 + 0.4 * R()), dur: 1.3 + 0.6 * R() }); side = -side; t += 6 + R() * 5; } SH.sort((a, b) => a.t - b.t); }
     const stanceAt = t => { let s = o.stance ?? 0.7; for (const x of SH) { if (t < x.t) break; s = s + (x.side - s) * mj((t - x.t) / x.dur); } return s; };
     // free feet: serbest ayak biraz önde ve dışa
-    const N = Array.from({ length: 16 }, (_, i) => fbm(sd + i * 13));
+    const N = Array.from({ length: 18 }, (_, i) => fbm(sd + i * 13));
     const sp = {}; const S = (name, f, z) => (sp[name] ||= spring(f, z));
     let ph = 0;
     const FW = {};
@@ -295,7 +296,7 @@ export function createPerformer(api, h, opt = {}) {
       // --- kollar: dünya açısında sarkaç (atalet: gövde döner, kol önce dünyada kalır, sonra sallanıp yerleşir) ---
       for (const sd_ of ['L', 'R']) {
         const sg = sd_ === 'L' ? 1 : -1;
-        const restRoll = -sg * armA, restPitch = 4 + 1.5 * N[12 + (sg > 0 ? 0 : 1)](t * 0.2);
+        const restRoll = -sg * armA, restPitch = aFwd + 1.5 * N[12 + (sg > 0 ? 0 : 1)](t * 0.2);
         const parentRoll = chest[0] + (sg > 0 ? -sh.L : sh.R) * 0.5, parentPitch = chest[1];
         // dünya hedefi: dinlenme açısı + göğsün yalnızca bir kısmı (kol omuza asılı ama sarkar)
         const wR = S('aR' + sd_, 1.05, 0.28)(restRoll + parentRoll * 0.35, dt), wP = S('aP' + sd_, 0.95, 0.25)(restPitch + parentPitch * 0.4, dt);
@@ -303,6 +304,8 @@ export function createPerformer(api, h, opt = {}) {
         const e = S('el' + sd_, 1.6, 0.4)(el + 1.2 * N[14 + (sg > 0 ? 0 : 1)](t * 0.25), dt);
         k('lowerarm01.' + sd_, f, [0, e, 0]);
       }
+      // --- eller: gevşek parmaklar hiç tam durmaz; bükülme yavaşça gezinir, kol sallanınca hafif açılır ---
+      if (o.hands !== false && f % 3 === 0) handPose(api, h, f, { ...(o.hand || {}), curlL: 1 + 0.16 * N[16](t * 0.17), curlR: 1 + 0.16 * N[17](t * 0.17) });
       // --- yüz: önceden hesapla; çene darbeleri yaydan geçer ---
       const W = faceAt(t);
       if (W['mouth-open'] !== undefined) W['mouth-open'] = S('jaw', 6, 0.5)(W['mouth-open'], dt);
