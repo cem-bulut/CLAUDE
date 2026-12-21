@@ -516,3 +516,4 @@ export function repair(P0, T0, opt = {}) {
   const NP = new Float64Array(n * 3); for (let v = 0; v < used.length; v++) if (used[v] >= 0) NP.set(P.slice(v * 3, v * 3 + 3), used[v] * 3);
   return { P: NP, T: Int32Array.from(T.map(v => used[v])), removed, filled };
 }
+

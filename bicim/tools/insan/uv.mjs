@@ -144,8 +144,42 @@ export function lscm(Pc, tris, opt = {}) {
   for (let t = 0; t < m; t++) { const a = tris[t * 3], b2 = tris[t * 3 + 1], c2 = tris[t * 3 + 2]; const ar = (U[b2 * 2] - U[a * 2]) * (U[c2 * 2 + 1] - U[a * 2 + 1]) - (U[c2 * 2] - U[a * 2]) * (U[b2 * 2 + 1] - U[a * 2 + 1]); sgnSum += Math.sign(ar); }
   // çoğunluk yönelimi negatifse aynala (UV saat yönünün tersine olsun)
   if (sgnSum < 0) for (let i = 0; i < n; i++) U[i * 2] = -U[i * 2];
-  for (let t = 0; t < m; t++) { const a = tris[t * 3], b2 = tris[t * 3 + 1], c2 = tris[t * 3 + 2]; const ar = (U[b2 * 2] - U[a * 2]) * (U[c2 * 2 + 1] - U[a * 2 + 1]) - (U[c2 * 2] - U[a * 2]) * (U[b2 * 2 + 1] - U[a * 2 + 1]); if (ar <= 0) flips++; }
+  const area = t => { const a = tris[t * 3], b2 = tris[t * 3 + 1], c2 = tris[t * 3 + 2]; return (U[b2 * 2] - U[a * 2]) * (U[c2 * 2 + 1] - U[a * 2 + 1]) - (U[c2 * 2] - U[a * 2]) * (U[b2 * 2 + 1] - U[a * 2 + 1]); };
+  for (let t = 0; t < m; t++) if (area(t) <= 0) flips++;
+  if (flips) flips = untangle(U, tris, n, m, area);
   return { U, flips, it };
+}
+
+// Ters dönmüş UV üçgenlerini çöz: kıvrımın çevresindeki köşeleri komşu ortalamasına çek (önce iç köşeler, gerekirse
+// sınır köşeleri), bölgeyi her başarısız turda bir halka genişlet. Ters üçgen pişirmede leke/benek bırakır.
+function untangle(U, tris, n, m, area) {
+  const nb = Array.from({ length: n }, () => new Set()), ec = new Map();
+  for (let t = 0; t < m; t++) for (let k = 0; k < 3; k++) {
+    const a = tris[t * 3 + k], b = tris[t * 3 + (k + 1) % 3]; nb[a].add(b); nb[b].add(a);
+    const key = a < b ? a * 1e7 + b : b * 1e7 + a; ec.set(key, (ec.get(key) || 0) + 1);
+  }
+  const bnd = new Uint8Array(n); for (const [key, c] of ec) if (c === 1) { bnd[Math.floor(key / 1e7)] = 1; bnd[key % 1e7] = 1; }
+  const vt = Array.from({ length: n }, () => []); for (let t = 0; t < m; t++) for (let k = 0; k < 3; k++) vt[tris[t * 3 + k]].push(t);
+  const count = () => { let f = 0; for (let t = 0; t < m; t++) if (area(t) <= 0) f++; return f; };
+  let cur = count();
+  for (const withB of [false, true]) { let ring = 1;
+  while (cur && ring <= 6) {
+    const bad = []; for (let t = 0; t < m; t++) if (area(t) <= 0) bad.push(t);
+    let set = new Set(); for (const t of bad) for (let k = 0; k < 3; k++) set.add(tris[t * 3 + k]);
+    for (let r = 1; r < ring; r++) { const s2 = new Set(set); for (const v of set) for (const w of nb[v]) s2.add(w); set = s2; }
+    const vs = [...set].filter(v => withB || !bnd[v]);
+    const save = Float64Array.from(U);
+    for (let it = 0; it < 30; it++) for (const v of vs) {
+      let x = 0, y = 0, c = 0;
+      for (const w of nb[v]) if (!bnd[v] || bnd[w]) { x += U[w * 2]; y += U[w * 2 + 1]; c++; }
+      if (!c) continue;
+      U[v * 2] = 0.5 * U[v * 2] + 0.5 * x / c; U[v * 2 + 1] = 0.5 * U[v * 2 + 1] + 0.5 * y / c;
+    }
+    const nw = count();
+    if (nw < cur) cur = nw; else { U.set(save); ring++; }
+  } }
+  let f = 0; for (let t = 0; t < m; t++) if (area(t) <= 0) f++;
+  return f;
 }
 
 /**
@@ -191,6 +225,7 @@ export function atlas(P, T, label, density, opt = {}) {
     for (let i = 0; i < verts.length; i++) { let u = U[i * 2] - x0, v = U[i * 2 + 1] - y0; if (rot) { const tmp = u; u = (y1 - y0) - v; v = tmp; } U[i * 2] = u; U[i * 2 + 1] = v; }
     const w = rot ? y1 - y0 : x1 - x0, hgt = rot ? x1 - x0 : y1 - y0;
     list.push({ c, lab, tl, tris, U, w, h: hgt, flips, it, nv: verts.length });
+    if (opt.log && flips && process.env.UVDBG) { const pts = []; for (let i = 0; i < tl.length; i++) { const a = tris[i * 3], b = tris[i * 3 + 1], c2 = tris[i * 3 + 2]; const ar = (U[b * 2] - U[a * 2]) * (U[c2 * 2 + 1] - U[a * 2 + 1]) - (U[c2 * 2] - U[a * 2]) * (U[b * 2 + 1] - U[a * 2 + 1]); if (ar <= 0) pts.push([0, 1, 2].map(k => ((Pc[a * 3 + k] + Pc[b * 3 + k] + Pc[c2 * 3 + k]) / 3).toFixed(3)).join(',')); } console.log('   ters @', pts.slice(0, 40).join(' | ')); }
     if (opt.log && (flips || tl.length > 2000)) console.log(`  harita ${c} (${lab}): ${tl.length} üçgen, ${verts.length} köşe, ${it} yineleme, ters ${flips}`);
   }
   // raf yerleşimi: yüksekliğe göre sırala; kare atlas için genişliği deneyerek seç

@@ -11,7 +11,7 @@ const D2R = Math.PI / 180;
 export const HEAD = {
   eye: [0.1286, 0.0310, 1.6268], eyeR: 0.0120,
   nasion: [0.1520, 0, 1.6390], noseTip: [0.1770, 0, 1.5880], subnasale: [0.1555, 0, 1.5735],
-  mouthZ: 1.5545, lipUp: 1.5640, lipLo: 1.5430, mouthW: 0.0262,
+  mouthZ: 1.5545, lipUp: 1.5625, lipLo: 1.5445, mouthW: 0.0262,
   chin: [0.1530, 0, 1.5120], menton: [0.1330, 0, 1.4960],
   vertex: [0.030, 0, 1.733],
   ear: [0.0300, 0.0700, 1.6200],      // kulak yolu girişi (tragus önü)
@@ -19,7 +19,7 @@ export const HEAD = {
 };
 
 /** Göz yarığı (palpebral açıklık) açısal biçimi: α yatay (°, + yana), β dikey (°). */
-const AP = { am: -74, al: 72, bm: -3.5, bl: 5.5, aUp: 22.5, pUp: 0.87, aLo: 25.5, pLo: 1.25 };
+const AP = { am: -74, al: 72, bm: -3.5, bl: 5.5, aUp: 17.0, pUp: 0.87, aLo: 21.0, pLo: 1.25 };   // üst kapak irisin tepesini ≈1,5 mm örter
 function apertureD(alpha, beta) {
   const s = (alpha - AP.am) / (AP.al - AP.am);
   const sc = clamp(s, 0, 1);
@@ -143,7 +143,7 @@ export function buildHead() {
         const a = apertureD(al, be);
         const crease = a.up + 15 + 6 * Math.sin(Math.PI * clamp(a.s, 0, 1));
         const w = Math.exp(-(((be - crease) / 4.5) ** 2)) * sm(-0.1, 0.15, a.s) * (1 - sm(0.85, 1.05, a.s));
-        dd += 0.0012 * w * sm(0.019, 0.015, r);
+        dd += 0.0016 * w * sm(0.019, 0.015, r);
         // alt kapak – yanak geçişi (göz altı oluğu, hafif)
         const tt = a.lo - 13;
         dd += 0.0006 * Math.exp(-(((be - tt) / 5) ** 2)) * sm(-0.1, 0.3, a.s) * (1 - sm(0.8, 1.0, a.s)) * sm(0.021, 0.016, r);

@@ -41,7 +41,7 @@ function torso() {
     let f = 0;
     // göğüs (pektoral): alt sınırı belirgin, koltuk altına doğru incelir
     f += front * 0.0105 * g(ay - 0.072, 0.050) * g(z - 1.300, 0.050) * sm(1.222, 1.258, z);
-    f -= front * 0.0030 * g(ay, 0.011) * sm(1.20, 1.24, z) * sm(1.42, 1.38, z);                 // göğüs kemiği oluğu
+    f -= front * 0.0028 * g(ay, 0.014) * sm(1.20, 1.24, z) * sm(1.42, 1.38, z);                 // göğüs kemiği oluğu
     // meme başı ve areola
     { const dn = Math.hypot(ay - 0.094, z - 1.262); f += front * (0.0012 * g(dn, 0.011) + 0.0018 * g(dn, 0.0032)); }
     // karın (rektus): hafif dolgun, orta çizgi ve kiriş kesişimleri çok silik
@@ -58,13 +58,13 @@ function torso() {
     // yan: iliak tepe üstünde hafif "sevgi tutamağı" yok (zayıf erkek), dış eğik kas hafif
     f += 0.0030 * g(c, 0.35) * g(z - 1.06, 0.05);
     // sırt: omurga oluğu, dikleştirici kaslar, kürek kemikleri, latissimus
-    f -= back * 0.0060 * g(ay, 0.013) * sm(0.97, 1.02, z) * sm(1.46, 1.40, z);
+    f -= back * 0.0048 * g(ay, 0.017) * sm(0.97, 1.02, z) * sm(1.46, 1.40, z);
     f += back * 0.0055 * g(ay - 0.034, 0.020) * sm(0.96, 1.00, z) * sm(1.24, 1.16, z);
     { const dz = z - 1.300, dy = ay - 0.088; f += back * 0.0080 * g(dy, 0.050) * g(dz, 0.065); f -= back * 0.0028 * g(ay - 0.045, 0.010) * g(dz, 0.06); f += back * 0.0030 * g(dy - 0.015, 0.03) * g(z - 1.225, 0.012); }
     f += 0.0040 * g(c + 0.35, 0.40) * g(z - 1.230, 0.070);                                     // latissimus (yan-arka)
     // kalça (gluteus): yuvarlak, kalça yarığı
     f += back * 0.0170 * g(ay - 0.070, 0.075) * g(z - 0.915, 0.075);
-    f -= back * 0.0140 * g(ay, 0.0085) * sm(0.99, 0.95, z);
+    f -= back * 0.0130 * g(ay, 0.0115) * sm(0.99, 0.95, z);
     f += back * 0.0040 * g(ay - 0.065, 0.05) * g(z - 1.00, 0.03);                             // sakrum üstü çukurlar arası dolgu
     f -= back * 0.0025 * g(ay - 0.030, 0.010) * g(z - 1.000, 0.010);                            // Venüs çukurları
     return f;

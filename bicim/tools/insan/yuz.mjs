@@ -6,7 +6,7 @@
 import { cr1, clamp, sm, mix } from './sdf.mjs';
 
 // orta çizgi (burun ve dudak kırmızısı hariç) — z: x
-const PROF = [[1.470, 0.070], [1.485, 0.098], [1.495, 0.128], [1.502, 0.143], [1.512, 0.1540], [1.522, 0.1515], [1.533, 0.1450], [1.542, 0.1500],
+const PROF = [[1.470, 0.070], [1.485, 0.098], [1.495, 0.128], [1.502, 0.143], [1.512, 0.1540], [1.522, 0.1530], [1.533, 0.1490], [1.542, 0.1505],
   [1.555, 0.1515], [1.565, 0.1550], [1.575, 0.1540], [1.590, 0.1500], [1.605, 0.1495], [1.625, 0.1500], [1.640, 0.1510], [1.652, 0.1560],
   [1.665, 0.1525], [1.680, 0.1470], [1.695, 0.1390], [1.710, 0.1250], [1.725, 0.1020], [1.740, 0.070]];
 // yatay kesit: yarı genişlik W, önden en geniş noktaya derinlik D, süperelips üssü n (büyük → düz ön)
@@ -60,29 +60,33 @@ export function buildFaceHF(opt = {}) {
   // --- dudaklar ---
   const MZ = 1.5545, MW = 0.0262;
   const lips = (ay, z) => {
-    if (ay > MW + 0.008 || z < 1.535 || z > 1.575) return 0;
+    if (ay > MW + 0.008 || z < 1.522 || z > 1.588) return 0;
     const tC = Math.min(1, ay / MW);
     const zs = MZ - 0.0006 * (1 - tC * tC);
     let add = 0;
     // üst dudak kırmızısı
-    const zb = 1.5652 + 0.0012 * g2(ay, 0.0055, 0.0030) - 0.0004 * Math.exp(-((ay / 0.0018) ** 2)) - 0.0098 * Math.pow(tC, 2.2);
+    const zb = 1.5635 + 0.0012 * g2(ay, 0.0055, 0.0030) - 0.0004 * Math.exp(-((ay / 0.0018) ** 2)) - 0.0098 * Math.pow(tC, 2.2);
+    if (z > zb + 0.0025) add += 0.0050 * (1 - Math.pow(tC, 2.5)) * 0.65 * Math.exp(-(((z - zb) / 0.0050) ** 2));
     if (z >= zs && z <= zb + 0.0025) {
       const u = (z - zs) / Math.max(1e-4, zb - zs);
-      const Au = 0.0066 * (1 - Math.pow(tC, 2.5));
+      const Au = 0.0050 * (1 - Math.pow(tC, 2.5));
       if (u <= 1) add += Au * Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, Math.pow(u, 0.55) * 1.35)), 0.9) * (1 - 0.35 * Math.pow(u, 3));
+      else add += Au * 0.65 * Math.exp(-(((z - zb) / 0.0050) ** 2));   // sınır üstünde deriye yumuşak geçiş (raf olmasın)
       // kırmızı sınır kabartısı (beyaz çizgi)
-      add += 0.0009 * Math.exp(-(((z - zb) / 0.0010) ** 2)) * (1 - tC * tC);
+      add += 0.0005 * Math.exp(-(((z - zb) / 0.0010) ** 2)) * (1 - tC * tC);
       // üst dudak orta tüberkülü
       add += 0.0010 * Math.exp(-((ay / 0.0045) ** 2) - (((z - (zs + 0.0035)) / 0.0025) ** 2));
     }
     // alt dudak kırmızısı
-    const zl = 1.5432 + 0.0092 * Math.pow(tC, 2.0);
+    const zl = 1.5447 + 0.0092 * Math.pow(tC, 2.0);
     if (z <= zs && z >= zl - 0.0025) {
       const u = (zs - z) / Math.max(1e-4, zs - zl);
-      const Al = 0.0074 * (1 - Math.pow(tC, 2.2));
+      const Al = 0.0050 * (1 - Math.pow(tC, 2.2));
       if (u <= 1) add += Al * Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, Math.pow(u, 0.6) * 1.25)), 0.8) * (1 - 0.55 * Math.pow(u, 2.5));
       add += 0.0005 * Math.exp(-(((z - zl) / 0.0012) ** 2)) * (1 - tC * tC);
     }
+    // alt dudak altı: çene oluğuna (mentolabiyal) yumuşak iniş; kırmızı sınırda raf bırakmaz
+    if (z < zl) add += 0.0050 * (1 - Math.pow(tC, 2.2)) * 0.45 * Math.exp(-(((zl - z) / 0.0060) ** 2));
     // filtrum sütunları ve oluğu
     if (z > 1.564 && z < 1.5745) {
       const t = (z - 1.564) / 0.0105;

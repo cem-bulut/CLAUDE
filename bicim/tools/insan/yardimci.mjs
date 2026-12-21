@@ -80,7 +80,7 @@ export function teethBox(x0, x1, w, z0, z1) {
 
 /** Dil: basık elipsoit, uç öne (+x) incelir */
 export function tongue() {
-  const c = [0.112, 0, 1.5420], r = [0.030, 0.0220, 0.0085];
+  const c = [0.101, 0, 1.5440], r = [0.026, 0.0200, 0.0080];   // uç alt kesicilerin arkasında kalır (öndeyse çene derisinden taşar)
   return cubeSphere(c, r, 4, (w, s) => {
     const t = Math.max(0, s[0]);                        // öne doğru incel
     const k = 1 - 0.35 * t * t;

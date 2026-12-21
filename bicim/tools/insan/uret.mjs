@@ -24,14 +24,14 @@ export function sizeField(x, y, z) {
   const head = sm(1.44, 1.50, z);
   s = s * (1 - head) + 0.012 * head;                                   // baş ve boyun
   const face = sm(0.045, 0.075, x) * sm(1.49, 1.515, z) * sm(1.715, 1.69, z) * sm(0.085, 0.065, ay);
-  s = s * (1 - face) + 0.0062 * face;                                  // yüz ön bölgesi
-  const eye = Math.exp(-(((x - 0.135) / 0.012) ** 2) - (((ay - 0.031) / 0.020) ** 2) - (((z - 1.627) / 0.012) ** 2));
-  const lip = Math.exp(-(((x - 0.150) / 0.014) ** 2) - ((ay / 0.032) ** 2) - (((z - 1.554) / 0.010) ** 2));
+  s = s * (1 - face) + 0.0042 * face;                                  // yüz ön bölgesi
+  const eye = Math.exp(-(((x - 0.135) / 0.014) ** 2) - (((ay - 0.031) / 0.024) ** 2) - (((z - 1.628) / 0.016) ** 2));
+  const lip = Math.exp(-(((x - 0.150) / 0.016) ** 2) - ((ay / 0.036) ** 2) - (((z - 1.554) / 0.014) ** 2));
   const nose = Math.exp(-(((x - 0.160) / 0.018) ** 2) - ((ay / 0.022) ** 2) - (((z - 1.585) / 0.012) ** 2));
   const fine = Math.max(eye, lip, nose * 0.7);
-  s = s * (1 - fine) + 0.0036 * fine;                                  // göz kapağı, dudak, burun kanadı
+  s = s * (1 - fine) + 0.0017 * fine;                                  // göz kapağı, dudak, burun kanadı
   const ear = Math.exp(-(((x - 0.012) / 0.028) ** 2) - (((ay - 0.075) / 0.018) ** 2) - (((z - 1.62) / 0.035) ** 2));
-  s = s * (1 - ear) + 0.0042 * ear;                                    // kulak
+  s = s * (1 - ear) + 0.0019 * ear;                                    // kulak
   const joint = Math.max(Math.exp(-(((ay - 0.353) / 0.05) ** 2) - (((z - 1.196) / 0.05) ** 2)), Math.exp(-(((ay - 0.151) / 0.06) ** 2) - (((z - 0.502) / 0.06) ** 2)));
   s = s * (1 - joint) + 0.022 * joint;                                 // dirsek, diz
   const hand = sm(0.44, 0.50, ay) * sm(1.15, 1.10, z);
@@ -47,8 +47,15 @@ export function sizeField(x, y, z) {
 // kaba ağda çapraz kesilince testere dişi görünür. Ortalama eğrilik κ ≈ ∇²f / 2 → kenar ≈ 0,45 / κ.
 export function curvSize(A, base = sizeField) {
   const cache = new Map(), hq = 0.004, e = 0.003;
+  // ince levhalar (kulak kepçesi, kapak kabuğu): yalnız parçanın yüzeyine yakın yerde ince kenar. Kaba kenarla
+  // yeniden ağlama bunları manifold dışı yapıyor, onarım da siliyordu (kulak yumruya dönüyordu).
+  const part = nm => A.parts.find(p => p.name === nm);
+  const earP = part('kulak'), lidP = part('kapaklar');
   return (x, y, z) => {
-    const s0 = base(x, y, z); if (s0 <= 0.0105) return s0;
+    let s0 = base(x, y, z);
+    if (earP && Math.abs(y) > 0.05 && x < 0.06 && x > -0.04 && z > 1.56 && z < 1.69 && Math.abs(earP.f(x, y, z)) < 0.0025) s0 = Math.min(s0, 0.0012);
+    if (lidP && x > 0.11 && z > 1.60 && z < 1.66 && Math.abs(lidP.f(x, y, z)) < 0.002) s0 = Math.min(s0, 0.0013);
+    if (s0 <= 0.0105) return s0;
     const key = Math.round(x / hq) * 1e8 + Math.round(y / hq) * 1e4 + Math.round(z / hq);
     let k = cache.get(key);
     if (k === undefined) {
@@ -56,7 +63,7 @@ export function curvSize(A, base = sizeField) {
       const lap = (f(qx + e, qy, qz) + f(qx - e, qy, qz) + f(qx, qy + e, qz) + f(qx, qy - e, qz) + f(qx, qy, qz + e) + f(qx, qy, qz - e) - 6 * f(qx, qy, qz)) / (e * e);
       k = Math.abs(lap) / 2; cache.set(key, k);
     }
-    return Math.min(s0, Math.max(0.0105, 0.45 / Math.max(k, 1e-3)));
+    return Math.min(s0, Math.max(0.0080, 0.45 / Math.max(k, 1e-3)));
   };
 }
 
@@ -115,6 +122,9 @@ export function regionLabeler(A) {
     const headPart = nm === 'kulak' || nm === 'kafatası' || nm === 'yüz' || nm === 'kapaklar' || (nm === 'boyun' && z > 1.53);
     if (headPart) {
       if (x > 0.08 && x < 0.140 && Math.abs(y) < 0.032 && z > 1.53 && z < 1.58) return 'ağız';
+      // kapak kabuğu ayrı harita: kenar kendi üstüne kıvrıldığı için yüz haritasında LSCM ters üçgen veriyordu
+      if (x > 0.120 && Math.hypot(x - 0.1286, Math.abs(y) - 0.031, z - 1.6268) < 0.0205) return 'göz.' + s;
+      if (nm === 'kulak') return 'kulak.' + s + '.arka';   // kulak arkası kıvrımı ayrı harita
       return x > 0.035 ? 'yüz' : 'kafa';
     }
     if (nm === 'boyun' || nm === 'gövde' || nm.startsWith('omuz')) return x > 0.004 ? 'gövde.ön' : 'gövde.arka';
@@ -133,7 +143,7 @@ export function regionLabeler(A) {
     return 'gövde.ön';
   };
 }
-export const density = lab => lab === 'yüz' ? 3.2 : lab.startsWith('kulak') ? 1.8 : lab === 'ağız' ? 0.35 : lab === 'kafa' ? 1.2 : lab.startsWith('el.') ? 1.5 : lab.startsWith('ayak') ? 0.8 : 1;
+export const density = lab => lab === 'yüz' || lab.startsWith('göz') ? 3.2 : lab.startsWith('kulak') ? 1.8 : lab === 'ağız' ? 0.35 : lab === 'kafa' ? 1.2 : lab.startsWith('el.') ? 1.5 : lab.startsWith('ayak') ? 0.8 : 1;
 
 async function main() {
   const A = buildAnatomy();
@@ -157,28 +167,45 @@ async function main() {
   const QD = trisToQuads(M.P, M.T);
   const nOrig = QD.nOrig, nv = QD.P.length / 3, P = QD.P, Q = QD.Q;
   project(A.f, P, Array.from({ length: nv - nOrig }, (_, i) => nOrig + i));
-  // sınır yüzey uydurma: 1 düzey Catmull–Clark sonrası köşe noktaları SDF üzerinde olsun
+  // sınır yüzey uydurma: 1 düzey Catmull–Clark sonrası TÜM noktalar (köşe, kenar, yüz) SDF üzerinde olsun.
+  // Yalnız köşe noktalarını uydurmak dar oluklarda (omurga, kalça yarığı) kenar noktalarını sivriltiyordu.
+  // Landweber (Sᵀ ağırlıklı ortalama) adımı: her ince noktanın yüzeye vektörü, onu etkileyen kafes köşelerine dağıtılır.
+  let FINE = null;
   {
     const { ccStep } = await import('../../films/lib/gercek.js');
-    const S = ccStep(nv, Uint32Array.from(Q));
-    const fine = new Float64Array(S.nv * 3);
-    for (let it = 0; it < 24; it++) {
-      for (let i = 0; i < nv; i++) { let x = 0, y = 0, z = 0; for (let k = S.start[i]; k < S.start[i + 1]; k++) { const j = S.idx[k] * 3, w = S.w[k]; x += w * P[j]; y += w * P[j + 1]; z += w * P[j + 2]; } fine[i * 3] = x; fine[i * 3 + 1] = y; fine[i * 3 + 2] = z; }
-      let err = 0, worst = -1;
-      for (let i = 0; i < nv; i++) {
-        const x = fine[i * 3], y = fine[i * 3 + 1], z = fine[i * 3 + 2], d = A.f(x, y, z);
-        const g = grad(A.f, x, y, z, 2e-5), g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2]; if (g2 < 1e-8) continue;
-        const st = Math.max(-0.003, Math.min(0.003, d / Math.sqrt(g2))) / Math.sqrt(g2);
-        P[i * 3] -= 0.4 * st * g[0]; P[i * 3 + 1] -= 0.4 * st * g[1]; P[i * 3 + 2] -= 0.4 * st * g[2]; if (Math.abs(d) > err) { err = Math.abs(d); worst = i; }   // küçük kazanç: dama tahtası salınımı olmasın
+    const S = ccStep(nv, Uint32Array.from(Q)), NF = S.nv;
+    const fine = new Float64Array(NF * 3), acc = new Float64Array(nv * 3), ws = new Float64Array(nv);
+    for (let k = 0; k < S.idx.length; k++) ws[S.idx[k]] += S.w[k];
+    const e = 1.5e-5, IT = +arg('fitIters', 30);
+    for (let it = 0; it < IT; it++) {
+      for (let i = 0; i < NF; i++) { let x = 0, y = 0, z = 0; for (let k = S.start[i]; k < S.start[i + 1]; k++) { const j = S.idx[k] * 3, w = S.w[k]; x += w * P[j]; y += w * P[j + 1]; z += w * P[j + 2]; } fine[i * 3] = x; fine[i * 3 + 1] = y; fine[i * 3 + 2] = z; }
+      acc.fill(0);
+      let err = 0, worst = 0, sum = 0;
+      for (let i = 0; i < NF; i++) {
+        const x = fine[i * 3], y = fine[i * 3 + 1], z = fine[i * 3 + 2];
+        // dört yüzlü fark şablonu: 4 değerlendirme hem değeri hem gradyanı verir
+        const a = A.f(x + e, y - e, z - e), b = A.f(x - e, y - e, z + e), c = A.f(x - e, y + e, z - e), d4 = A.f(x + e, y + e, z + e);
+        const d = (a + b + c + d4) / 4, gx = a - b - c + d4, gy = -a - b + c + d4, gz = -a + b - c + d4, gl = Math.hypot(gx, gy, gz);
+        if (gl < 1e-12) continue;
+        const st = Math.max(-0.003, Math.min(0.003, d)), rx = -st * gx / gl, ry = -st * gy / gl, rz = -st * gz / gl;
+        for (let k = S.start[i]; k < S.start[i + 1]; k++) { const j = S.idx[k], w = S.w[k]; acc[j * 3] += w * rx; acc[j * 3 + 1] += w * ry; acc[j * 3 + 2] += w * rz; }
+        const ad = Math.abs(d); sum += ad; if (ad > err) { err = ad; worst = i; }
       }
-      if (it % 6 === 0 || it === 23) log(`  uydurma ${it}: en büyük sapma ${(err * 1000).toFixed(2)} mm @ ${[0, 1, 2].map(k => fine[worst * 3 + k].toFixed(3)).join(',')}`);
+      for (let j = 0; j < nv; j++) { const g = 0.9 / Math.max(ws[j], 1e-9); P[j * 3] += g * acc[j * 3]; P[j * 3 + 1] += g * acc[j * 3 + 1]; P[j * 3 + 2] += g * acc[j * 3 + 2]; }
+      if (it % 6 === 0 || it === IT - 1) log(`  uydurma ${it}: en büyük sapma ${(err * 1000).toFixed(2)} mm, ortalama ${(sum / NF * 1000).toFixed(3)} mm @ ${[0, 1, 2].map(k => fine[worst * 3 + k].toFixed(3)).join(',')}`);
     }
+    for (let i = 0; i < NF; i++) { let x = 0, y = 0, z = 0; for (let k = S.start[i]; k < S.start[i + 1]; k++) { const j = S.idx[k] * 3, w = S.w[k]; x += w * P[j]; y += w * P[j + 1]; z += w * P[j + 2]; } fine[i * 3] = x; fine[i * 3 + 1] = y; fine[i * 3 + 2] = z; }
+    FINE = { P: fine, Q: S.Q };
   }
   const pv = arg('preview', null);
   if (pv) {
     const { render } = await import('./onizleme.mjs');
-    const T2 = []; for (let i = 0; i < Q.length; i += 4) T2.push(Q[i], Q[i + 1], Q[i + 2], Q[i], Q[i + 2], Q[i + 3]);
-    render(pv, P, Int32Array.from(T2), [
+    // önizleme: alt bölünmüş (gerçekte çizilen) yüzey; --previewCage ile kafes
+    const useCage = arg('previewCage', null), QQ = useCage ? Q : FINE.Q, PP = useCage ? P : FINE.P;
+    const T2 = []; for (let i = 0; i < QQ.length; i += 4) T2.push(QQ[i], QQ[i + 1], QQ[i + 2], QQ[i], QQ[i + 2], QQ[i + 3]);
+    const vj = arg('views', null);   // JSON: [{eye, at, fov}, …] (yakın inceleme)
+    if (vj) { render(pv, PP, Int32Array.from(T2), JSON.parse(vj), 520, 520, { cols: 4 }); } else
+    render(pv, PP, Int32Array.from(T2), [
       { eye: [4, 0, 1.0], at: [0, 0, 0.9], fov: 27 }, { eye: [2.8, 2.8, 1.1], at: [0, 0, 0.9], fov: 27 },
       { eye: [0, 4, 1.0], at: [0, 0, 0.9], fov: 27 }, { eye: [-4, 0.6, 1.0], at: [0, 0, 0.9], fov: 27 }], 400, 700, { cols: 4 });
   }
@@ -244,8 +271,8 @@ async function finish(A, M, AT, QD) {
     const cols = []; for (let c = 0; c < L.cols; c++) cols.push(vs.slice(c * 5, c * 5 + 5));
     lashes.push({ sg, cols });
   }
-  const tUp = addGroup('helper-upper-teeth', Y.teethBox(0.098, 0.1445, 0.033, 1.5560, 1.5770));
-  const tLo = addGroup('helper-lower-teeth', Y.teethBox(0.098, 0.1425, 0.030, 1.5400, 1.5625));
+  const tUp = addGroup('helper-upper-teeth', Y.teethBox(0.096, 0.1415, 0.033, 1.5560, 1.5770));
+  const tLo = addGroup('helper-lower-teeth', Y.teethBox(0.095, 0.1385, 0.030, 1.5420, 1.5625));
   const tng = addGroup('helper-tongue', Y.tongue());
   // giysi tabanı: baş, el, ayak dışı gövde dörtgenleri; köşe normali boyunca 1,5 mm dışarı
   const nrmB = new Float64Array(nBody * 3);
