@@ -121,9 +121,15 @@ export function regionLabeler(A) {
     if (nm === 'kulak' && n[1] * Math.sign(y) > 0.25) return 'kulak.' + s;
     const headPart = nm === 'kulak' || nm === 'kafatası' || nm === 'yüz' || nm === 'kapaklar' || (nm === 'boyun' && z > 1.53);
     if (headPart) {
-      if (x > 0.08 && x < 0.140 && Math.abs(y) < 0.032 && z > 1.53 && z < 1.58) return 'ağız';
+      // ağız içi: yalnız öne bakmayan yüzeyler ya da derin boşluk. Kutu sınırı görünen deriden geçerse pişirilmiş dokuda
+      // ağız köşesinin altında koyu dikiş görünür.
+      if (x > 0.08 && x < 0.142 && Math.abs(y) < 0.028 && z > 1.53 && z < 1.58 && (x < 0.124 || (n[0] < 0.25 && Math.abs(z - 1.5540) < 0.007))) return 'ağız.' + (z > 1.5540 ? 'üst.' : 'alt.') + s;
       // kapak kabuğu ayrı harita: kenar kendi üstüne kıvrıldığı için yüz haritasında LSCM ters üçgen veriyordu
-      if (x > 0.120 && Math.hypot(x - 0.1286, Math.abs(y) - 0.031, z - 1.6268) < 0.0205) return 'göz.' + s;
+      // kapak kenarı içe kıvrılır (dış deri → kenar → göze bakan iç yüz): iki yüz ayrı haritada, yoksa UV'de üst üste biner
+      if (x > 0.120 && Math.hypot(x - 0.1286, Math.abs(y) - 0.031, z - 1.6268) < 0.0205) {
+        const d = [x - 0.1286, y - Math.sign(y) * 0.031, z - 1.6268], dl = Math.hypot(...d) || 1;
+        return 'göz.' + s + ((n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / dl < -0.1 ? '.iç' : '');
+      }
       if (nm === 'kulak') return 'kulak.' + s + '.arka';   // kulak arkası kıvrımı ayrı harita
       return x > 0.035 ? 'yüz' : 'kafa';
     }
@@ -143,7 +149,7 @@ export function regionLabeler(A) {
     return 'gövde.ön';
   };
 }
-export const density = lab => lab === 'yüz' || lab.startsWith('göz') ? 3.2 : lab.startsWith('kulak') ? 1.8 : lab === 'ağız' ? 0.35 : lab === 'kafa' ? 1.2 : lab.startsWith('el.') ? 1.5 : lab.startsWith('ayak') ? 0.8 : 1;
+export const density = lab => lab === 'yüz' || lab.startsWith('göz') ? 3.2 : lab.startsWith('kulak') ? 1.8 : lab.startsWith('ağız') ? 0.35 : lab === 'kafa' ? 1.2 : lab.startsWith('el.') ? 1.5 : lab.startsWith('ayak') ? 0.8 : 1;
 
 async function main() {
   const A = buildAnatomy();
@@ -249,6 +255,38 @@ async function finish(A, M, AT, QD) {
       if (Math.abs(sh) > 1e-7) { P[v * 3 + 2] -= sh; n++; }
     }
     log(`dudaklar kapatıldı: ${n} köşe`);
+    // Kapatma ağız köşesinde birkaç dörtgeni ters çevirebilir (koyu leke). Ters dönenlerin köşelerini ve bir halkasını
+    // komşu ortalamasına çekerek açın; yalnız ağız çevresinde.
+    const nq = Qb.length / 4, nb = Array.from({ length: nBody }, () => new Set());
+    for (let q = 0; q < nq; q++) for (let j = 0; j < 4; j++) { const a = Qb[q * 4 + j], b = Qb[q * 4 + (j + 1) % 4]; if (a < nBody && b < nBody) { nb[a].add(b); nb[b].add(a); } }
+    const near = q => { const v = Qb[q * 4]; return P[v * 3] > 0.105 && Math.abs(P[v * 3 + 1]) < MW + 0.012 && Math.abs(P[v * 3 + 2] - MZ) < 0.02; };
+    const folded = () => {
+      const VN = new Float64Array(nBody * 3), QN = [];
+      for (let q = 0; q < nq; q++) {
+        const [a, b, c, d] = [0, 1, 2, 3].map(j => Qb[q * 4 + j]);
+        const e = [0, 1, 2].map(k => P[c * 3 + k] - P[a * 3 + k]), f = [0, 1, 2].map(k => P[d * 3 + k] - P[b * 3 + k]);
+        const nn = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+        QN.push(nn); for (const v of [a, b, c, d]) for (let k = 0; k < 3; k++) VN[v * 3 + k] += nn[k];
+      }
+      const bad = new Set();
+      for (let q = 0; q < nq; q++) {
+        if (!near(q)) continue;
+        const nn = QN[q], l = Math.hypot(...nn) || 1;
+        for (let j = 0; j < 4; j++) { const v = Qb[q * 4 + j], m = [VN[v * 3], VN[v * 3 + 1], VN[v * 3 + 2]];
+          if ((nn[0] * m[0] + nn[1] * m[1] + nn[2] * m[2]) / l / (Math.hypot(...m) || 1) < 0.6) { for (let k = 0; k < 4; k++) bad.add(Qb[q * 4 + k]); break; } }
+      }
+      return bad;
+    };
+    let bad = folded(); const n0 = bad.size;
+    for (let it = 0; it < 40 && bad.size; it++) {
+      const S = new Set(bad); for (const v of bad) for (const u of nb[v]) S.add(u);
+      for (let s = 0; s < 4; s++) for (const v of S) {
+        const m = [0, 0, 0]; for (const u of nb[v]) for (let k = 0; k < 3; k++) m[k] += P[u * 3 + k] / nb[v].size;
+        for (let k = 0; k < 3; k++) P[v * 3 + k] += 0.5 * (m[k] - P[v * 3 + k]);
+      }
+      bad = folded();
+    }
+    log(`ağız kıvrık onarımı: ${n0} → ${bad.size} köşe`);
   }
 
   // ---- yardımcı ağlar ----

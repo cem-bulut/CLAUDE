@@ -192,13 +192,28 @@ export function atlas(P, T, label, density, opt = {}) {
   const ch = charts(T, label, opt.minTri ?? 30);
   const cuv = new Float64Array(nt * 6);
   const list = [];
-  for (let c = 0; c < ch.n; c++) {
-    const tl = []; for (let t = 0; t < nt; t++) if (ch.comp[t] === c) tl.push(t);
+  const chartOf = new Int32Array(nt);
+  // İş kuyruğu: LSCM sonrası haritanın UV'si kendi üstüne biniyorsa (kapalıya yakın kese, içe kıvrılan kenar) harita
+  // 3B ana ekseni boyunca ortadan ikiye bölünür ve parçalar yeniden düzleştirilir. Konuma göre pişirilen dokuda
+  // çakışma, iki farklı yüzeyin aynı doku piksellerini paylaşması demektir (ağız köşesinde koyu leke).
+  const queue = [];
+  for (let c = 0; c < ch.n; c++) { const tl = []; for (let t = 0; t < nt; t++) if (ch.comp[t] === c) tl.push(t); queue.push({ tl, depth: 0 }); }
+  let nSplit = 0;
+  while (queue.length) {
+    const { tl, depth } = queue.shift(); const c = list.length;
     const lmap = new Map(), verts = [];
     const tris = new Int32Array(tl.length * 3);
     tl.forEach((t, i) => { for (let k = 0; k < 3; k++) { const v = T[t * 3 + k]; let l = lmap.get(v); if (l === undefined) { l = verts.length; lmap.set(v, l); verts.push(v); } tris[i * 3 + k] = l; } });
     const Pc = new Float64Array(verts.length * 3); verts.forEach((v, i) => Pc.set([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], i * 3));
     const { U, flips, it } = lscm(Pc, tris, opt);
+    if (depth < (opt.maxSplit ?? 4) && tl.length >= 80) {
+      const ov = overlapFrac(U, tris, tl.length);
+      if (ov > (opt.overlapTol ?? 0.002)) {
+        const parts = splitChart(Pc, tris, tl);
+        if (parts.length > 1) { nSplit++; if (opt.log) console.log(`  harita (${label[tl[0]]}) çakışma ${(ov * 100).toFixed(1)}% → ${parts.length} parça`); for (const q of parts) queue.push({ tl: q, depth: depth + 1 }); continue; }
+      }
+    }
+    for (const t of tl) chartOf[t] = c;
     // ölçek: UV alanı = 3B alan × yoğunluk
     let a3 = 0, a2 = 0;
     for (let i = 0; i < tl.length; i++) {
@@ -249,5 +264,61 @@ export function atlas(P, T, label, density, opt = {}) {
   }
   const flips = list.reduce((s, x) => s + x.flips, 0);
   if (opt.log) console.log(`  atlas: ${list.length} harita, ters üçgen ${flips}, doluluk ${(list.reduce((s, x) => s + x.w * x.h, 0) / (bestS * bestS) * 100).toFixed(0)}%, ${now() - t0} ms`);
-  return { uv: cuv, chartOf: ch.comp, list, flips };
+  return { uv: cuv, chartOf, list, flips, nSplit };
+}
+
+/** UV çakışma oranı: üçgenler 384² ızgaraya (kenarlardan içeri çekilerek) taranır, iki kez örtülen piksel / örtülen. */
+function overlapFrac(U, tris, m) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < U.length; i += 2) { x0 = Math.min(x0, U[i]); x1 = Math.max(x1, U[i]); y0 = Math.min(y0, U[i + 1]); y1 = Math.max(y1, U[i + 1]); }
+  const R = 384, sc = (R - 1) / Math.max(x1 - x0, y1 - y0, 1e-12), cnt = new Uint8Array(R * R);
+  let cov = 0, dbl = 0;
+  for (let t = 0; t < m; t++) {
+    const p = [0, 1, 2].map(k => { const v = tris[t * 3 + k]; return [(U[v * 2] - x0) * sc, (U[v * 2 + 1] - y0) * sc]; });
+    const ar = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+    if (Math.abs(ar) < 1e-9) continue;
+    const bx0 = Math.max(0, Math.floor(Math.min(p[0][0], p[1][0], p[2][0]))), bx1 = Math.min(R - 1, Math.ceil(Math.max(p[0][0], p[1][0], p[2][0])));
+    const by0 = Math.max(0, Math.floor(Math.min(p[0][1], p[1][1], p[2][1]))), by1 = Math.min(R - 1, Math.ceil(Math.max(p[0][1], p[1][1], p[2][1])));
+    for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
+      const px = x + 0.5, py = y + 0.5;
+      const w0 = ((p[1][0] - px) * (p[2][1] - py) - (p[2][0] - px) * (p[1][1] - py)) / ar, w1 = ((p[2][0] - px) * (p[0][1] - py) - (p[0][0] - px) * (p[2][1] - py)) / ar, w2 = 1 - w0 - w1;
+      if (w0 < 0.05 || w1 < 0.05 || w2 < 0.05) continue;
+      const i = y * R + x; if (cnt[i] === 1) dbl++; else if (!cnt[i]) cov++; cnt[i] = Math.min(2, cnt[i] + 1);
+    }
+  }
+  return cov ? dbl / cov : 0;
+}
+
+/** Haritayı üçgen merkezlerinin en geniş 3B ekseninde ortanca düzlemle böl; her yarının bağlı bileşenleri ayrı parça. */
+function splitChart(Pc, tris, tl) {
+  const m = tl.length, C = new Float64Array(m * 3);
+  for (let i = 0; i < m; i++) for (let k = 0; k < 3; k++) C[i * 3 + k] = (Pc[tris[i * 3] * 3 + k] + Pc[tris[i * 3 + 1] * 3 + k] + Pc[tris[i * 3 + 2] * 3 + k]) / 3;
+  // kovaryans → en büyük özvektör (kuvvet yinelemesi)
+  const mu = [0, 0, 0]; for (let i = 0; i < m; i++) for (let k = 0; k < 3; k++) mu[k] += C[i * 3 + k] / m;
+  const S = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < m; i++) { const d = [0, 1, 2].map(k => C[i * 3 + k] - mu[k]); for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) S[a * 3 + b] += d[a] * d[b]; }
+  let v = [1, 0.7, 0.3];
+  for (let it = 0; it < 50; it++) { const w = [0, 1, 2].map(a => S[a * 3] * v[0] + S[a * 3 + 1] * v[1] + S[a * 3 + 2] * v[2]); const l = Math.hypot(...w) || 1; v = w.map(x => x / l); }
+  const pr = Array.from({ length: m }, (_, i) => (C[i * 3] - mu[0]) * v[0] + (C[i * 3 + 1] - mu[1]) * v[1] + (C[i * 3 + 2] - mu[2]) * v[2]);
+  const med = [...pr].sort((a, b) => a - b)[m >> 1];
+  const side = pr.map(x => x >= med ? 1 : 0);
+  // bağlı bileşenler (kenar komşuluğu, aynı yarı)
+  const ek = (a, b) => a < b ? a * 1048576 + b : b * 1048576 + a, e2t = new Map();
+  for (let i = 0; i < m; i++) for (let k = 0; k < 3; k++) { const key = ek(tris[i * 3 + k], tris[i * 3 + (k + 1) % 3]); (e2t.get(key) || e2t.set(key, []).get(key)).push(i); }
+  const nb = Array.from({ length: m }, () => []);
+  for (const ts of e2t.values()) if (ts.length === 2) { nb[ts[0]].push(ts[1]); nb[ts[1]].push(ts[0]); }
+  const comp = new Int32Array(m).fill(-1), parts = [];
+  for (let s = 0; s < m; s++) {
+    if (comp[s] >= 0) continue;
+    const id = parts.length, st = [s], P = []; comp[s] = id;
+    while (st.length) { const t = st.pop(); P.push(t); for (const u of nb[t]) if (comp[u] < 0 && side[u] === side[t]) { comp[u] = id; st.push(u); } }
+    parts.push(P);
+  }
+  // çok küçük parçaları en büyük komşu parçaya kat
+  for (let it = 0; it < 4; it++) for (let p = 0; p < parts.length; p++) {
+    if (!parts[p].length || parts[p].length >= 30) continue;
+    let best = -1; for (const t of parts[p]) for (const u of nb[t]) if (comp[u] !== p && (best < 0 || parts[comp[u]].length > parts[best].length)) best = comp[u];
+    if (best < 0) continue; for (const t of parts[p]) { comp[t] = best; parts[best].push(t); } parts[p] = [];
+  }
+  return parts.filter(q => q.length).map(q => q.map(i => tl[i]));
 }
