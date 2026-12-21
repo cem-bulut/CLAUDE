@@ -368,7 +368,7 @@ export function landmarks(h) {
     prof.push([z, bx]);
   }
   const M = A.meta || {};
-  return { eyeL, eyeR, eyeRad: M.eyeRad ?? 0.0122, nose, earL, mouthZ: h.opt?.mouthZ ?? M.mouthZ ?? 1.5545, lipUp: M.lipUp ?? 1.5640, lipLo: M.lipLo ?? 1.5430, prof };
+  return { eyeL, eyeR, eyeRad: M.eyeRad ?? 0.0122, nose, earL, mouthZ: h.opt?.mouthZ ?? M.mouthZ ?? 1.5545, lipUp: M.lipUp ?? 1.5640, lipLo: M.lipLo ?? 1.5430, mouthIn: M.mouthIn ?? 1, mouthIsland: M.mouthIsland ?? 1, eyeRim: M.eyeRim ?? 0.016, prof };   // mouthIn: ağız içi pencere ölçeği; mouthIsland: MakeHuman ağız içi yaması
 }
 
 /** Yanak kaldırma (FACS AU6, orbicularis oculi dış halkası) yordamsal şekli: 'cheek-raise', '@L', '@R'.

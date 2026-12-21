@@ -227,10 +227,10 @@ float browMask(vec3 p){
   return (1.0 - sm(hw * 0.6, hw * 1.3, abs(d))) * mix(0.75, 1.0, sm(hw * 0.6, -hw * 0.4, d)) * sm(-0.06, 0.16, t) * (1.0 - sm(0.86, 1.0, t));
 }
 // Kapak kenarı: alt bölümlenmiş ağda göz merkezinden ≈16–17 mm (kaba ağda 13–14 mm; Catmull–Clark dışa iter)
-float eyeRim(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return 1.0 - sm(0.0160, 0.0171, d); }
+float eyeRim(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return 1.0 - sm(EYE_RIM, EYE_RIM + 0.0011, d); }
 // Gözün iç köşesindeki pembe et (karünkül) ve alt kapak kenarının ıslak şeridi (gözyaşı menisküsü)
 float caruncle(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float s = sign(p.y); return ell(p, e + vec3(0.0005, -s * 0.0168, -0.0008), vec3(0.0030, 0.0028, 0.0028), 0.5); }
-float wetLid(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return (1.0 - sm(0.0159, 0.0166, d)) * sm(-0.0008, -0.0030, p.z - e.z); }
+float wetLid(vec3 p){ vec3 e = p.y > 0.0 ? EYE_L : EYE_R; float d = length(p - e); return (1.0 - sm(EYE_RIM - 0.0001, EYE_RIM + 0.0006, d)) * sm(-0.0008, -0.0030, p.z - e.z); }
 // Burun delikleri: burun ucunun altında, aşağı bakan yüzeylerde koyu iç
 float nostril(vec3 p, vec3 n){ float s = sign(p.y); return ell(p, NOSE + vec3(-0.018, s * 0.0085, -0.0160), vec3(0.0075, 0.0055, 0.0050), 0.45) * sm(0.1, -0.4, n.z); }
 float isFace(vec3 p){ return sm(EZ - 0.16, EZ - 0.12, p.z) * sm(-0.02, 0.06, p.x + 0.0 * p.y); }
@@ -313,11 +313,11 @@ vec3 skinAlbedo(vec3 p, vec3 n, float cav){
   lipC *= mix(1.0, 0.82, sm(0.0, 0.015, abs(p.y) - 0.012));   // köşelere doğru koyulaşır
   lipC = mix(lipC, lipC * vec3(0.9, 0.75, 0.75), sm(0.0025, 0.0, abs(p.z - MOUTH_Z)));  // dudak çizgisi
   // ağız yarığı: içe dönen iç dudak yüzeyleri (normal yukarı/aşağı ya da geriye bakar) gölgede ve koyu
-  float inner = max(sm(0.35, 0.75, abs(n.z)), sm(0.1, -0.3, n.x)) * sm(0.006, 0.002, abs(p.z - MOUTH_Z));
+  float inner = max(sm(0.35, 0.75, abs(n.z)), sm(0.1, -0.3, n.x)) * sm(0.006 * MOUTH_IN, 0.002 * MOUTH_IN, abs(p.z - MOUTH_Z));
   lipC = mix(lipC, lipC * vec3(0.20, 0.12, 0.12), inner);
   c = mix(c, lipC, lip);
   // ağız içi (dudak maskesinin dışında kalan iç yüzeyler): koyu, kırmızımsı
-  float mouthIn = sm(0.032, 0.022, abs(p.y)) * sm(0.005, 0.0025, abs(p.z - MOUTH_Z)) * max(sm(0.35, 0.75, abs(n.z)), sm(0.25, -0.15, n.x));
+  float mouthIn = sm(0.032, 0.022, abs(p.y)) * sm(0.005 * MOUTH_IN, 0.0025 * MOUTH_IN, abs(p.z - MOUTH_Z)) * max(sm(0.35, 0.75, abs(n.z)), sm(0.25, -0.15, n.x));
   c = mix(c, pow(vec3(0.30, 0.12, 0.11), vec3(2.2)), mouthIn);
   // sakal gölgesi + tek tek kıl dipleri
   float bm = beardMask(p);
@@ -483,10 +483,11 @@ export function skinHook(defs, opt = {}) {
         }
         diffuseColor.rgb *= 1.0 - 0.12 * microFade * microHC.y;
         vec2 wrHC = wrinkleH(vRest); diffuseColor.rgb *= 1.0 - 0.22 * clamp(wrHC.y, 0.0, 1.0);
-        // ağız içi adası (UV atlasında elle çakıştığı için pişirilemez): çizimde koyu kırmızı, içe doğru daha koyu
+        // ağız içi adası (MakeHuman UV atlasında elle çakıştığı için pişirilemez): çizimde koyu kırmızı, içe doğru daha koyu.
+        // Sabit dudak ön yüzeyi MakeHuman'a göre; kendi tabanımızda (meta.mouthIsland = 0) kapalı, yoksa çene koyulaşır.
         float mIn = 0.0;
         { float xf = 0.1535 - 22.0 * vRest.y * vRest.y; float dep = xf - vRest.x;
-          mIn = smoothstep(0.0, 0.003, dep) * smoothstep(0.036, 0.028, abs(vRest.y)) * smoothstep(0.022, 0.014, abs(vRest.z - MOUTH_Z - 0.0015));
+          mIn = MOUTH_ISLAND * smoothstep(0.0, 0.003, dep) * smoothstep(0.036, 0.028, abs(vRest.y)) * smoothstep(0.022, 0.014, abs(vRest.z - MOUTH_Z - 0.0015));
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.13, 0.04, 0.035), vec3(0.03, 0.008, 0.006), smoothstep(0.004, 0.02, dep)), mIn); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 1.0, mIn);
@@ -515,7 +516,7 @@ function browDefs(b = BROW_DEF) { return Object.entries({ ...BROW_DEF, ...b }).m
 /** Deri dokularını pişirir. Dönüş: {map, normalMap, roughnessMap} */
 export function bakeSkin(api, geo, L, { size = 4096, debug = 0, normalStrength = 1 } = {}) {
   const f3 = v => `vec3(${v.map(x => (+x).toFixed(5)).join(',')})`;
-  const defs = `#define EYE_L ${f3(L.eyeL)}\n#define EYE_R ${f3(L.eyeR)}\n#define EYE_RAD ${(+L.eyeRad).toFixed(5)}\n#define NOSE ${f3(L.nose)}\n#define EAR_L ${f3(L.earL)}\n#define MOUTH_Z ${L.mouthZ.toFixed(5)}\n#define LIP_UP ${L.lipUp.toFixed(5)}\n#define LIP_LO ${L.lipLo.toFixed(5)}\n` + browDefs(L.brow);
+  const defs = `#define EYE_L ${f3(L.eyeL)}\n#define EYE_R ${f3(L.eyeR)}\n#define EYE_RAD ${(+L.eyeRad).toFixed(5)}\n#define NOSE ${f3(L.nose)}\n#define EAR_L ${f3(L.earL)}\n#define MOUTH_Z ${L.mouthZ.toFixed(5)}\n#define LIP_UP ${L.lipUp.toFixed(5)}\n#define LIP_LO ${L.lipLo.toFixed(5)}\n#define MOUTH_IN ${(+(L.mouthIn ?? 1)).toFixed(3)}\n#define MOUTH_ISLAND ${(+(L.mouthIsland ?? 1)).toFixed(1)}\n#define EYE_RIM ${(+(L.eyeRim ?? 0.016)).toFixed(5)}\n` + browDefs(L.brow);
   const bk = createBaker(api, geo, { size, common: defs + SKIN_GLSL, uniforms: { uDebug: { value: debug } } });
   bk.bake('h', `vec4 shade(vec3 p, vec3 n, vec3 tu, vec3 tv, vec2 uv){ return vec4(skinHeight(p, n), length(tu) * texel * 1000.0, length(tv) * texel * 1000.0, 1.0); }`, { float: true, mip: false, passes: 4 });
   const normalMap = bk.normalFrom('h', 'normal', normalStrength * 1e-3);

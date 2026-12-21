@@ -326,7 +326,7 @@ async function finish(A, M, AT, QD) {
     license: 'CC0',
     meta: {
       generator: 'tools/insan/uret.mjs', nBody, subdivOffset: -1, height: +zmax.toFixed(4),
-      eye: HEAD.eye, eyeRad: 0.0122, mouthZ: HEAD.mouthZ, lipUp: HEAD.lipUp, lipLo: HEAD.lipLo, mouthW: HEAD.mouthW,
+      eye: HEAD.eye, eyeRad: 0.0122, mouthZ: HEAD.mouthZ, lipUp: HEAD.lipUp, lipLo: HEAD.lipLo, mouthW: HEAD.mouthW, mouthIsland: 0, eyeRim: 0.0155,
       noseTip: HEAD.noseTip, jawPivot: HEAD.jawPivot,
     },
     nv: NV, nuv: uv.length / 2,

@@ -145,6 +145,10 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   kulak arkasına alıp geniş (k ≈ 3 cm) harmanlayın. Limit yüzeyi uydurmada kazanç ≤0,4 olsun, yoksa kafes dama tahtası
   gibi salınır. SDF bölge koşulları (ör. `x > …` ile ağız arkası) boşlukla çakışırsa süreksizlik uydurmayı 40 mm saptırır:
   günlükteki "en büyük sapma @ konum" satırına bakın.
+- Kendi tabanda deri maskeleri MakeHuman'a göre ayarlıdır. MH'ye özgü ağız adası koyulaştırması alt dudakta dikdörtgen
+  koyu bant yapar: meta `mouthIsland: 0`. Göz kenarı/ıslak kapak yarıçapı meta `eyeRim` (MH 0,016, bizim 0,0155); büyük
+  kalırsa tüm alt kapak pembe halka olur. Uydurma tüm ince noktalarda Landweber olmalı (yalnız köşeler testere dişi yapar);
+  ince plakalar (kulak, kapak) için eğrilik uyumlu boyut alanı, UV'de katlanan üçgenler için `untangle` ve ayrı göz haritası.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 

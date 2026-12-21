@@ -62,16 +62,18 @@ export function buildFaceHF(opt = {}) {
   const lips = (ay, z) => {
     if (ay > MW + 0.008 || z < 1.522 || z > 1.588) return 0;
     const tC = Math.min(1, ay / MW);
+    // yanal profil: köşede eğimi sıfır. (1 − t^2,2) köşede dik bitiyordu: dudak altında yanları düz, aşağı bakan raf
+    const lat = Math.pow(1 - tC * tC, 1.5);
     const zs = MZ - 0.0006 * (1 - tC * tC);
     let add = 0;
     // üst dudak kırmızısı
     const zb = 1.5635 + 0.0012 * g2(ay, 0.0055, 0.0030) - 0.0004 * Math.exp(-((ay / 0.0018) ** 2)) - 0.0098 * Math.pow(tC, 2.2);
-    if (z > zb + 0.0025) add += 0.0050 * (1 - Math.pow(tC, 2.5)) * 0.65 * Math.exp(-(((z - zb) / 0.0050) ** 2));
+    if (z > zb + 0.0025) add += 0.0062 * lat * 0.5 * Math.exp(-(((z - zb) / 0.0045) ** 2));
     if (z >= zs && z <= zb + 0.0025) {
       const u = (z - zs) / Math.max(1e-4, zb - zs);
-      const Au = 0.0050 * (1 - Math.pow(tC, 2.5));
-      if (u <= 1) add += Au * Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, Math.pow(u, 0.55) * 1.35)), 0.9) * (1 - 0.35 * Math.pow(u, 3));
-      else add += Au * 0.65 * Math.exp(-(((z - zb) / 0.0050) ** 2));   // sınır üstünde deriye yumuşak geçiş (raf olmasın)
+      const Au = 0.0062 * lat;
+      if (u <= 1) add += Au * Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, Math.pow(u, 0.55) * 1.35)), 0.9) * (1 - 0.5 * Math.pow(u, 3));
+      else add += Au * 0.5 * Math.exp(-(((z - zb) / 0.0045) ** 2));   // sınır üstünde deriye yumuşak geçiş (raf olmasın)
       // kırmızı sınır kabartısı (beyaz çizgi)
       add += 0.0005 * Math.exp(-(((z - zb) / 0.0010) ** 2)) * (1 - tC * tC);
       // üst dudak orta tüberkülü
@@ -81,12 +83,12 @@ export function buildFaceHF(opt = {}) {
     const zl = 1.5447 + 0.0092 * Math.pow(tC, 2.0);
     if (z <= zs && z >= zl - 0.0025) {
       const u = (zs - z) / Math.max(1e-4, zs - zl);
-      const Al = 0.0050 * (1 - Math.pow(tC, 2.2));
-      if (u <= 1) add += Al * Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, Math.pow(u, 0.6) * 1.25)), 0.8) * (1 - 0.55 * Math.pow(u, 2.5));
+      const Al = 0.0066 * lat;
+      if (u <= 1) add += Al * Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, Math.pow(u, 0.6) * 1.25)), 0.8) * (1 - 0.65 * Math.pow(u, 2.5));
       add += 0.0005 * Math.exp(-(((z - zl) / 0.0012) ** 2)) * (1 - tC * tC);
     }
     // alt dudak altı: çene oluğuna (mentolabiyal) yumuşak iniş; kırmızı sınırda raf bırakmaz
-    if (z < zl) add += 0.0050 * (1 - Math.pow(tC, 2.2)) * 0.45 * Math.exp(-(((zl - z) / 0.0060) ** 2));
+    if (z < zl) add += 0.0066 * lat * 0.35 * Math.exp(-(((zl - z) / (0.0045 * (1 - 0.5 * tC * tC))) ** 2));
     // filtrum sütunları ve oluğu
     if (z > 1.564 && z < 1.5745) {
       const t = (z - 1.564) / 0.0105;
