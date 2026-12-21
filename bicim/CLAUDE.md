@@ -149,6 +149,10 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   koyu bant yapar: meta `mouthIsland: 0`. Göz kenarı/ıslak kapak yarıçapı meta `eyeRim` (MH 0,016, bizim 0,0155); büyük
   kalırsa tüm alt kapak pembe halka olur. Uydurma tüm ince noktalarda Landweber olmalı (yalnız köşeler testere dişi yapar);
   ince plakalar (kulak, kapak) için eğrilik uyumlu boyut alanı, UV'de katlanan üçgenler için `untangle` ve ayrı göz haritası.
+- Konuma göre pişirilen dokuda (deri.js) UV **çakışması**, ters üçgenden daha sinsidir: iki yüzey aynı pikselleri paylaşır ve
+  yanlış yerde koyu/pembe yama çıkar (ağız köşesi lekesi, ağız kesesi LSCM'de katlanıyordu). Ters üçgen sayısı 0 olsa da
+  çakışmayı ölçün; `uv.mjs` atlası çakışan haritayı 3B ana ekseninde bölüp yeniden düzleştirir. Kapak kenarı gibi içe
+  kıvrılan yüzleri normal yönüne göre ayrı haritaya koyun. Leke normal haritası kapalıyken de duruyorsa kaynak renk dokusudur.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 

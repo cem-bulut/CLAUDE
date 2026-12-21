@@ -230,7 +230,7 @@ yazar. Kaynak: <https://github.com/makehumancommunity/makehuman>.
    kesit tablosu + kas kabartıları, uzuvlar `limb` ilkeli, ayak), `el.mjs` (falanks, avuç, tırnak); `anatomi.mjs` birleştirir.
 2. `ag.mjs`: seyrek surface nets → boyut alanlı izotropik yeniden ağlama (eğrilik uyarlamalı, `uret.mjs curvSize`)
    → `repair` (manifold dışı halkaları siler, delikleri doldurur) → üçgen başına 3 dörtgen.
-3. `uv.mjs`: bölgelere ayırma, LSCM (CGLS) haritalar, raf paketleme. Kafes, Catmull–Clark limit yüzeyi SDF'ye
+3. `uv.mjs`: bölgelere ayırma, LSCM (CGLS) haritalar, ters üçgen çözme (`untangle`), çakışma denetimi (%0,2 üstü çakışan harita 3B ana ekseninde bölünür), raf paketleme. Kafes, Catmull–Clark limit yüzeyi SDF'ye
    oturacak biçimde uydurulur (kazanç 0,4; yüksek kazanç dama tahtası salınımı yapar).
 4. `iskelet.mjs` + `agirlik.mjs` (MakeHuman kemik adları ve eklem konumlarıyla uyumlu; parça üyeliği + kemik parçası
    uzaklığı + Laplace yumuşatma), `ifade.mjs` (34 ifade şekli, genlikler MakeHuman ile ölçülerek ayarlandı),

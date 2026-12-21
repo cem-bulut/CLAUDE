@@ -82,7 +82,7 @@ export function buildHead() {
   P('kapaklar', ['head'], lids, [[0.105, -0.055, 1.60], [0.15, 0.055, 1.65]], 0.0045);
 
   // ---------------- Boyun ----------------
-  const neckC = roundCone([0.018, 0, 1.430], [0.028, 0, 1.600], 0.0600, 0.0500);
+  const neckC = roundCone([0.018, 0, 1.430], [0.028, 0, 1.600], 0.0650, 0.0545);
   const scm = roundCone([0.072, 0.0130, 1.4400], [0.012, 0.0580, 1.6000], 0.0110, 0.0095);     // göğüs-köprücük-meme kası
   const larynx = ellipsoidR([0.0720, 0, 1.4870], frame([0.4, 0, 1]), [0.0140, 0.0115, 0.0090]); // gırtlak (Adem elması)
   const trapN = roundCone([-0.020, 0.000, 1.585], [-0.030, 0.0680, 1.455], 0.028, 0.034);   // trapez (geniş tabaka)
