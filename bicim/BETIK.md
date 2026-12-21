@@ -220,3 +220,21 @@ sargı aydınlatmasını açar.
 **Varlık dönüştürme**: `node tools/mh2bicim.mjs --data <makehuman/data> --obj <base.obj> -o films/varlik/x.json`
 MakeHuman verisinden (CC0) tarifteki hedefleri uygular ve iskelet, ağırlık, ifade şekilleri ve UV'leri
 yazar. Kaynak: <https://github.com/makehumancommunity/makehuman>.
+
+**Biçim'in kendi insan tabanı** (`films/varlik/bicim_erkek.json`, dış varlık kullanmaz, CC0): `createRealHuman(api,
+{url: '../varlik/bicim_erkek.json'})` ile seçilir (varsayılan hâlâ MakeHuman). Test: `films/taban_test.js`
+(`globalThis.__URL`, `__GIYSI`). Üretim (≈10 dk): `node tools/insan/uret.mjs --out films/varlik/bicim_erkek.json
+[--h 0.0012] [--cache dizin] [--preview kafes.png] [--stop kafes]`. Hat (`tools/insan/`):
+
+1. SDF heykel: `bas.mjs` (kafatası, yüz yükseklik alanı `yuz.mjs`, kapaklar, boyun, kulak), `govde.mjs` (gövde
+   kesit tablosu + kas kabartıları, uzuvlar `limb` ilkeli, ayak), `el.mjs` (falanks, avuç, tırnak); `anatomi.mjs` birleştirir.
+2. `ag.mjs`: seyrek surface nets → boyut alanlı izotropik yeniden ağlama (eğrilik uyarlamalı, `uret.mjs curvSize`)
+   → `repair` (manifold dışı halkaları siler, delikleri doldurur) → üçgen başına 3 dörtgen.
+3. `uv.mjs`: bölgelere ayırma, LSCM (CGLS) haritalar, raf paketleme. Kafes, Catmull–Clark limit yüzeyi SDF'ye
+   oturacak biçimde uydurulur (kazanç 0,4; yüksek kazanç dama tahtası salınımı yapar).
+4. `iskelet.mjs` + `agirlik.mjs` (MakeHuman kemik adları ve eklem konumlarıyla uyumlu; parça üyeliği + kemik parçası
+   uzaklığı + Laplace yumuşatma), `ifade.mjs` (34 ifade şekli, genlikler MakeHuman ile ölçülerek ayarlandı),
+   `yardimci.mjs` (göz, 5×n kirpik ızgarası, diş kutuları, dil, giysi tabanı).
+
+Varlıktaki `meta`: `nBody`, `subdivOffset` (−1: kafes sık olduğu için bir düzey az bölünür), `eye`, `eyeRad`,
+`mouthZ`, `lipUp`, `lipLo`, `mouthW`, `noseTip`, `jawPivot`. `gercek.js` bunlar varsa kullanır.

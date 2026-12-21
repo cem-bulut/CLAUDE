@@ -24,7 +24,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
-  Tam boy/el testi: `films/jest_test.js`. Ayrıntı laboratuvarı: `films/lab_test.js` (yüz, kaş makro, el, baş, jest). Gülüş sürümleri: `films/gulus_test.js`. Kirli sakal: `addStubble`.
+  Tam boy/el testi: `films/jest_test.js`. Kendi insan tabanımız (MakeHuman'sız): `tools/insan/`, test `films/taban_test.js`. Ayrıntı laboratuvarı: `films/lab_test.js` (yüz, kaş makro, el, baş, jest). Gülüş sürümleri: `films/gulus_test.js`. Kirli sakal: `addStubble`.
 
 ## Ortam bilgileri (bulut kapsayıcısı)
 
@@ -141,6 +141,11 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Saçın yanları kısa olmalı. Şakaktan sarkan uzun teller kafadan ayrık, dik kenarlı bir perde oluşturur.
 - Giysiyi ofsetle gövdeye sarmayın: göğüs ve sırttan sarkma zarfı (`drapeEnvelope`) kullanın. Köprüleme dar olursa göğüs
   kasları kadın göğsü gibi tümsek olur; zarf dilimlerini ara değerleyip yumuşatın, boşluğu sınırlayın.
+- Kendi taban (`tools/insan/`): yükseklik alanı yüzü sert bir düzlemle kesmeyin (yanakta dikey maske bandı). Kesiği
+  kulak arkasına alıp geniş (k ≈ 3 cm) harmanlayın. Limit yüzeyi uydurmada kazanç ≤0,4 olsun, yoksa kafes dama tahtası
+  gibi salınır. SDF bölge koşulları (ör. `x > …` ile ağız arkası) boşlukla çakışırsa süreksizlik uydurmayı 40 mm saptırır:
+  günlükteki "en büyük sapma @ konum" satırına bakın.
+- Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri

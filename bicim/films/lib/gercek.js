@@ -256,7 +256,8 @@ export async function createRealHuman(api, opt = {}) {
   const parts = [];        // her karede güncellenen alt bölünmüş ağlar
   const meshes = {};
   const mk = (group, levels, matOpt, extra = {}) => {
-    const sd = buildSubdiv(THREE, A, group, levels, extra);
+    // Biçim tabanı MakeHuman'dan sık bir kafes taşır: meta.subdivOffset (−1) ile bir düzey az bölünür
+    const sd = buildSubdiv(THREE, A, group, Math.max(0, levels + (A.meta?.subdivOffset ?? 0)), extra);
     sd.update(REST);
     const m = api.raw(sd.geo, { name: `${name} ${matOpt.label || group}`, parent: root, ...matOpt });
     api.touch(m);
@@ -354,7 +355,8 @@ export function landmarks(h) {
   const mean = vs => [0, 1, 2].map(k => vs.reduce((s, v) => s + P[v * 3 + k], 0) / vs.length);
   const eyeL = mean(verts('helper-l-eye')), eyeR = mean(verts('helper-r-eye'));
   let nose = null, earL = null;
-  for (let v = 0; v < 13380; v++) {
+  const NB = A.meta?.nBody ?? 13380;   // gövde köşe sayısı (yardımcı ağlar sonra gelir)
+  for (let v = 0; v < NB; v++) {
     const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
     if (Math.abs(y) < 0.004 && z > eyeL[2] - 0.07 && z < eyeL[2] && (!nose || x > nose[0])) nose = [x, 0, z];
     if (y > 0 && z > eyeL[2] - 0.05 && z < eyeL[2] + 0.05 && x > eyeL[0] - 0.2 && x < eyeL[0] - 0.03 && (!earL || y > earL[1])) earL = [x, y, z];
@@ -362,10 +364,11 @@ export function landmarks(h) {
   // Ağız: y≈0 profilinde burun ucunun altındaki en derin nokta (dudak arası çizgi)
   const prof = [];
   for (let z = nose[2] - 0.05; z < nose[2] - 0.01; z += 0.0005) {
-    let bx = -1; for (let v = 0; v < 13380; v++) if (Math.abs(P[v * 3 + 1]) < 0.003 && Math.abs(P[v * 3 + 2] - z) < 0.0012) bx = Math.max(bx, P[v * 3]);
+    let bx = -1; for (let v = 0; v < NB; v++) if (Math.abs(P[v * 3 + 1]) < 0.003 && Math.abs(P[v * 3 + 2] - z) < 0.0012) bx = Math.max(bx, P[v * 3]);
     prof.push([z, bx]);
   }
-  return { eyeL, eyeR, eyeRad: 0.0122, nose, earL, mouthZ: h.opt?.mouthZ ?? 1.5545, lipUp: 1.5640, lipLo: 1.5430, prof };
+  const M = A.meta || {};
+  return { eyeL, eyeR, eyeRad: M.eyeRad ?? 0.0122, nose, earL, mouthZ: h.opt?.mouthZ ?? M.mouthZ ?? 1.5545, lipUp: M.lipUp ?? 1.5640, lipLo: M.lipLo ?? 1.5430, prof };
 }
 
 /** Yanak kaldırma (FACS AU6, orbicularis oculi dış halkası) yordamsal şekli: 'cheek-raise', '@L', '@R'.
@@ -379,7 +382,7 @@ export function addCheekShapes(h, opt = {}) {
   const build = sg => {
     const idx = [], d = [];
     const ey = sg * Math.abs(E[1]);
-    for (let v = 0; v < 13380; v++) {
+    for (let v = 0; v < (A.meta?.nBody ?? 13380); v++) {
       const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
       if (y * sg <= 0 || x < E[0] - 0.035) continue;
       // yanak elması: gözün ≈3 cm altı, biraz dışı; yukarı doğru dar düşüş (kapağa taşmasın)

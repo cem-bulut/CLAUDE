@@ -60,6 +60,10 @@ yay fiziği) ve `films/lib/doga.js` (rüzgârda dalgalanan çimen, çiçekler, o
 varlıklarından `tools/mh2bicim.mjs` ile dönüştürülmüştür (`films/varlik/mh_erkek.json`). Deri dokuları,
 gözler, saç, kaş, kirpik ve giysiler Biçim'de yordamsal olarak üretilir (`films/lib/gercek.js`, `films/lib/deri.js`).
 
+Biçim'in **kendi insan tabanı** da var: `tools/insan/uret.mjs` SDF heykelden ağ, UV, iskelet, ağırlık, ifade şekilleri
+ve yardımcı ağları dış varlık kullanmadan üretir (`films/varlik/bicim_erkek.json`, test `films/taban_test.js`). Şimdilik
+MakeHuman tabanından daha kaba; varsayılan MakeHuman'dır.
+
 ## Örnek film: Anı (mimik ve jest, 60 fps)
 
 `films/ani.js`: 13,5 saniyelik tek oyunculuk performansı. Dinleme, kaş selamı, düşünme, fark etme, içten
