@@ -19,7 +19,7 @@ export const HEAD = {
 };
 
 /** Göz yarığı (palpebral açıklık) açısal biçimi: α yatay (°, + yana), β dikey (°). */
-const AP = { am: -74, al: 72, bm: -3.5, bl: 5.5, aUp: 17.0, pUp: 0.87, aLo: 21.0, pLo: 1.25 };   // üst kapak irisin tepesini ≈1,5 mm örter
+const AP = { am: -74, al: 72, bm: -3.5, bl: 5.5, aUp: 12.5, pUp: 0.87, aLo: 21.0, pLo: 1.25 };   // üst kapak irisin tepesini ≈1,5 mm örter (Catmull–Clark ince kenarı geri çektiği için tasarım açısı küçük: 17° gözü faltaşı gibi açıyordu)
 function apertureD(alpha, beta) {
   const s = (alpha - AP.am) / (AP.al - AP.am);
   const sc = clamp(s, 0, 1);
@@ -153,14 +153,14 @@ export function buildHead() {
     {
       const u = (x - 0.1420) / 0.0060, v = (ay - 0.0205) / 0.0050, w = (z - 1.5800) / 0.0090;
       const q = Math.hypot(u, v, w);
-      dd += 0.0011 * Math.exp(-(((q - 1) / 0.35) ** 2)) * sm(0.006, 0.015, ay) * sm(0.153, 0.140, x);
+      dd += 0.0006 * Math.exp(-(((q - 1) / 0.50) ** 2)) * sm(0.006, 0.015, ay) * sm(0.153, 0.140, x);
     }
     // nazolabiyal geçiş (genç yüzde yumuşak): burun kanadından ağız köşesine
     {
       const t = clamp((1.5800 - z) / 0.028, 0, 1);
       const cy = mix(0.0215, 0.0300, t), cx = mix(0.1395, 0.1360, t);
-      const dist = Math.hypot((ay - cy) / 0.0035, (x - cx) / 0.010);
-      dd += 0.0007 * Math.exp(-dist * dist) * sm(1.586, 1.578, z) * sm(1.548, 1.556, z);
+      const dist = Math.hypot((ay - cy) / 0.0060, (x - cx) / 0.012);
+      dd += 0.0004 * Math.exp(-dist * dist) * sm(1.586, 1.578, z) * sm(1.548, 1.556, z);
     }
     return dd;
   };

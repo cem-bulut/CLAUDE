@@ -146,13 +146,19 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   gibi salınır. SDF bölge koşulları (ör. `x > …` ile ağız arkası) boşlukla çakışırsa süreksizlik uydurmayı 40 mm saptırır:
   günlükteki "en büyük sapma @ konum" satırına bakın.
 - Kendi tabanda deri maskeleri MakeHuman'a göre ayarlıdır. MH'ye özgü ağız adası koyulaştırması alt dudakta dikdörtgen
-  koyu bant yapar: meta `mouthIsland: 0`. Göz kenarı/ıslak kapak yarıçapı meta `eyeRim` (MH 0,016, bizim 0,0155); büyük
+  koyu bant yapar: meta `mouthIsland: 0`. Göz kenarı/ıslak kapak yarıçapı meta `eyeRim` (MH 0,016, bizim 0,014: kapak kabuğu 0,0152); büyük
   kalırsa tüm alt kapak pembe halka olur. Uydurma tüm ince noktalarda Landweber olmalı (yalnız köşeler testere dişi yapar);
   ince plakalar (kulak, kapak) için eğrilik uyumlu boyut alanı, UV'de katlanan üçgenler için `untangle` ve ayrı göz haritası.
 - Konuma göre pişirilen dokuda (deri.js) UV **çakışması**, ters üçgenden daha sinsidir: iki yüzey aynı pikselleri paylaşır ve
   yanlış yerde koyu/pembe yama çıkar (ağız köşesi lekesi, ağız kesesi LSCM'de katlanıyordu). Ters üçgen sayısı 0 olsa da
   çakışmayı ölçün; `uv.mjs` atlası çakışan haritayı 3B ana ekseninde bölüp yeniden düzleştirir. Kapak kenarı gibi içe
   kıvrılan yüzleri normal yönüne göre ayrı haritaya koyun. Leke normal haritası kapalıyken de duruyorsa kaynak renk dokusudur.
+- SDF parçasının uzak alan kısayolu (`if (r > R) return r − c`) **sürekli** olmalı. Gövdedeki `r > 0,24 → r − 0,22` gerçek
+  ≈90 mm yerine 22 mm veriyordu; `smin` bu sahte değeri omuza çekti ve deltoidde basamak oldu (kol inince keskin kıvrım).
+  Kıvrımın biçimden mi ağırlıktan mı geldiğini anlamak için parça SDF'lerini yüzey boyunca tek tek yazdırın (değer
+  sıçraması = hata). Ağırlık yumuşatma bölgesini kemik toplamıyla seçmeyin: `shoulder01` → `upperarm01` geçişinde toplam ≈1.
+- Kapak açıklığı tasarım açısı ile görünen açıklık aynı değil: bölme ince kenarı geri çeker. `aUp` 17° gözü faltaşı gibi
+  açıyordu; 12,5° irisin tepesini örter. MakeHuman ile aynı kamerada yan yana render edip karşılaştırın.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 

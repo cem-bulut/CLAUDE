@@ -237,4 +237,4 @@ yazar. Kaynak: <https://github.com/makehumancommunity/makehuman>.
    `yardimci.mjs` (göz, 5×n kirpik ızgarası, diş kutuları, dil, giysi tabanı).
 
 Varlıktaki `meta`: `nBody`, `subdivOffset` (−1: kafes sık olduğu için bir düzey az bölünür), `eye`, `eyeRad`,
-`mouthZ`, `lipUp`, `lipLo`, `mouthW`, `noseTip`, `jawPivot`, `mouthIsland` (0: MH ağız adası koyulaştırması kapalı), `eyeRim` (göz kenarı maske yarıçapı, MH 0,016). `gercek.js` bunlar varsa kullanır, yoksa MH değerleri geçerlidir.
+`mouthZ`, `lipUp`, `lipLo`, `mouthW`, `noseTip`, `jawPivot`, `mouthIsland` (0: MH ağız adası koyulaştırması kapalı), `eyeRim` (göz kenarı maske yarıçapı, MH 0,016, kendi taban 0,014). `gercek.js` bunlar varsa kullanır, yoksa MH değerleri geçerlidir.

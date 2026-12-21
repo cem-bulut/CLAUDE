@@ -77,7 +77,9 @@ function torso() {
   const f = (x, y, z) => {
     if (z < 0.76 || z > 1.50) return Math.max(0.795 - z, z - 1.465);
     const dx = x - tCX(z), ay = Math.abs(y), r = Math.hypot(dx, ay);
-    if (r > 0.24) return r - 0.22;
+    // uzak alan sınırı sürekli olmalı: eski `r > 0.24 → r − 0.22` gerçek ≈90 mm yerine 22 mm veriyordu; smin bu sahte
+    // değeri omuzun dış yanına çekip deltoidde basamak (kol inince kıvrım) yapıyordu. En geniş kesit ≈0,17 m.
+    if (r > 0.30) return r - 0.17;
     const T = Math.atan2(ay, dx), e = 0.002, ez = 0.002;
     const F = rho(T, z), gT = (rho(T + e, z) - rho(T - e, z)) / (2 * e), gZ = (rho(T, z + ez) - rho(T, z - ez)) / (2 * ez);
     let d = (r - F) / Math.sqrt(1 + (gT / Math.max(r, 0.02)) ** 2 + gZ * gZ);
@@ -108,13 +110,13 @@ function limbs(side) {
     d = smin(d, clav(x, y, z), 0.02);
     return d;
   };
-  P('omuz.' + side, ['clavicle.' + side, 'shoulder01.' + side, 'upperarm01.' + side], girdle, bbOf([M([-0.06, 0.0, 1.38]), M([0.09, 0.28, 1.50]), add(sh, sc(arm, 0.11))], 0.06), 0.032);
+  P('omuz.' + side, ['clavicle.' + side, 'shoulder01.' + side, 'upperarm01.' + side], girdle, bbOf([M([-0.06, 0.0, 1.38]), M([0.09, 0.28, 1.50]), add(sh, sc(arm, 0.11))], 0.06), 0.042);
 
   // üst kol (φ = 0 ön/pazı, π arka/üç başlı, +π/2 dış yan): elips taban + kas tümsekleri
   const G1 = (t, c, w) => Math.exp(-(((t - c) / w) ** 2));
   const ru1 = cr1([[0, 0.051], [0.5, 0.048], [0.80, 0.041], [0.88, 0.038], [1, 0.032]]), rv1 = cr1([[0, 0.054], [0.5, 0.046], [0.80, 0.042], [0.88, 0.043], [1, 0.036]]);
   const Rua = (t, p) => ellR(ru1(t), rv1(t), p) + 0.0085 * ga(p, 0, 0.85) * G1(t, 0.55, 0.22) + 0.0080 * ga(p, Math.PI, 1.0) * G1(t, 0.38, 0.25)
-    + 0.0060 * ga(p, 1.3, 0.8) * G1(t, 0.18, 0.16) - 0.0025 * ga(p, 1.57, 0.35) * G1(t, 0.62, 0.12);
+    + 0.0060 * ga(p, 1.3, 0.8) * G1(t, 0.18, 0.16) - 0.0020 * ga(p, 1.57, 0.35) * G1(t, 0.62, 0.12);
   const upper = limb(sh, add(el, sc(arm, 0.035)), [1, 0, 0], Rua, { sgn: s, capK: 0.015 });
   P('üstkol.' + side, ['upperarm01.' + side, 'upperarm02.' + side], upper, bbOf([sh, el], 0.075), 0.02);
 

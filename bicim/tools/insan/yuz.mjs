@@ -54,7 +54,7 @@ export function buildFaceHF(opt = {}) {
     let out = h + (um < 1 ? am * Math.pow(1 - um * um, 1.3) : 0);
     // kanat–yanak oluğu: kanadın üst-arka sınırı boyunca
     const ex = Math.hypot((ay - 0.0100) / 0.0078, (z - 1.5800) / 0.0090);
-    out -= 0.0011 * Math.exp(-(((ex - 1.0) / 0.13) ** 2)) * sm(0.010, 0.014, ay) * sm(1.5735, 1.5775, z);
+    out -= 0.0006 * Math.exp(-(((ex - 1.0) / 0.20) ** 2)) * sm(0.010, 0.014, ay) * sm(1.5735, 1.5775, z);
     return out;
   };
   // --- dudaklar ---

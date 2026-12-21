@@ -120,6 +120,26 @@ export function skinWeights(P, adj, parts, bones, hands, opt = {}) {
     }
     [cur, nxt] = [nxt, cur];
   }
+  // Omuz bölgesi: omuz kuşağı ve üst kol parçaları ayrı kemik zincirlerine bağlı; parça üyeliği değişince ağırlık birkaç
+  // milimetrede atlar ve kol indirildiğinde deltoidin üstünde keskin bir kıvrım çıkar. Bu köşelerde ek yumuşatma
+  // (omuz kemikleri arasındaki geçiş de dahil: bölge, omuz kümesindeki kemiklerin toplamına değil yüksekliğe göre).
+  {
+    const sb = ['clavicle', 'shoulder01', 'upperarm01', 'upperarm02'].flatMap(b => ['L', 'R'].map(s => B(b + '.' + s))).filter(x => x !== undefined);
+    const reg = [];
+    for (let v = 0; v < n; v++) { let s = 0; for (const b of sb) s += cur[v * NB + b]; if (s > 0.03 && P[v * 3 + 2] > 1.25) reg.push(v); }
+    // bölge + iki halka
+    const inR = new Uint8Array(n); for (const v of reg) inR[v] = 1;
+    for (let r = 0; r < 2; r++) { const add = []; for (let v = 0; v < n; v++) if (inR[v] === 1) for (const u of adj[v]) if (!inR[u]) add.push(u); for (const u of add) inR[u] = 1; }
+    const R = []; for (let v = 0; v < n; v++) if (inR[v]) R.push(v);
+    const ex = opt.shoulderSmooth ?? 24;
+    for (let k = 0; k < ex; k++) {
+      for (const v of R) {
+        const nb = adj[v]; const o = v * NB;
+        for (let b = 0; b < NB; b++) { let s = 0; for (const u of nb) s += cur[u * NB + b]; nxt[o + b] = 0.5 * cur[o + b] + 0.5 * (nb.length ? s / nb.length : cur[o + b]); }
+      }
+      for (const v of R) for (let b = 0; b < NB; b++) cur[v * NB + b] = nxt[v * NB + b];
+    }
+  }
   const wIdx = new Uint8Array(n * 4), wVal = new Uint8Array(n * 4);
   for (let v = 0; v < n; v++) {
     const arr = []; for (let b = 0; b < NB; b++) { const x = cur[v * NB + b]; if (x > 1e-4) arr.push([b, x]); }
