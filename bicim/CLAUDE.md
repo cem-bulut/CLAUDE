@@ -159,6 +159,11 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   sıçraması = hata). Ağırlık yumuşatma bölgesini kemik toplamıyla seçmeyin: `shoulder01` → `upperarm01` geçişinde toplam ≈1.
 - Kapak açıklığı tasarım açısı ile görünen açıklık aynı değil: bölme ince kenarı geri çeker. `aUp` 17° gözü faltaşı gibi
   açıyordu; 12,5° irisin tepesini örter. MakeHuman ile aynı kamerada yan yana render edip karşılaştırın.
+- Kendi tabanın yüz oranlarını gözle değil ölçüyle ayarlayın: göz merkezine göre her 1 cm'lik dilimde orta çizgi çıkıklığı ve
+  yarı genişlik, MakeHuman ağıyla aynı tabloda. SDF'yi doğrudan örneklemek ağdan ±2 mm farkla aynı sonucu verir ve 13 dakikalık
+  üretimi beklemeden saniyeler içinde dener. Burun 7 mm uzun, çene ucu 4 mm aşağıdaydı; elmacık dar, şakak genişti (uzun yüz).
+- İfade şeklinde köşeyi tek yarıçaplı Gauss ile çekmeyin: hareketsiz yanağa doğru itilir ve köşenin yanında keskin kıvrım çıkar.
+  Etki alanını kasın çekiş yönünde geniş, dudağa doğru dar tutun; yanak kabarığı dar olursa parlak dikey şerit olur.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 

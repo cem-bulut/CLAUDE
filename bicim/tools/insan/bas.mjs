@@ -10,9 +10,9 @@ const D2R = Math.PI / 180;
 
 export const HEAD = {
   eye: [0.1286, 0.0310, 1.6268], eyeR: 0.0120,
-  nasion: [0.1520, 0, 1.6390], noseTip: [0.1770, 0, 1.5880], subnasale: [0.1555, 0, 1.5735],
+  nasion: [0.1520, 0, 1.6390], noseTip: [0.1730, 0, 1.5880], subnasale: [0.1555, 0, 1.5735],
   mouthZ: 1.5545, lipUp: 1.5625, lipLo: 1.5445, mouthW: 0.0262,
-  chin: [0.1530, 0, 1.5120], menton: [0.1330, 0, 1.4960],
+  chin: [0.1530, 0, 1.5170], menton: [0.1330, 0, 1.5020],
   vertex: [0.030, 0, 1.733],
   ear: [0.0300, 0.0700, 1.6200],      // kulak yolu girişi (tragus önü)
   jawPivot: [0.0420, 0.0560, 1.6050],  // çene eklemi (TMJ)
@@ -47,7 +47,7 @@ export function buildHead() {
     d = smin(d, occip(x, y, z), 0.02);
     // şakak çukuru: elmacık kemerinin üstünde, alının yanında hafif içe
     const ay = Math.abs(y);
-    d += 0.0035 * Math.exp(-(((x - 0.095) / 0.022) ** 2) - (((z - 1.652) / 0.020) ** 2)) * sm(0.055, 0.070, ay);
+    d += 0.0060 * Math.exp(-(((x - 0.090) / 0.026) ** 2) - (((z - 1.655) / 0.022) ** 2)) * sm(0.050, 0.068, ay);
     return d;
   };
   P('kafatası', ['head'], cranium, [[-0.06, -0.085, 1.55], [0.16, 0.085, 1.745]], 0);
@@ -59,7 +59,7 @@ export function buildHead() {
     const ay = Math.abs(y);
     let d = HF.sdf(x, y, z);
     const back = -0.004 - x;                                                    // ramus arka kenarı
-    const zlb = 1.4975 + 0.33 * Math.max(0, 0.133 - x) + 0.9 * ay * ay;        // mandibula alt kenarı
+    const zlb = 1.5040 + 0.33 * Math.max(0, 0.133 - x) + 0.9 * ay * ay;        // mandibula alt kenarı
     const under = (zlb - z) * 0.95;
     d = smax(d, back, 0.034);
     d = smax(d, under, 0.010);

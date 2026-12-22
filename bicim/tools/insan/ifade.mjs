@@ -171,10 +171,17 @@ export function buildShapes(P, nBody, extra = {}) {
   add('mouth-corner-puller', (x, y, z) => {
     const ay = Math.abs(y);
     // zigomatik büyük kas: köşe yukarı-yana-arkaya; yanak elması yukarı-öne kabarır; nazolabiyal kıvrım derinleşir
-    const a = pull(x, y, z, [-0.40, 0.50, 0.77], 0.0120, 0.018);
-    const ch = G(ay - 0.040, 0.016) * G(z - 1.585, 0.016) * sm(0.08, 0.11, x);
+    // Köşe, yarıçapı her yönde 18 mm olan bir Gauss ile çekilince hareketsiz yanağa doğru itiliyor ve hemen yanında
+    // keskin bir kıvrım çıkıyordu. Zigomatik kas yanak kütlesini de taşır: etki alanı yana (kasın çekiş yönü) ve
+    // yukarı doğru geniş, dudağa doğru dar.
+    const sg = Math.sign(y) || 1, dy = ay - MW, dz = z - MZ;
+    const ry = dy > 0 ? 0.030 : 0.017, rz = dz > 0 ? 0.026 : 0.016;
+    const wq = Math.exp(-(((x - 0.136) * 0.8 / 0.020) ** 2) - (dy / ry) ** 2 - (dz / rz) ** 2) * sm(0.07, 0.11, x) * sm(0.0, 0.012, ay);
+    const dir = [-0.25, 0.55, 0.80], amp = 0.0115;
+    const a = [dir[0] * amp * wq, sg * dir[1] * amp * wq, dir[2] * amp * wq];
+    const ch = G(ay - 0.043, 0.021) * G(z - 1.588, 0.020) * sm(0.08, 0.11, x);
     const lipUp = upLip(x, y, z) * sm(0.004, 0.022, ay);
-    return sum(a, [0.0022 * ch, Math.sign(y) * 0.0006 * ch, 0.0030 * ch], [0, 0, 0.0012 * lipUp]);
+    return sum(a, [0.0015 * ch, Math.sign(y) * 0.0006 * ch, 0.0028 * ch], [0, 0, 0.0012 * lipUp]);
   });
   add('mouth-depression', (x, y, z) => pull(x, y, z, [-0.1, 0.25, -0.95], 0.0045, 0.015));
   add('mouth-depression-retraction', (x, y, z) => {
