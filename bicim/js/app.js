@@ -1504,6 +1504,7 @@ function drawTitles(ctx, w, h, f) {
     if (f < t.start || f > t.end) continue;
     const fade = t.fade ?? Math.round(S.fps * 0.6);
     const a = fade > 0 ? Math.min(1, (f - t.start + 1) / fade, (t.end - f + 1) / fade) : 1;
+    if (t.panel) { drawPanel(ctx, w, h, t, a); continue; }
     ctx.save();
     if (t.card) { ctx.globalAlpha = t.cardFade === false ? 1 : a; ctx.fillStyle = t.cardColor || '#000'; ctx.fillRect(0, 0, w, h); }
     ctx.globalAlpha = a;
@@ -1524,6 +1525,38 @@ function drawTitles(ctx, w, h, f) {
     }
     ctx.restore();
   }
+}
+
+// Bilgi paneli (belgesel alt üçte biri): {panel: true, year, text, lines: [...], accent, x, y, width}
+// Yarı saydam koyu panel, solda renkli şerit, büyük yıl, başlık ve bilgi satırları. Girişte yana kayar.
+function drawPanel(ctx, w, h, t, a) {
+  const u = h / 1080, pad = 34 * u, W = w * (t.width ?? 0.36);
+  const ys = 64 * u * (t.yearSize ?? 1), ts = 40 * u, ls = 27 * u, lh = ls * 1.42;
+  const lines = t.lines || [];
+  const H = pad * 2 + (t.year ? ys * 1.05 : 0) + (t.text ? ts * 1.35 : 0) + (lines.length ? 14 * u + lines.length * lh : 0);
+  const e = 1 - Math.pow(1 - Math.min(1, a), 3);
+  const X = w * (t.x ?? 0.045) - (1 - e) * 60 * u, Y = h * (t.y ?? 0.93) - H;
+  ctx.save();
+  ctx.globalAlpha = a * (t.panelAlpha ?? 0.72);
+  ctx.fillStyle = t.panelColor || '#0b0f16';
+  const r = 10 * u;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(X, Y, W, H, r); else ctx.rect(X, Y, W, H);
+  ctx.fill();
+  ctx.globalAlpha = a;
+  ctx.fillStyle = t.accent || '#e8b04a';
+  ctx.fillRect(X, Y + r, 6 * u, H - 2 * r);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  let y = Y + pad;
+  const x = X + pad + 8 * u, font = '"Inter", "Segoe UI", "DejaVu Sans", system-ui, sans-serif';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  if (t.year) { ctx.font = `700 ${ys}px ${font}`; ctx.fillText(t.year, x, y); y += ys * 1.05; }
+  if (t.text) { ctx.fillStyle = t.color || '#ffffff'; ctx.font = `600 ${ts}px ${font}`; ctx.fillText(t.text, x, y); y += ts * 1.35; }
+  if (lines.length) {
+    y += 14 * u; ctx.font = `400 ${ls}px ${font}`; ctx.fillStyle = t.lineColor || 'rgba(235,240,248,0.92)';
+    for (const l of lines) { ctx.fillText(l, x, y); y += lh; }
+  }
+  ctx.restore();
 }
 
 let RENDERING = false;
@@ -1954,6 +1987,7 @@ function menuItems(name) {
       { label: 'Örnek Film: Deniz — gerçekçi insan (60 fps)', icon: '🧑', action: () => loadFilm('films/deniz.js') },
       { label: 'Örnek Film: Bakış — tarama kalitesinde insan (60 fps)', icon: '👁', action: () => loadFilm('films/bakis.js') },
       { label: 'Örnek Film: Anı — mimik ve jest (60 fps)', icon: '🙂', action: () => loadFilm('films/ani.js') },
+      { label: 'Örnek Film: Otomobilin Hikâyesi (belgesel)', icon: '🚗', action: () => loadFilm('films/otomobil.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];

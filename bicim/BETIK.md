@@ -77,6 +77,7 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 | `spin(nesne, 'z', f0, f1, derece)` | Doğrusal sürekli dönüş |
 | `cut(kare, kamera)` | O kareden itibaren bu kameraya kes |
 | `title({start, end, text, sub, card, size, y, fade, color, align})` | Başlık / alt yazı / siyah kart (karartma) |
+| `title({start, end, panel: true, year, text, lines, accent, x, y, width})` | Belgesel bilgi paneli: yarı saydam panel, renkli şerit, büyük yıl, başlık ve bilgi satırları (`lines` dizisi). `x`/`y` panelin sol-alt köşesi (0–1), `width` genişlik oranı. Girişte yana kayar |
 | `edit(nesne, pm => …)` | Geometriyi doğrudan düzenle (`pm.verts` THREE.Vector3 dizisi, `pm.faces`) |
 | `find(ad)`, `frame(f)`, `done()` | Arama, kareye git, kurulumu bitir (uygulama bunu kendisi çağırır) |
 | `renderPNG(kare, {w,h})` | Tek kare → PNG veri adresi |
@@ -238,3 +239,31 @@ yazar. Kaynak: <https://github.com/makehumancommunity/makehuman>.
 
 Varlıktaki `meta`: `nBody`, `subdivOffset` (−1: kafes sık olduğu için bir düzey az bölünür), `eye`, `eyeRad`,
 `mouthZ`, `lipUp`, `lipLo`, `mouthW`, `noseTip`, `jawPivot`, `mouthIsland` (0: MH ağız adası koyulaştırması kapalı), `eyeRim` (göz kenarı maske yarıçapı, MH 0,016, kendi taban 0,014). `gercek.js` bunlar varsa kullanır, yoksa MH değerleri geçerlidir.
+
+### `lib/araba.js`: otomobiller (`tools/araba/`)
+
+Arabalar SDF heykel olarak tanımlanır ve kurulumdan önce ağa dökülür:
+
+```bash
+node tools/araba/uret.mjs            # hepsi
+node tools/araba/uret.mjs fins ev    # yalnız bunlar → films/varlik/araba_<ad>.json
+```
+
+- **Tanım** (`tools/araba/arabalar.mjs`, `CARS`):
+  - `solids`: her biri `{mat, f: SDF, bb, h, split}`. `split.g(x,y,z) > 0` olan bölge ikinci malzemeye gider;
+    sınırdaki üçgenler `g = 0` eğrisinde bölünür, kenar düzgün kalır (iki renkli boya, cam tavan).
+  - `panels`: yüzeye ışınla yansıtılmış cam, far ve ızgara şeritleri.
+  - `wheelTypes`: `wheel({R, W, style: 'tel'|'ahsap'|'kapak'|'alasim'|'aero'|'gelecek', spokes, whitewall})`.
+  - `wheels`: `{type, x, y, z, flip}` listesi.
+  - Modern gövdeler için `modern({WB, R, track, lower, cabin, windows, ws, rw, lamps, extra, archRear, split})`
+    kullanılır. Kesitler `[x, yarı genişlik, alt z, üst z, üst yuvarlama, alt yuvarlama, omuz içe eğimi]`.
+- **Koordinatlar**: x ileri, y sol, z yukarı; zemin z = 0; orijin iki aksın ortasında.
+- **Kesitler**: ince levha için `h ≈ 0,007–0,01`, kalınlık ≥ 2h.
+- **Ağ hattı**: surface nets → eğrilik uyarlamalı yeniden ağlama → yüzeye izdüşüm.
+- **Kullanım**:
+  - `const A = await loadCar('ev')`.
+  - `car = addCar(api, A, {name, p, yaw})` → `{root, body, wheels}`.
+  - `drive(api, car, f0, f1, f => ({p, yaw, steer}), {fps, pitchGain, bob})`: tekerlekler katedilen yola göre döner,
+    gövde ivmeyle öne/arkaya yatar.
+  - `showBetween(api, car, f0, f1)`: aracı yalnız bu aralıkta gösterir.
+  - Örnek: `films/otomobil.js`.

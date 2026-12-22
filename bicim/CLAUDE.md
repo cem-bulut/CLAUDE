@@ -21,6 +21,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/deniz.js`: gerçekçi insan (`lib/insan.js`), deri bağlama, sayısal kol çözümü.
 - `films/bakis.js`: **en gerçekçi insan** (`lib/gercek.js` + `lib/deri.js`, MakeHuman CC0 tabanı): pişirilmiş deri,
   saç telleri, giysi, kırpma/sakkad/göz-baş eşgüdümü, ifade şekilleri. Test: `films/gercek_test.js` (12 kare).
+- `films/otomobil.js`: **belgesel**. 1769–2030 arası 10 otomobil (`tools/araba/` SDF araç üretimi, `lib/araba.js`
+  sürüş). Zaman yolu, dönem donatıları, yandan kayan bilgi paneli (`title({panel: true, year, lines})`).
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
@@ -169,6 +171,13 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   (elmacık kemeri gibi) dar harmanda sosis, genişte şiş yanak yapar: geri alındı.
 - Giysi kesimini bir hacmin içi/dışı ile sınırlamayın (`max(kesim, silindir)`): hacim sınırında dikey basamak olur. Kesim
   yüksekliğini sınırın dışına doğru yumuşakça yükseltin.
+- Araç ağı: düz levha ve kutular eğrilik uyarlamalı ağda bile çok üçgen üretir (Cugnot ahşabı 137 bin). Gövdede
+  `sizeRange` ve `h` ile sınırlayın. Üçgeni ağırlık merkezine göre malzemeye ayırmak tırtıklı sınır yapar; `split.g`
+  ile üçgeni sınırda bölün.
+- Güneş gölge kamerası ışık nesnesinin konumunu izler. Uzun bir yol boyunca durak durak çekimde ışığı her durağa
+  `ease: 'constant'` ile taşıyın; `shadowSize` ≈16 keskin kalır.
+- `api.mesh('cube')` kenarı 2 m'dir: `s` ile gerçek ölçü vermek için `params: {size: 1}` kullanın.
+- Alt köşede bilgi paneli varsa kamera bakışını özneden panel tarafına kaydırın (≈0,1 × uzaklık); özne kadrajın öbür yarısına oturur.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
