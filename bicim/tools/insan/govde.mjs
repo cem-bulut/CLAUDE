@@ -100,7 +100,7 @@ function limbs(side) {
   const arm = nrm(sub(el, sh)), fore = nrm(sub(wr, el));
 
   // omuz kuşağı: trapez sırtı (boyundan akromiyona), köprücük kemiği kabartısı, deltoid
-  const trap = roundCone(M([-0.022, 0.038, 1.455]), M([-0.004, 0.150, 1.428]), 0.037, 0.035);
+  const trap = roundCone(M([-0.024, 0.040, 1.443]), M([-0.004, 0.150, 1.426]), 0.035, 0.035);
   const clav = capsule(M([0.058, 0.026, 1.418]), M([0.022, 0.160, 1.428]), 0.0060);
   const delt = ellipsoidR(add(sh, add(sc(arm, 0.020), M([0.004, 0.010, -0.008]))), frame(arm, [1, 0, 0]), [0.070, 0.050, 0.052]);
   const deltF = ellipsoidR(add(sh, add(sc(arm, 0.010), M([0.034, -0.004, 0.004]))), frame(arm, [1, 0, 0]), [0.060, 0.034, 0.030]);

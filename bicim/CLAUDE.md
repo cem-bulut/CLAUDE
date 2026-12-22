@@ -164,6 +164,11 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   üretimi beklemeden saniyeler içinde dener. Burun 7 mm uzun, çene ucu 4 mm aşağıdaydı; elmacık dar, şakak genişti (uzun yüz).
 - İfade şeklinde köşeyi tek yarıçaplı Gauss ile çekmeyin: hareketsiz yanağa doğru itilir ve köşenin yanında keskin kıvrım çıkar.
   Etki alanını kasın çekiş yönünde geniş, dudağa doğru dar tutun; yanak kabarığı dar olursa parlak dikey şerit olur.
+- Boyun önden şişe/piramit gibiyse trapezin nereden başladığına bakın: üst lifler ince bir tabakadır, boyun yanı C6'ya
+  dek dik iner. Kulağın altından başlayan kalın trapez çene hattını yutar. Yüze ayrı katı (elipsoit) kabartı eklemek de
+  (elmacık kemeri gibi) dar harmanda sosis, genişte şiş yanak yapar: geri alındı.
+- Giysi kesimini bir hacmin içi/dışı ile sınırlamayın (`max(kesim, silindir)`): hacim sınırında dikey basamak olur. Kesim
+  yüksekliğini sınırın dışına doğru yumuşakça yükseltin.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 

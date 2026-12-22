@@ -1338,7 +1338,9 @@ export function addShirt(api, h, opt = {}) {
         float ay = abs(p.y);
         float neckF = ${f(opt.neckZ ?? 1.430)} + 0.042 * pow(min(1.0, ay / 0.086), 2.2);   // önden U eğrisi
         float neck = mix(${f(opt.neckBackZ ?? 1.478)}, neckF, smoothstep(-0.7, 0.5, cth));
-        d = min(d, max(neck - p.z, (rr - 1.08) * 0.06));
+        // Silindir sınırında sert kesmek (max ile) trapez yamacında dikey basamak bırakıyordu: kesim yüksekliği
+        // silindirin dışına doğru yumuşakça yükselir, kumaş omuzda kendiliğinden kalır.
+        d = min(d, neck + 0.35 * pow(max(0.0, rr - 0.92), 1.5) - p.z);
         // kol ağzı: omuz eklemine uzaklık
         d = min(d, ${f(opt.sleeve ?? 0.17)} - am.x);
         // etek ucu
