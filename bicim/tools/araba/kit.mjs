@@ -51,6 +51,27 @@ export const torus = (axis, c, R, r) => (x, y, z) => {
   return Math.hypot(q, p[i]) - r;
 };
 
+/** Eksenli simit: merkez c, birim eksen a, büyük R, küçük r (eğik direksiyon simidi) */
+export const torusA = (c, a, R, r) => (x, y, z) => {
+  const qx = x - c[0], qy = y - c[1], qz = z - c[2], h = qx * a[0] + qy * a[1] + qz * a[2];
+  const rho = Math.hypot(qx - a[0] * h, qy - a[1] * h, qz - a[2] * h);
+  return Math.hypot(rho - R, h) - r;
+};
+
+/** 2B çokgen işaretli uzaklığı (içi negatif). pts: [[u, v], …] kapalı kabul edilir */
+export function sdPoly(pts, u, v) {
+  let d = (u - pts[0][0]) ** 2 + (v - pts[0][1]) ** 2, s = 1;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i++) {
+    const ex = pts[j][0] - pts[i][0], ey = pts[j][1] - pts[i][1], wx = u - pts[i][0], wy = v - pts[i][1];
+    const t = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey || 1e-12), 0, 1);
+    const bx = wx - ex * t, by = wy - ey * t;
+    d = Math.min(d, bx * bx + by * by);
+    const c1 = v >= pts[i][1], c2 = v < pts[j][1], c3 = ex * wy > ey * wx;
+    if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s;
+  }
+  return s * Math.sqrt(d);
+}
+
 /** Elipsoit (yaklaşık mesafe) */
 export const ellipsoid = (c, r) => (x, y, z) => {
   const px = (x - c[0]) / r[0], py = (y - c[1]) / r[1], pz = (z - c[2]) / r[2];
@@ -118,7 +139,7 @@ export const union = (fs, k = 0) => (x, y, z) => {
 
 /* ============================== Ağ üretimi ============================== */
 
-const gradAt = (f, x, y, z, e = 4e-4) => {
+export const gradAt = (f, x, y, z, e = 4e-4) => {
   const gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e);
   const l = Math.hypot(gx, gy, gz) || 1;
   return [gx / l, gy / l, gz / l, l / (2 * e)];
@@ -244,6 +265,76 @@ export function panel(f, { plane = 'xz', lo, hi, side = 1, offset = 0.003, ns = 
     }
   }
   return { P: Float32Array.from(P), N: Float32Array.from(N), T: Uint32Array.from(T) };
+}
+
+/** panel() ile aynı yuvarlatılmış bölgenin 2B dış çizgisi (cam açıklığını oymak için) */
+export function panelOutline(lo, hi, round = 0.12, n = 80) {
+  const at = (s, t) => {
+    const e = round > 0 ? Math.max(0, 1 - Math.min(s, 1 - s) / round) : 0;
+    const tt = 0.5 + (t - 0.5) * Math.sqrt(Math.max(0, 1 - e * e));
+    const a = polyAt(lo, s), b = polyAt(hi, s);
+    return [mix(a[0], b[0], tt), mix(a[1], b[1], tt)];
+  };
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push(at(i / n, 0));
+  for (let i = n; i >= 0; i--) out.push(at(i / n, 1));
+  return out;
+}
+
+/** Yüzeye izdüşürülmüş ince şerit (kapı aralığı, yazı çizgisi): 2B çoklu çizgi pts, genişlik w */
+export function stroke(f, { plane = 'xz', pts, w = 0.004, side = 1, mirror = false, offset = 0.0025, seg = 0.015, depth = 3 } = {}) {
+  const lo = [], hi = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    lo.push([pts[i][0] + ty * w / 2, pts[i][1] - tx * w / 2]); hi.push([pts[i][0] - ty * w / 2, pts[i][1] + tx * w / 2]);
+  }
+  let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  return panel(f, { plane, lo, hi, side, mirror, offset, ns: Math.max(1, Math.ceil(L / seg)), nt: 1, round: 0, depth });
+}
+
+/* Plaka yazısı için basit çizgi yazı tipi: 4×6 ızgara */
+const GLYPH = {
+  '0': [[[0, 0], [4, 0], [4, 6], [0, 6], [0, 0]]], '1': [[[1, 5], [2, 6], [2, 0]], [[1, 0], [3, 0]]],
+  '2': [[[0, 6], [4, 6], [4, 3], [0, 3], [0, 0], [4, 0]]], '3': [[[0, 6], [4, 6], [4, 0], [0, 0]], [[1, 3], [4, 3]]],
+  '4': [[[0, 6], [0, 3], [4, 3]], [[3, 6], [3, 0]]], '5': [[[4, 6], [0, 6], [0, 3], [4, 3], [4, 0], [0, 0]]],
+  '6': [[[4, 6], [0, 6], [0, 0], [4, 0], [4, 3], [0, 3]]], '7': [[[0, 6], [4, 6], [2, 0]]],
+  '8': [[[0, 0], [4, 0], [4, 6], [0, 6], [0, 0]], [[0, 3], [4, 3]]], '9': [[[0, 0], [4, 0], [4, 6], [0, 6], [0, 3], [4, 3]]],
+  A: [[[0, 0], [0, 4], [2, 6], [4, 4], [4, 0]], [[0, 3], [4, 3]]],
+  B: [[[0, 0], [0, 6], [3, 6], [4, 5], [4, 4], [3, 3], [0, 3]], [[3, 3], [4, 2], [4, 1], [3, 0], [0, 0]]],
+  E: [[[4, 6], [0, 6], [0, 0], [4, 0]], [[0, 3], [3, 3]]], K: [[[0, 6], [0, 0]], [[4, 6], [0, 3], [4, 0]]],
+  M: [[[0, 0], [0, 6], [2, 3], [4, 6], [4, 0]]], H: [[[0, 0], [0, 6]], [[4, 0], [4, 6]], [[0, 3], [4, 3]]],
+  V: [[[0, 6], [2, 0], [4, 6]]], T: [[[0, 6], [4, 6]], [[2, 6], [2, 0]]],
+};
+/**
+ * Plaka: ön (side 1) ya da arka (side −1) yüzeye izdüşürülmüş levha + yazı. zc merkez yüksekliği, W×H ölçü (m).
+ * Dönüş: [{mat, mesh}] (plate, plateText, plateBand). band: sol kenarda mavi şerit.
+ */
+export function plate(f, { side = 1, zc, yc = 0, text = '34 AB 123', W = 0.52, H = 0.11, band = true } = {}) {
+  const out = [], hw = W / 2, hh = H / 2;
+  const rect = (y0, y1, z0, z1) => ({ lo: [[y0, z0], [y1, z0]], hi: [[y0, z1], [y1, z1]] });
+  out.push({ mat: 'plate', mesh: panel(f, { plane: 'yz', side, ...rect(yc - hw, yc + hw, zc - hh, zc + hh), offset: 0.008, ns: 12, nt: 4, round: 0.03 }) });
+
+  const dir = side > 0 ? 1 : -1, u0 = yc - dir * hw;   // bakana göre soldan sağa: önde +y, arkada −y
+  if (band) out.push({ mat: 'plateBand', mesh: panel(f, { plane: 'yz', side, ...rect(Math.min(u0, u0 + dir * 0.04), Math.max(u0, u0 + dir * 0.04), zc - hh + 0.004, zc + hh - 0.004), offset: 0.009, ns: 2, nt: 2, round: 0 }) });
+  const gh = H * 0.62, gu = gh / 6;
+  // yatay birim: yazı plakaya sığacak kadar daralır (karakter 4 + aralık 1,4 birim, boşluk 2,4)
+  const units = [...text].reduce((a, c) => a + (c === ' ' ? 2.4 : 5.4), 0) - 1.4;
+  const hu = Math.min(gu, (W - 0.05 - (band ? 0.045 : 0)) / units);
+  const cw = 4 * hu, gap = hu * 1.4;
+  const total = units * hu;
+  const start = yc + dir * ((band ? 0.02 : 0) - total / 2);
+  const ms = [];
+  let cur = 0;
+  for (const c of text) {
+    if (GLYPH[c]) for (const pl of GLYPH[c]) {
+      const pts = pl.map(([gx, gy]) => [start + dir * (cur + gx * hu), zc - gh / 2 + gy * gu]);
+      ms.push(stroke(f, { plane: 'yz', side, pts, w: Math.min(gu, hu * 1.1) * 0.85, offset: 0.0095, seg: 0.01 }));
+    }
+    cur += c === ' ' ? hu * 2.4 : cw + gap;
+  }
+  if (ms.length) out.push({ mat: 'plateText', mesh: merge(...ms) });
+  return out;
 }
 
 /** Elips panel (far, stop): merkez (u0, v0), yarıçap (ru, rv); halka için rIn (0..1) */
@@ -420,6 +511,9 @@ export function wheel({ R = 0.33, W = 0.2, style = 'kapak', rimR = null, spokes 
       const a = (k / 5) * Math.PI * 2 + off, ca = Math.cos(a), sa = Math.sin(a);
       spoke.bar([ca * 0.055, hw * 0.55, sa * 0.055], [ca * rr * 0.93, hw * 0.78, sa * rr * 0.93], 0.032, 0.022, [-sa, 0, ca]);
     }
+    // fren diski (jant kollarının arasından görünür) ve bijonlar
+    const dk = new Builder(); dk.lathe([[0.08, hw * 0.12], [rr * 0.78, hw * 0.12], [rr * 0.78, -hw * 0.18], [0.08, -hw * 0.18], [0.08, hw * 0.12]], 48); out.disc = dk.out();
+    for (let k = 0; k < 5; k++) { const a = (k / 5 + 0.1) * Math.PI * 2; hub.rod([Math.cos(a) * 0.045, hw * 0.6, Math.sin(a) * 0.045], [Math.cos(a) * 0.045, hw * 0.7, Math.sin(a) * 0.045], 0.009, 6); }
     // jant içi koyu
     const d = new Builder(); d.lathe([[rr * 0.92, hw * 0.3], [0.07, hw * 0.25]], 48); out.dark = d.out();
   } else if (style === 'aero' || style === 'gelecek') {

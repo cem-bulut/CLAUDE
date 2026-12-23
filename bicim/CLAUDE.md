@@ -176,6 +176,17 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   ile üçgeni sınırda bölün.
 - Güneş gölge kamerası ışık nesnesinin konumunu izler. Uzun bir yol boyunca durak durak çekimde ışığı her durağa
   `ease: 'constant'` ile taşıyın; `shadowSize` ≈16 keskin kalır.
+- **Birleşik SDF'nin içi güvenilmez**: `smin(alt, kabin)` iki loftun buluştuğu yerde derinliği küçük gösterir. Gövdeyi
+  `d + T` ile oyunca boşlukta tüm genişlik boyunca ince yatay zar kalır (Fins'te 450 bin gereksiz üçgen). İç boşluğu
+  parçaların ayrı ayrı içe kaydırılmış hâllerinin birleşimiyle kurun ve parçaları örtüştürün. Üretimden önce kesiti
+  (`yz`, `xz`) PNG'ye çizip bakın. Üretim günlüğünde bir parçanın üçgen sayısı birden katlanırsa, üçgen merkezlerinin
+  x–z histogramı yerini gösterir.
+- İnce saydam kabuk (cam kubbe) iki yüzeyli olursa üçgen sırası karışır ve kumlanır. İç katmanı `split: {mat: null}`
+  ile atın, kesik kenarı koyu conta şeridiyle örtün. Kuşaktan aşağı uzatılan kabin, belden daralan gövdeyi delip yanda
+  yarık açar; uzantıyı alt gövdenin yanal sınırıyla kısın.
+- Plaka yazısında okuma yönü: önden bakan için sağ +y, arkadan bakan için −y.
+- Çok parçalı SDF'lerde pahalı alt fonksiyonları (çokgen uzaklığı, loft) sınır kutusu erken çıkışıyla koruyun.
+  Delikli gövde 46 sn'den 260 sn'ye çıkmıştı.
 - `api.mesh('cube')` kenarı 2 m'dir: `s` ile gerçek ölçü vermek için `params: {size: 1}` kullanın.
 - Alt köşede bilgi paneli varsa kamera bakışını özneden panel tarafına kaydırın (≈0,1 × uzaklık); özne kadrajın öbür yarısına oturur.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).

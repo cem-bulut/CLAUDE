@@ -40,7 +40,7 @@ export function addCar(api, A, opt = {}) {
   const root = api.empty({ name, p: opt.p || [0, 0, 0], rot: [0, 0, opt.yaw || 0] });
   const body = api.empty({ name: name + ' Gövde', parent: root });
   const mat = k => ({ ...(A.materials[k] || A.materials.dark || {}), ...(opt.colors?.[k] ? { color: opt.colors[k] } : {}), ...(opt.mats?.[k] || {}) });
-  for (const p of A.parts) api.raw(geometry(THREE, p), { name: `${name} ${p.mat}`, parent: body, ...mat(p.mat), castShadow: p.mat !== 'glass' || true });
+  for (const p of A.parts) api.raw(geometry(THREE, p), { name: `${name} ${p.mat}`, parent: body, ...mat(p.mat), castShadow: p.mat !== 'glass' });
   const geos = {};
   for (const [k, ps] of Object.entries(A.wheelTypes)) geos[k] = ps.map(p => ({ mat: p.mat, g: geometry(THREE, p) }));
   const wheels = [];

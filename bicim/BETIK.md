@@ -257,6 +257,19 @@ node tools/araba/uret.mjs fins ev    # yalnız bunlar → films/varlik/araba_<ad
   - `wheels`: `{type, x, y, z, flip}` listesi.
   - Modern gövdeler için `modern({WB, R, track, lower, cabin, windows, ws, rw, lamps, extra, archRear, split})`
     kullanılır. Kesitler `[x, yarı genişlik, alt z, üst z, üst yuvarlama, alt yuvarlama, omuz içe eğimi]`.
+- **Ayrıntı seçenekleri** (`modern`):
+  - İç mekân: kabin `shell` (3,5 cm) kalınlığında kabuğa çevrilir. Cam açıklıkları, camın 2B dış çizgisinden
+    (`panelOutline`) oyulur, cam yarı saydamdır. Koltuklar, gösterge ve direksiyon kendiliğinden kurulur; 2,5 mm'den
+    derin iç yüzeyler (açıklık duvarları dahil) `trim` malzemesine geçer.
+  - Ayarlar: `interior: false`, `steering: false`, `dash: false`, `lounge: [x1, x2]` (karşılıklı koltuk),
+    `canopy: z` (z üstü cam kubbe), `cabinRear` / `cabinFront`.
+  - Kaporta: `doors: 2|4` kapı aralıkları ve kollar, kaput çizgisi (`hood`, `hoodY`), `trunk` ve `trunkY`, silecekler,
+    cam çevresi çıtası (`sealMat`).
+  - `plate: {f, r, text, band}`: ön ve arka plakaya çizgi yazı tipiyle yazı yazılır.
+- **Bölme** (`split`): tek nesne ya da dizi. Sırayla uygulanır: her biri `g > 0` bölgesini kendi malzemesine alır,
+  kalan bir sonrakine geçer. `mat: null` o bölgeyi atar (ör. cam kubbenin iç katmanı).
+- **Kit yardımcıları**: `stroke` (yüzeye ince şerit), `plate`, `sdPoly`, `torusA` (eğik simit), `chain` (zincir).
+  Alaşım jantlarda fren diski ve bijonlar var.
 - **Koordinatlar**: x ileri, y sol, z yukarı; zemin z = 0; orijin iki aksın ortasında.
 - **Kesitler**: ince levha için `h ≈ 0,007–0,01`, kalınlık ≥ 2h.
 - **Ağ hattı**: surface nets → eğrilik uyarlamalı yeniden ağlama → yüzeye izdüşüm.
