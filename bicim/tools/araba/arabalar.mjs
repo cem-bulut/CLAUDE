@@ -7,33 +7,33 @@ const MAT = {
   glass: { color: '#0b1016', metal: 0.0, rough: 0.04, clearcoat: 1, clearcoatRough: 0.02, specular: 1 },
   frit: { color: '#0a0a0b', rough: 0.25, clearcoat: 0.6, specular: 0.6 },
   dark: { color: '#141516', rough: 0.6, specular: 0.4 },
-  chrome: { color: '#e8ebef', metal: 1, rough: 0.07 },
+  chrome: { color: '#e8ebef', metal: 1, rough: 0.07, surf: { type: 'chrome' } },
   lightW: { color: '#e9edf2', rough: 0.05, emissive: '#fff4dc', emissiveStrength: 0.12, clearcoat: 1 },
   lightR: { color: '#8a0d12', rough: 0.08, emissive: '#ff1a1a', emissiveStrength: 0.15, clearcoat: 1 },
   lightA: { color: '#d36a10', rough: 0.1, emissive: '#ff8a1a', emissiveStrength: 0.2, clearcoat: 1 },
-  tyre: { color: '#1a1a1b', rough: 0.85, specular: 0.3 },
-  whitewall: { color: '#e9e6df', rough: 0.7 },
-  rim: { color: '#c9ccd0', metal: 1, rough: 0.2 },
-  hub: { color: '#e4e7ea', metal: 1, rough: 0.08 },
-  wood: { color: '#7a4a24', rough: 0.55, clearcoat: 0.4, clearcoatRough: 0.3 },
-  brass: { color: '#c9993f', metal: 1, rough: 0.22 },
-  leather: { color: '#3b1f14', rough: 0.5, sheen: 0.3, sheenColor: '#7a4a30' },
-  iron: { color: '#2a2b2d', metal: 0.7, rough: 0.45 },
-  copper: { color: '#b06a3a', metal: 1, rough: 0.3 },
+  tyre: { color: '#1a1a1b', rough: 0.85, specular: 0.3, surf: { type: 'rubber', dust: 0.5 } },
+  whitewall: { color: '#e9e6df', rough: 0.7, surf: { type: 'rubber', dust: 0.35 } },
+  rim: { color: '#c9ccd0', metal: 1, rough: 0.2, surf: { type: 'chrome' } },
+  hub: { color: '#e4e7ea', metal: 1, rough: 0.08, surf: { type: 'chrome' } },
+  wood: { color: '#7a4a24', rough: 0.55, clearcoat: 0.4, clearcoatRough: 0.3, surf: { type: 'wood' } },
+  brass: { color: '#c9993f', metal: 1, rough: 0.22, surf: { type: 'metal' } },
+  leather: { color: '#3b1f14', rough: 0.5, sheen: 0.3, sheenColor: '#7a4a30', surf: { type: 'leather' } },
+  iron: { color: '#2a2b2d', metal: 0.7, rough: 0.45, surf: { type: 'iron' } },
+  copper: { color: '#b06a3a', metal: 1, rough: 0.3, surf: { type: 'metal' } },
   glow: { color: '#7fe7ff', emissive: '#58dcff', emissiveStrength: 2.2, rough: 0.2 },
   trim: { color: '#1e1f21', rough: 0.8, specular: 0.3 },
-  seat: { color: '#2a2b2e', rough: 0.9, sheen: 0.5, sheenColor: '#55575c' },
+  seat: { color: '#2a2b2e', rough: 0.9, sheen: 0.5, sheenColor: '#55575c', surf: { type: 'fabric' } },
   gap: { color: '#050505', rough: 0.9, specular: 0.1 },
   plate: { color: '#eceef0', rough: 0.35, clearcoat: 0.5 },
   plateText: { color: '#111214', rough: 0.5 },
   plateBand: { color: '#1f3fa8', rough: 0.4 },
   disc: { color: '#7a7c80', metal: 1, rough: 0.38 },
-  handle: { color: '#e8ebef', metal: 1, rough: 0.1 },
+  handle: { color: '#e8ebef', metal: 1, rough: 0.1, surf: { type: 'chrome' } },
   wiper: { color: '#0e0e0f', rough: 0.55 },
 };
 // yarı saydam koyu cam: iç mekân görünür
 MAT.glass = { ...MAT.glass, opacity: 0.55 };
-const paint = (color, o = {}) => ({ color, metal: 0.35, rough: 0.32, clearcoat: 1, clearcoatRough: 0.04, ...o });
+const paint = (color, o = {}) => ({ color, metal: 0.35, rough: 0.32, clearcoat: 1, clearcoatRough: 0.04, surf: { type: 'paint', dust: 0.3 }, ...o });
 
 /** yz paneli ayna (y → −y) */
 /** Kapalı 2B çokgeni d kadar dışa ötele (köşe normali: komşu kenarların ortalaması) */
@@ -417,7 +417,7 @@ function cugnot() {
     torus('z', [2.45, 0, 0.92], 0.53, 0.014), torus('z', [2.45, 0, 0.78], 0.515, 0.012), cyl('z', [2.45, 0, 1.88], 0.025, 0.04, 0.005));
   return {
     title: '1769 Cugnot buharlı arabası',
-    materials: { ...MAT, tyre: MAT.iron, rim: MAT.wood, paint: MAT.wood, bronze: { color: '#7d5a2e', metal: 1, rough: 0.42 } },
+    materials: { ...MAT, tyre: MAT.iron, rim: MAT.wood, paint: MAT.wood, bronze: { color: '#7d5a2e', metal: 1, rough: 0.42, surf: { type: 'metal' } } },
     spokeMat: 'wood',
     solids: [
       S('ahşap', 'wood', wood, [[-2.5, -1, 0.85], [1.2, 1, 1.85]], 0.012),
@@ -466,7 +466,7 @@ function benz() {
     ...[0, 1, 2, 3].map(i => cyl('x', [-0.20 - i * 0.045, 0.06, 0.66], 0.088, 0.008, 0.003)));   // yakıt kabı bantları, silindir soğutma kanatları
   return {
     title: '1886 Benz Patent-Motorwagen',
-    materials: { ...MAT, rim: { color: '#2b2b2c', metal: 0.6, rough: 0.35 }, tyre: { color: '#1d1c1b', rough: 0.8 } },
+    materials: { ...MAT, rim: { color: '#2b2b2c', metal: 0.6, rough: 0.35 }, tyre: { color: '#1d1c1b', rough: 0.8, surf: { type: 'rubber', dust: 0.8 } } },
     solids: [
       S('demir', 'iron', iron, [[-1.0, -0.75, 0.15], [0.85, 0.75, 1.25]], 0.006),
       S('ahşap', 'wood', wood, [[-0.3, -0.5, 0.6], [0.75, 0.5, 0.95]], 0.008),
@@ -556,7 +556,7 @@ function modelT() {
   }
   return {
     title: '1908 Model T',
-    materials: { ...MAT, core: { color: '#6a5428', metal: 0.8, rough: 0.5 }, paint: paint('#0d0e10', { metal: 0.1, rough: 0.25 }), tyre: { color: '#c8c2b6', rough: 0.75 }, rim: MAT.wood, leather: { ...MAT.leather, color: '#141210' } },
+    materials: { ...MAT, core: { color: '#6a5428', metal: 0.8, rough: 0.5 }, paint: paint('#0d0e10', { metal: 0.1, rough: 0.25, surf: { type: 'paint', dust: 0.9 } }), tyre: { color: '#c8c2b6', rough: 0.75, surf: { type: 'rubber', dust: 0.6 } }, rim: MAT.wood, leather: { ...MAT.leather, color: '#141210' } },
     spokeMat: 'wood',
     solids: [
       S('gövde', 'paint', paintF, [[-1.75, -0.7, 0.6], [1.6, 0.7, 1.35]], 0.01),

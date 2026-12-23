@@ -413,16 +413,22 @@ function applyMaterial(obj) {
       m.needsUpdate = true;
     }
   } else if (m.userData.skinKey) { m.userData.skinKey = null; m.userData.sss = -1; }
-  // Yüzey altı saçılma yaklaşımı: ışığın yüzeyin altından sızdığı yumuşak, renkli "sarma" aydınlatma
+  // Yüzey altı saçılma yaklaşımı: ışığın yüzeyin altından sızdığı yumuşak, renkli "sarma" aydınlatma.
+  // Yordamsal kaplama (surf): nesne uzayında gürültüyle boya dalgası/tozu, ahşap damarı, deri dokusu, metal oksidi.
   const sss = skin ? -1 : d.subsurface || 0;
-  if (!skin && ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor)) {
-    m.userData.sss = sss; m.userData.sssColor = d.subsurfaceColor;
-    m.onBeforeCompile = sss > 0 ? sh => {
-      sh.uniforms.sssAmt = { value: sss }; sh.uniforms.sssCol = { value: new THREE.Color(d.subsurfaceColor || '#ff6a4a') };
-      sh.fragmentShader = 'uniform float sssAmt; uniform vec3 sssCol;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>',
-        '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += sssAmt * sssCol * diffuseColor.rgb * (reflectedLight.directDiffuse * 0.6 + 0.08);');
+  const surfKey = !skin && d.surf ? JSON.stringify(d.surf) : '';
+  if (!skin && ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor || (m.userData.surfKey || '') !== surfKey)) {
+    m.userData.sss = sss; m.userData.sssColor = d.subsurfaceColor; m.userData.surfKey = surfKey;
+    const surf = surfKey ? d.surf : null;
+    m.onBeforeCompile = (sss > 0 || surf) ? sh => {
+      if (sss > 0) {
+        sh.uniforms.sssAmt = { value: sss }; sh.uniforms.sssCol = { value: new THREE.Color(d.subsurfaceColor || '#ff6a4a') };
+        sh.fragmentShader = 'uniform float sssAmt; uniform vec3 sssCol;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>',
+          '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += sssAmt * sssCol * diffuseColor.rgb * (reflectedLight.directDiffuse * 0.6 + 0.08);');
+      }
+      if (surf) surfShader(sh, surf);
     } : () => {};
-    m.customProgramCacheKey = () => 'sss' + (sss > 0 ? sss + (d.subsurfaceColor || '') : '0');
+    m.customProgramCacheKey = () => 'sss' + (sss > 0 ? sss + (d.subsurfaceColor || '') : '0') + surfKey;
     m.needsUpdate = true;
   }
   const tr = d.opacity < 1;
@@ -432,6 +438,72 @@ function applyMaterial(obj) {
   obj.castShadow = obj.userData.castShadow !== false && !tr;
   // saydam ince kabuklarda (cam) gölge sivilcesi kumlanma yapar: gölge almaz (d.receiveShadow ile zorlanabilir)
   obj.receiveShadow = !tr || d.receiveShadow === true;
+}
+
+/* Yordamsal kaplama gölgelendiricisi. surf: {type: paint|wood|leather|rubber|metal|iron|chrome|fabric, dust, scale}.
+ * Nesne uzayı konumuyla çalışır (ağ dönse de desen yüzeye yapışık). Kabartı ekran türeviyle (bump) uygulanır ve
+ * piksel izi desen boyuna yaklaştıkça söner (moiré/titreşim olmaz). */
+const SURF_GLSL = `
+varying vec3 vSurfP;
+float sfH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float sfN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(sfH(i), sfH(i + vec3(1,0,0)), f.x), mix(sfH(i + vec3(0,1,0)), sfH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(sfH(i + vec3(0,0,1)), sfH(i + vec3(1,0,1)), f.x), mix(sfH(i + vec3(0,1,1)), sfH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float sfF(vec3 p) { float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * sfN(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+float sfK(float lam) { return clamp(1.0 - length(fwidth(vSurfP)) / (lam * 0.35), 0.0, 1.0); }
+vec3 sfBump(vec3 n, float h, vec3 vpos) {
+  vec3 sx = dFdx(-vpos), sy = dFdy(-vpos), r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1); vec2 dh = vec2(dFdx(h), dFdy(h));
+  vec3 g = sign(det) * (dh.x * r1 + dh.y * r2);
+  return normalize(abs(det) * n - g);
+}`;
+function surfShader(sh, o) {
+  const f = x => (+x).toFixed(5), sc = f(o.scale ?? 1), dust = f(o.dust ?? 0);
+  const T = o.type;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurfP;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfP = position;');
+  let col = '', rgh = '', nrm = '', cc = '';
+  if (T === 'paint') {
+    col = `float sfD = ${dust} * smoothstep(0.62, 0.12, vSurfP.z) * (0.55 + 0.45 * sfF(vSurfP * 5.0));
+      diffuseColor.rgb *= 0.975 + 0.05 * sfF(vSurfP * 1.7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.37, 0.31), sfD * 0.55);`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + sfD * 0.45 + (sfF(vSurfP * 3.1) - 0.5) * 0.06, 0.02, 1.0);`;
+    nrm = `float sfW = (sfF(vSurfP * 4.5 * ${sc}) - 0.5) * 0.0006 * sfK(0.12);`;
+    cc = `clearcoatNormal = sfBump(clearcoatNormal, sfW, vViewPosition);`;
+  } else if (T === 'wood') {
+    col = `vec3 sq = vSurfP * ${sc}; float sfR = fract(length(sq.yz) * 26.0 + sfF(sq * vec3(1.2, 7.0, 7.0)) * 3.5 + sq.x * 0.6);
+      float sfB = smoothstep(0.0, 0.12, sfR) * smoothstep(0.7, 0.3, sfR);
+      diffuseColor.rgb *= mix(0.72, 1.12, sfB) * (0.88 + 0.24 * sfF(sq * vec3(0.7, 16.0, 16.0)));`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + (1.0 - sfB) * 0.12, 0.02, 1.0);`;
+    nrm = `float sfW = sfB * 0.0005 * sfK(0.012);`;
+  } else if (T === 'leather') {
+    col = `float sfG = sfN(vSurfP * 330.0 * ${sc}), sfC = sfF(vSurfP * 22.0);
+      diffuseColor.rgb *= 0.86 + 0.2 * sfC;`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + (sfG - 0.5) * 0.18 * sfK(0.004) - (sfC - 0.5) * 0.1, 0.05, 1.0);`;
+    nrm = `float sfW = (sfG - 0.5) * 0.00022 * sfK(0.004) + (sfF(vSurfP * 45.0) - 0.5) * 0.0006 * sfK(0.03);`;
+  } else if (T === 'rubber') {
+    col = `float sfD = sfF(vSurfP * 9.0);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.225, 0.21), clamp(${dust} * (0.08 + sfD * 0.3), 0.0, 0.35));`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + (sfD - 0.5) * 0.1 + ${dust} * 0.08, 0.05, 1.0);`;
+  } else if (T === 'metal' || T === 'iron') {
+    const ox = T === 'iron' ? 'vec3(0.2, 0.15, 0.12)' : 'diffuseColor.rgb * vec3(0.55, 0.5, 0.38)';
+    col = `float sfT = smoothstep(0.42, 0.78, sfF(vSurfP * 6.0 * ${sc}));
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${ox}, sfT * ${T === 'iron' ? 0.16 : 0.3});`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + sfT * 0.22 + (sfF(vSurfP * 28.0) - 0.5) * 0.06, 0.03, 1.0);`;
+    if (T === 'iron') nrm = `float sfW = (sfF(vSurfP * 70.0) - 0.5) * 0.0004 * sfK(0.01);`;
+  } else if (T === 'chrome') {
+    rgh = `roughnessFactor = clamp(roughnessFactor + smoothstep(0.55, 0.82, sfF(vSurfP * 3.5)) * 0.07, 0.02, 1.0);`;
+  } else if (T === 'fabric') {
+    col = `diffuseColor.rgb *= 0.9 + 0.1 * mix(0.5, sfN(vSurfP * 420.0), sfK(0.003)) + 0.06 * (sfF(vSurfP * 6.0) - 0.5);`;
+  }
+  let fs = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + SURF_GLSL)
+    .replace('#include <color_fragment>', '#include <color_fragment>\n' + col)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + rgh);
+  if (nrm) {
+    fs = fs.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + nrm + '\nnormal = sfBump(normal, sfW, vViewPosition);');
+    if (cc) fs = fs.replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n' + cc);
+  }
+  sh.fragmentShader = fs;
 }
 
 function evaluated(obj) { return PM.applyModifiers(obj.userData.pm, obj.userData.mods); }
@@ -1519,12 +1591,13 @@ function renderSize() {
 }
 
 // Yazı kartları (başlık, alt yazı, jenerik): 2B tuval üzerine, kenarlarda yumuşak geçişle
-function drawTitles(ctx, w, h, f) {
+function drawTitles(ctx, w, h, f, cam = null) {
   for (const t of S.titles) {
     if (f < t.start || f > t.end) continue;
     const fade = t.fade ?? Math.round(S.fps * 0.6);
     const a = fade > 0 ? Math.min(1, (f - t.start + 1) / fade, (t.end - f + 1) / fade) : 1;
     if (t.panel) { drawPanel(ctx, w, h, t, a); continue; }
+    if (t.label) { if (cam) drawLabel(ctx, w, h, t, a, cam); continue; }
     ctx.save();
     if (t.card) { ctx.globalAlpha = t.cardFade === false ? 1 : a; ctx.fillStyle = t.cardColor || '#000'; ctx.fillRect(0, 0, w, h); }
     ctx.globalAlpha = a;
@@ -1545,6 +1618,52 @@ function drawTitles(ctx, w, h, f) {
     }
     ctx.restore();
   }
+}
+
+// 3B etiket: {label: true, at: [x,y,z] | nesne adı, local: [x,y,z], text, sub, dx, dy, accent}. Bağlantı noktası her karede
+// kameraya izdüşürülür; nokta + kırık çizgi + yarı saydam kutuda yazı. dx/dy yazının noktadan uzaklığı (yükseklik oranı).
+const _lv = new THREE.Vector3();
+function drawLabel(ctx, w, h, t, a, cam) {
+  if (Array.isArray(t.at)) _lv.set(...t.at);
+  else {
+    const o = S.objects.find(o => o.name === t.at); if (!o) return;
+    o.updateWorldMatrix(true, false); _lv.set(...(t.local || [0, 0, 0])); o.localToWorld(_lv);
+  }
+  _lv.project(cam); if (_lv.z > 1) return;
+  const px = (_lv.x * 0.5 + 0.5) * w, py = (-_lv.y * 0.5 + 0.5) * h;
+  const u = h / 1080;
+  let dx = (t.dx ?? 0.08) * h, dy = (t.dy ?? -0.08) * h;
+  // kutu ekran dışına taşacaksa yazıyı noktanın öbür yanına al (yaklaşık genişlik: karakter başına 0,55 × yazı boyu)
+  const estW = (Math.max((t.text || '').length, (t.sub || '').length * 0.68) * 0.55 * 30 * (t.size ?? 1) + 60) * u;
+  if (dx >= 0 && px + dx + estW > w - 12 * u) dx = -dx; else if (dx < 0 && px + dx - estW < 12 * u) dx = -dx;
+  if (py + dy < 60 * u || py + dy > h - 40 * u) dy = -dy;
+  const ex = px + dx, ey = py + dy, hx = ex + Math.sign(dx || 1) * 28 * u;
+  // giriş: çizgi uzar, sonra yazı belirir
+  const g = Math.min(1, a * 1.6), ta = Math.max(0, Math.min(1, a * 2 - 0.6));
+  ctx.save();
+  ctx.globalAlpha = g; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2 * u;
+  ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 6 * u;
+  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + (ex - px) * g, py + (ey - py) * g);
+  if (g >= 1) ctx.lineTo(hx, ey);
+  ctx.stroke();
+  ctx.fillStyle = t.accent || '#ffd27a'; ctx.beginPath(); ctx.arc(px, py, 6 * u, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * u; ctx.stroke();
+  if (ta > 0) {
+    const fs = Math.round(30 * u * (t.size ?? 1)), ss = Math.round(fs * 0.68);
+    ctx.font = `600 ${fs}px "Segoe UI", system-ui, sans-serif`;
+    const tw = ctx.measureText(t.text).width;
+    ctx.font = `400 ${ss}px "Segoe UI", system-ui, sans-serif`;
+    const sw = t.sub ? ctx.measureText(t.sub).width : 0;
+    const bw = Math.max(tw, sw) + 28 * u, bh = fs * 1.5 + (t.sub ? ss * 1.35 : 0);
+    const left = dx >= 0, bx = left ? hx : hx - bw, by = ey - bh / 2;
+    ctx.globalAlpha = ta * 0.78; ctx.shadowBlur = 0; ctx.fillStyle = '#0b0f16';
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 8 * u) : ctx.rect(bx, by, bw, bh); ctx.fill();
+    ctx.globalAlpha = ta; ctx.fillStyle = t.accent || '#ffd27a'; ctx.fillRect(left ? bx : bx + bw - 4 * u, by, 4 * u, bh);
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.font = `600 ${fs}px "Segoe UI", system-ui, sans-serif`; ctx.fillText(t.text, bx + 14 * u, by + fs * 0.78);
+    if (t.sub) { ctx.globalAlpha = ta * 0.8; ctx.font = `400 ${ss}px "Segoe UI", system-ui, sans-serif`; ctx.fillText(t.sub, bx + 14 * u, by + fs * 1.5 + ss * 0.55); }
+  }
+  ctx.restore();
 }
 
 // Bilgi paneli (belgesel alt üçte biri): {panel: true, year, text, lines: [...], accent, x, y, width}
@@ -1653,7 +1772,7 @@ function renderFrameInto(st, f) {
     renderer.render(scene, setupRenderCam(st, camObj));
   }
   st.ctx.drawImage(renderer.domElement, 0, 0);
-  drawTitles(st.ctx, st.w, st.h, S.frame);
+  drawTitles(st.ctx, st.w, st.h, S.frame, S.titles.some(t => t.label) ? setupRenderCam(st, camObj) : null);
   st.camName = camObj.name;
   return st.out;
 }
@@ -3028,7 +3147,7 @@ function applyCommon(o, opt) {
   return o;
 }
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
-const MAT_KEYS = ['color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
+const MAT_KEYS = ['surf', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
 
 const api = {
   THREE, PM, S, DEG,
