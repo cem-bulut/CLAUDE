@@ -100,6 +100,9 @@ geçer, tepe noktalarında aşma yapmaz), `smooth`, `linear`, `constant`, `in`, 
 
 **Prosedürel gök** (`world({sky})`): `{zenith, horizon, ground, curve, glow: {dir:[x,y,z], color, size (derece), power, halo}}`
 ya da birden çok parıltı için `glows: [...]`. Gök hem arka plan hem ortam aydınlatması/yansıması olarak kullanılır.
+Bulutlar: `clouds: {cover (0–1), scale, seed, color, shade, bright, opacity}`: gök kubbesine izdüşürülmüş fbm tabakası;
+güneşe bakan yüz aydınlık, alt yüz `shade` renginde. Bulut varken doku 1024×512 olur. Saydam nesneler (opacity < 1)
+gölge almaz (gölge sivilcesi kumlanması); gerekirse malzemede `receiveShadow: true`.
 
 ## Uygulama içinde
 
@@ -247,6 +250,7 @@ Arabalar SDF heykel olarak tanımlanır ve kurulumdan önce ağa dökülür:
 ```bash
 node tools/araba/uret.mjs            # hepsi
 node tools/araba/uret.mjs fins ev    # yalnız bunlar → films/varlik/araba_<ad>.json
+node tools/araba/uret.mjs --teker    # yalnız tekerlekleri yenile (gövde var olan JSON'dan; saniyeler)
 ```
 
 - **Tanım** (`tools/araba/arabalar.mjs`, `CARS`):
@@ -260,7 +264,8 @@ node tools/araba/uret.mjs fins ev    # yalnız bunlar → films/varlik/araba_<ad
 - **Ayrıntı seçenekleri** (`modern`):
   - İç mekân: kabin `shell` (3,5 cm) kalınlığında kabuğa çevrilir. Cam açıklıkları, camın 2B dış çizgisinden
     (`panelOutline`) oyulur, cam yarı saydamdır. Koltuklar, gösterge ve direksiyon kendiliğinden kurulur; 2,5 mm'den
-    derin iç yüzeyler (açıklık duvarları dahil) `trim` malzemesine geçer.
+    derin iç yüzeyler (açıklık duvarları dahil) ve yan cam çizgisinin 6 mm dışına dek olan bant `trim` malzemesine geçer
+    (temiz kesim; conta bu sınırın üstüne oturur). Cam kubbe `domePanel` ile tek katmanlı ışın izdüşümü yüzeyidir.
   - Ayarlar: `interior: false`, `steering: false`, `dash: false`, `lounge: [x1, x2]` (karşılıklı koltuk),
     `canopy: z` (z üstü cam kubbe), `cabinRear` / `cabinFront`.
   - Kaporta: `doors: 2|4` kapı aralıkları ve kollar, kaput çizgisi (`hood`, `hoodY`), `trunk` ve `trunkY`, silecekler,
@@ -268,8 +273,9 @@ node tools/araba/uret.mjs fins ev    # yalnız bunlar → films/varlik/araba_<ad
   - `plate: {f, r, text, band}`: ön ve arka plakaya çizgi yazı tipiyle yazı yazılır.
 - **Bölme** (`split`): tek nesne ya da dizi. Sırayla uygulanır: her biri `g > 0` bölgesini kendi malzemesine alır,
   kalan bir sonrakine geçer. `mat: null` o bölgeyi atar (ör. cam kubbenin iç katmanı).
-- **Kit yardımcıları**: `stroke` (yüzeye ince şerit), `plate`, `sdPoly`, `torusA` (eğik simit), `chain` (zincir).
-  Alaşım jantlarda fren diski ve bijonlar var.
+- **Kit yardımcıları**: `stroke` (yüzeye ince şerit), `plate`, `sdPoly`, `torusA` (eğik simit), `chain` (zincir),
+  `domePanel` (kubbe camı). Alaşım jantlarda fren diski ve bijonlar var. Havalı lastiklerde diş deseni: modern (iki
+  çevresel oluk + omuz blokları + yarıklar) ya da eski (baklava); dolu lastikler (`solid`) düz.
 - **Koordinatlar**: x ileri, y sol, z yukarı; zemin z = 0; orijin iki aksın ortasında.
 - **Kesitler**: ince levha için `h ≈ 0,007–0,01`, kalınlık ≥ 2h.
 - **Ağ hattı**: surface nets → eğrilik uyarlamalı yeniden ağlama → yüzeye izdüşüm.
@@ -279,4 +285,26 @@ node tools/araba/uret.mjs fins ev    # yalnız bunlar → films/varlik/araba_<ad
   - `drive(api, car, f0, f1, f => ({p, yaw, steer}), {fps, pitchGain, bob})`: tekerlekler katedilen yola göre döner,
     gövde ivmeyle öne/arkaya yatar.
   - `showBetween(api, car, f0, f1)`: aracı yalnız bu aralıkta gösterir.
-  - Örnek: `films/otomobil.js`.
+  - Örnek: `films/otomobil.js`. Yakın inceleme: `films/araba_test.js` (12 sabit kamera, kare başına bir görüş; aracı
+    seçmek için dosyadaki `'sedan90'` adını değiştirin ya da `sed` ile kopyalayın).
+
+## Ses (`tools/ses/ses.mjs`)
+
+Film sesi de betikle, bağımlılıksız Node ile üretilir (48 kHz stereo WAV), sonra ffmpeg ile videoya eklenir:
+
+```bash
+node films/otomobil_ses.mjs ses.wav
+ffmpeg -i films/otomobil.mp4 -i ses.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest sesli.mp4
+```
+
+- `Mix(sn)`: `add(sig, {at, gain, pan, gainOf, to})` (mono ya da `[L, R]`; `pan` sabit ya da `t => pan`), `bus(ad)` ile ayrı
+  yollar, `reverb(ad, {wet, size, damp})` (Schroeder), `master({peakDb, drive})` (tanh sınırlayıcı + normalleştirme), `writeWav`.
+- Kaynaklar: `white/pink/brown` gürültü, `Biquad` (lp, hp, bp, notch, peak, lowshelf, highshelf), `osc` (frekans eğrisi
+  t → Hz), `envAD`, `pluck` (Karplus-Strong tel), `pad` (ayrık testere akor), `chirp` (kuş), `whoosh` (geçiş hışırtısı).
+- `engine(len, fire, load, {body, tone, noise, thump, decay, uneven, pattern})`: ateşleme darbesi dizisi; `fire(t)` Hz.
+  Silindir/devir → ateşleme: dört zamanlıda `rpm/60 × silindir/2`. V8 homurtusu için `pattern` ile düzensiz aralık.
+  `roadNoise(len, hız, 'asfalt'|'toprak'|'cakil')`.
+- Zamanlama filmle aynı olmalı: film betiği bölüm verisini `export` eder (`otomobil.js`: `CHAPTERS, INTRO, CH, FPS`),
+  ses betiği aynı hız eğrisinden devir hesaplar.
+- Dinlemeden denetim: `ffmpeg -i ses.wav -lavfi showspectrumpic=…` spektrogramı ve bant enerjisi tablosu (alçak uğultu,
+  aşırı tıslama), `-af ebur128` ile bütünleşik ses yüksekliği (≈ −14 LUFS).

@@ -14,12 +14,12 @@
 import * as D from './lib/doga.js';
 import { loadCar, addCar, drive, showBetween } from './lib/araba.js';
 
-const FPS = 30, F = t => Math.round(t * FPS) + 1;
+export const FPS = 30; const F = t => Math.round(t * FPS) + 1;
 const GAP = 70;                 // duraklar arası (m)
-const INTRO = 6.0, CH = 8.6, OUTRO = 8.0;
+export const INTRO = 6.0, CH = 8.6, OUTRO = 8.0;
 
 /* Bölümler: araç, yol yüzeyi, bilgi paneli, giriş, kamera hareketi (azimut derece: 0 = önden, −90 = sağ yandan) */
-const CHAPTERS = [
+export const CHAPTERS = [
   { car: 'cugnot', year: '1769', title: 'Cugnot buharlı arabası', accent: '#d9a441', road: 'toprak', lane: 0, din: 5, tin: 5.2,
     lines: ['Fransız mühendis Nicolas-Joseph Cugnot, top', 'çekmek için buharla giden bir araç yaptı.', 'Kendi gücüyle ilerleyen ilk kara taşıtı', 'sayılır: saatte yalnızca 4 km kadar.', 'Buhar toplamak için sık sık dururdu.'],
     cam: { a: [-150, -62], d: [14.0, 11.5], h: [2.8, 1.9] } },
@@ -76,7 +76,7 @@ export default async function otomobil(api) {
   const sunDir = [0.45, -0.62, 0.64];
   api.world({
     strength: 0.85, fog: 0.0028, fogColor: '#d9d6cc',
-    sky: { zenith: '#5d8cc6', horizon: '#ece2cf', ground: '#3a4130', curve: 0.38, glow: { dir: sunDir, color: '#ffe2b0', size: 2.4, power: 6, halo: 0.55 } },
+    sky: { zenith: '#2c66b8', horizon: '#bfd2e6', ground: '#3a4130', curve: 0.42, clouds: { cover: 0.42, scale: 1.5, seed: 5 }, glow: { dir: sunDir, color: '#ffe2b0', size: 2.4, power: 6, halo: 0.55 } },
   });
   api.post({
     motionBlur: globalThis.__MB ?? 2, shutter: 0.5, bloom: 0.35, bloomThreshold: 0.9, bloomRadius: 0.6,

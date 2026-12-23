@@ -1,6 +1,7 @@
 // tools/araba/uret.mjs: araba tanımlarını (arabalar.mjs) ağa döker ve films/varlik/araba_<ad>.json yazar.
 //   node tools/araba/uret.mjs            (hepsi)
 //   node tools/araba/uret.mjs sedan90    (biri)
+//   node tools/araba/uret.mjs --teker    (yalnız tekerlekleri yenile; gövde var olan JSON'dan alınır, saniyeler sürer)
 import fs from 'node:fs';
 import { CARS } from './arabalar.mjs';
 import { meshSDF, merge, pack } from './kit.mjs';
@@ -40,10 +41,20 @@ function centroidSplit(m, pred) {
   return { A: { ...m, T: Uint32Array.from(A) }, B: { ...m, T: Uint32Array.from(B) } };
 }
 
-const want = process.argv.slice(2);
+const args = process.argv.slice(2), onlyWheels = args.includes('--teker'), want = args.filter(a => !a.startsWith('--'));
 for (const [name, build] of Object.entries(CARS)) {
   if (want.length && !want.includes(name)) continue;
   const t0 = Date.now();
+  if (onlyWheels) {
+    const file = `films/varlik/araba_${name}.json`, out = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const def = build({ wheelsOnly: true });
+    out.wheelTypes = {};
+    for (const [k, w] of Object.entries(def.wheelTypes || {})) out.wheelTypes[k] = Object.entries(w).map(([mat, m]) => ({ mat: mat === 'spokes' ? (def.spokeMat || 'rim') : mat, ...pack(m) }));
+    out.materials = def.materials;
+    fs.writeFileSync(file, JSON.stringify(out));
+    console.log(`${file}: tekerlekler yenilendi (${((Date.now() - t0) / 1000).toFixed(1)} sn)`);
+    continue;
+  }
   const def = build();
   const byMat = {};
   const compact = m => {

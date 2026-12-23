@@ -10,7 +10,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 |---|---|
 | [ANIMASYON.md](ANIMASYON.md) | Animasyon zanaatı: eğriler, 12 ilke, kamera dili, ışık, son işlem. Karakter canlılığı (gözler, kırpma, bakış, ifadeler, yürüyüş, yay fiziği), çevre ayrıntısı, 60 fps/4K. Kalite listesi. Kaynaklar |
 | [ISIN.md](ISIN.md) | Işın izleme motoru: mimari, BSDF, NEE, gürültü giderme, kullanım, llvmpipe/SwiftShader bulgusu, sınırlamalar, yol haritası |
-| [BETIK.md](BETIK.md) | Betik API'si başvurusu, komut satırı render, `films/lib` kütüphaneleri |
+| [BETIK.md](BETIK.md) | Betik API'si başvurusu, komut satırı render, `films/lib` kütüphaneleri, ses üretimi (`tools/ses/`) |
 | [README.md](README.md) | Özellik listesi ve kod yapısı |
 
 Örnek filmler (betik + işlenmiş çıktı):
@@ -39,7 +39,9 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   - 1080p raster: ≈3,5–5 sn/kare.
   - Işın izleme, 640×480, 64 spp: ≈36 sn. Filiz sahnesi, 1280×720, 64 spp: ≈470 sn.
   - 4K raster: ≈17–20 sn/kare.
-  - 1441 karelik 1080p60 film ≈ 1,5–2 saat sürer. Arka plan komut sınırı 2 saattir, bu yüzden
+  - 1441 karelik 1080p60 film ≈ 1,5–2 saat sürer.
+  - Otomobil filmi (ayrıntılı araçlar, hareket bulanıklığı 2 alt kare): 1080p'de 2 süreç paralel ≈13 sn/kare/süreç;
+    3001 kare ≈ 5,5 saat (4 parça). Arka plan komut sınırı 2 saattir, bu yüzden
     `--start/--end` ile parçalara bölüp `ffmpeg -f concat -c copy` ile birleştirin.
 - Chromium'un www.google.com isteklerinin proxy tarafından reddedilmesi zararsızdır.
 
@@ -181,15 +183,22 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   parçaların ayrı ayrı içe kaydırılmış hâllerinin birleşimiyle kurun ve parçaları örtüştürün. Üretimden önce kesiti
   (`yz`, `xz`) PNG'ye çizip bakın. Üretim günlüğünde bir parçanın üçgen sayısı birden katlanırsa, üçgen merkezlerinin
   x–z histogramı yerini gösterir.
-- İnce saydam kabuk (cam kubbe) iki yüzeyli olursa üçgen sırası karışır ve kumlanır. İç katmanı `split: {mat: null}`
-  ile atın, kesik kenarı koyu conta şeridiyle örtün. Kuşaktan aşağı uzatılan kabin, belden daralan gövdeyi delip yanda
+- Cam kubbenin kesik kenarını koyu conta şeridiyle örtün (kubbe artık `domePanel`, aşağıya bakın). Kuşaktan aşağı uzatılan kabin, belden daralan gövdeyi delip yanda
   yarık açar; uzantıyı alt gövdenin yanal sınırıyla kısın.
+- **İnce kabuğu (≲ 2h) SDF olarak ağa dökmeyin**: 8 mm'lik cam kubbe 7 mm ızgarada iç ve dış katmanı kırık parçalar hâlinde
+  karıştırıyordu (kumlanma sanılan şey buydu). Tek katmanlı yüzeyi doğrudan ışın izdüşümüyle kurun (`domePanel`, `panel`).
+  Sorunu yakın planda (`films/araba_test.js`: sabit sahne, 12 kamera) gölgesiz/gölgeli karşılaştırarak ayırın.
+- Ağ ızgarasından ince ayrıntı (4 mm yuvarlatılmış delik kenarı) malzeme sınırı olarak kullanılırsa tırtıklı çıkar. Sınırı
+  2B çizgiden türetilmiş düzgün bir `split.g` ile kesin ve üstüne conta/çıta koyun. Tekerlek yuvası astarı gibi gizli
+  parçaları dış yüzeyden birkaç cm içeride tutun; yüzeye yakın kesişim koyu diş yapar.
 - Plaka yazısında okuma yönü: önden bakan için sağ +y, arkadan bakan için −y.
 - Çok parçalı SDF'lerde pahalı alt fonksiyonları (çokgen uzaklığı, loft) sınır kutusu erken çıkışıyla koruyun.
   Delikli gövde 46 sn'den 260 sn'ye çıkmıştı.
 - `api.mesh('cube')` kenarı 2 m'dir: `s` ile gerçek ölçü vermek için `params: {size: 1}` kullanın.
 - Alt köşede bilgi paneli varsa kamera bakışını özneden panel tarafına kaydırın (≈0,1 × uzaklık); özne kadrajın öbür yarısına oturur.
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
+- Ses üreteçlerinde gövde darbesini rezonansın yarı frekansında üretmeyin (≈35 Hz): dinlenmeyen alt bas tepe payını yer,
+  karışım boğulur. Ana karışıma 35 Hz alçak kesen koyun; sonucu bant enerjisi tablosuyla ölçün.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri
@@ -221,4 +230,4 @@ Yol haritası:
 - TLAS/BLAS ile animasyonda hızlı BVH.
 - Dudak hareketi (vizemler).
 - Dudak senkronu.
-- Ses kanalı.
+- Ses: konuşma/anlatım, sahneye bağlı 3B ses (şimdilik `tools/ses/` ile elle zamanlanmış karışım).

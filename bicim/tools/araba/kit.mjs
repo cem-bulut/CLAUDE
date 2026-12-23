@@ -267,6 +267,35 @@ export function panel(f, { plane = 'xz', lo, hi, side = 1, offset = 0.003, ns = 
   return { P: Float32Array.from(P), N: Float32Array.from(N), T: Uint32Array.from(T) };
 }
 
+/**
+ * Kubbe paneli: x0..x1 boyunca her kesitte (x, 0, zc) merkezinden yz düzleminde −th..+th açılarıyla dışarıdan içeri ışın
+ * atılır (0 = yukarı, ±90° = yan). Tek katmanlı, temiz bir cam yüzey verir (ince SDF kabuğu ağa dökülünce katmanlar karışır).
+ */
+export function domePanel(f, { x0, x1, zc, th = 92, nx = 120, nt = 64, offset = 0.003, R = 3 } = {}) {
+  const P = [], N = [], T = [], grid = [];
+  for (let i = 0; i <= nx; i++) {
+    const x = mix(x0, x1, i / nx), row = [];
+    for (let j = 0; j <= nt; j++) {
+      const a = (-th + 2 * th * j / nt) * Math.PI / 180, dy = Math.sin(a), dz = Math.cos(a);
+      const hit = rayHit(f, [x, dy * R, zc + dz * R], [0, -dy, -dz], R * 1.2);
+      if (!hit || hit[2] < zc - 0.03) { row.push(-1); continue; }
+      const g = gradAt(f, ...hit);
+      P.push(hit[0] + g[0] * offset, hit[1] + g[1] * offset, hit[2] + g[2] * offset); N.push(g[0], g[1], g[2]);
+      row.push(P.length / 3 - 1);
+    }
+    grid.push(row);
+  }
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nt; j++) {
+    const a = grid[i][j], b = grid[i + 1][j], c = grid[i + 1][j + 1], d = grid[i][j + 1];
+    if (a < 0 || b < 0 || c < 0 || d < 0) continue;
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * N[a * 3] + cy * N[a * 3 + 1] + cz * N[a * 3 + 2] < 0) T.push(a, c, b, a, d, c); else T.push(a, b, c, a, c, d);
+  }
+  return { P: Float32Array.from(P), N: Float32Array.from(N), T: Uint32Array.from(T) };
+}
+
 /** panel() ile aynı yuvarlatılmış bölgenin 2B dış çizgisi (cam açıklığını oymak için) */
 export function panelOutline(lo, hi, round = 0.12, n = 80) {
   const at = (s, t) => {
@@ -442,6 +471,42 @@ export class Builder {
   }
 }
 
+/**
+ * Analitik kapsül ağı a → b (yarım küre/elipsoit uçlu). r: birinci kesit yarıçapı, r2: ikinci (eliptik kesit için).
+ * Krom tampon gibi aynalı yüzeylerde SDF ağının hafif normal dalgalanması yansımayı tırtıklar; bu ağ pürüzsüzdür.
+ */
+export function capsuleMesh(a, b, r, { r2 = r, seg = 40, rings = 10 } = {}) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), e = d.map(v => v / L);
+  const ref = Math.abs(e[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let u = [e[1] * ref[2] - e[2] * ref[1], e[2] * ref[0] - e[0] * ref[2], e[0] * ref[1] - e[1] * ref[0]];
+  const lu = Math.hypot(...u); u = u.map(v => v / lu);
+  const w = [e[1] * u[2] - e[2] * u[1], e[2] * u[0] - e[0] * u[2], e[0] * u[1] - e[1] * u[0]];
+  const ra = Math.max(r, r2);   // uç kapak ekseni boyunca
+  const prof = [];
+  for (let k = 0; k <= rings; k++) { const f = -Math.PI / 2 + k / rings * Math.PI / 2; prof.push([Math.sin(f) * ra, Math.cos(f)]); }
+  for (let k = 0; k <= rings; k++) { const f = k / rings * Math.PI / 2; prof.push([L + Math.sin(f) * ra, Math.cos(f)]); }
+  const bld = new Builder(), m = prof.length;
+  for (let i = 0; i < seg; i++) {
+    const t = i / seg * Math.PI * 2, c = Math.cos(t) * r, sn = Math.sin(t) * r2;
+    for (const [ax, rho] of prof) bld.v(a[0] + e[0] * ax + (u[0] * c + w[0] * sn) * rho, a[1] + e[1] * ax + (u[1] * c + w[1] * sn) * rho, a[2] + e[2] * ax + (u[2] * c + w[2] * sn) * rho);
+  }
+  for (let i = 0; i < seg; i++) for (let j = 0; j < m - 1; j++) {
+    const p0 = i * m + j, p1 = ((i + 1) % seg) * m + j;
+    bld.quad(p0, p1, p1 + 1, p0 + 1);
+  }
+  const out = bld.out();
+  // dışa bakış denetimi: silindir bölümündeki bir üçgenin normali eksenden dışarı bakmalı
+  const T = out.T, P = out.P, q = rings * 6, [i0, i1, i2] = [T[q], T[q + 1], T[q + 2]];
+  const ux = P[i1 * 3] - P[i0 * 3], uy = P[i1 * 3 + 1] - P[i0 * 3 + 1], uz = P[i1 * 3 + 2] - P[i0 * 3 + 2];
+  const vx = P[i2 * 3] - P[i0 * 3], vy = P[i2 * 3 + 1] - P[i0 * 3 + 1], vz = P[i2 * 3 + 2] - P[i0 * 3 + 2];
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const c = [0, 1, 2].map(k => (P[i0 * 3 + k] + P[i1 * 3 + k] + P[i2 * 3 + k]) / 3);
+  const s0 = (c[0] - a[0]) * e[0] + (c[1] - a[1]) * e[1] + (c[2] - a[2]) * e[2];
+  const rad = [0, 1, 2].map(k => c[k] - a[k] - e[k] * s0);
+  if (nx * rad[0] + ny * rad[1] + nz * rad[2] < 0) { for (let i = 0; i < T.length; i += 3) { const tmp = T[i + 1]; T[i + 1] = T[i + 2]; T[i + 2] = tmp; } for (let k = 0; k < out.N.length; k++) out.N[k] = -out.N[k]; }
+  return out;
+}
+
 /** Ağları birleştir */
 export function merge(...ms) {
   let nv = 0, nt = 0;
@@ -466,7 +531,8 @@ export function wheel({ R = 0.33, W = 0.2, style = 'kapak', rimR = null, spokes 
   // lastik: yuvarlak kesit (jant omzu → sırt → jant omzu), dış yan +y
   {
     const b = new Builder(), prof = [];
-    const n = 18, sw = hw, tr = R - rr;
+    const tread = solid ? null : (style === 'ahsap' || style === 'tel') ? 'eski' : 'modern';
+    const n = tread ? 40 : 18, sw = hw, tr = R - rr;
     for (let i = 0; i <= n; i++) {
       const a = -Math.PI / 2 + i / n * Math.PI;     // -90 (iç yan) → +90 (dış yan)
       const s = Math.sin(a), c = Math.cos(a);
@@ -475,7 +541,36 @@ export function wheel({ R = 0.33, W = 0.2, style = 'kapak', rimR = null, spokes 
       prof.push([r, y]);
     }
     prof.unshift([rr - 0.004, -hw * 0.98]); prof.push([rr - 0.004, hw * 0.98]);
-    b.lathe(prof.reverse(), 72);
+    prof.reverse();
+    if (!tread) b.lathe(prof, 72);
+    else {
+      // diş deseni: sırt bölgesinde (|y| < 0,8 hw) yarıçapı oluklarda azalt.
+      // modern: iki çevresel oluk + omuzlarda enine oluklar + orta şeritte ince yarıklar; eski: çapraz baklava
+      const seg = 384, dep = Math.min(0.008, tr * 0.08), m = prof.length;
+      const groove = (th, y) => {
+        const u = y / hw, au = Math.abs(u);
+        if (au > 0.82) return 0;
+        const ph = th / (Math.PI * 2);
+        if (tread === 'modern') {
+          if (Math.abs(au - 0.3) < 0.07) return 1;                                   // çevresel oluk
+          const f = (ph * 64 + (u > 0 ? 0.5 : 0) + au * 0.6) % 1;                      // omuz blokları (hafif açılı)
+          if (au > 0.37 && f < 0.22) return 1;
+          if (au < 0.23 && ((ph * 64 + u * 1.2) % 1) < 0.1) return 0.6;                  // orta şerit yarıkları
+          return 0;
+        }
+        const f1 = (ph * 40 + u * 0.8) % 1, f2 = (ph * 40 - u * 0.8 + 10) % 1;            // baklava
+        return (f1 < 0.16 || f2 < 0.16) ? 0.7 : 0;
+      };
+      const base = b.P.length / 3;
+      for (let i = 0; i < seg; i++) {
+        const th = i / seg * Math.PI * 2, ca = Math.cos(th), sa = Math.sin(th);
+        for (const [r, y] of prof) { const rd = r - dep * groove(th + 1e-4, y); b.v(ca * rd, y, sa * rd); }
+      }
+      for (let i = 0; i < seg; i++) for (let j = 0; j < m - 1; j++) {
+        const a = base + i * m + j, c2 = base + ((i + 1) % seg) * m + j;
+        b.quad(a, a + 1, c2 + 1, c2);
+      }
+    }
     out.tyre = b.out();
     if (whitewall) {
       const w = new Builder(), r0 = rr + (R - rr) * 0.25, r1 = rr + (R - rr) * 0.72;

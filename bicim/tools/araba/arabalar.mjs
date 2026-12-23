@@ -1,6 +1,6 @@
 // tools/araba/arabalar.mjs: filmdeki otomobillerin tanımları. Her biri dönemin tipik biçimini temsil eden özgün
 // modellerdir (marka, logo ya da birebir kopya yok); oranlar ve ayrıntılar dönem fotoğraflarından genel bilgiyle.
-import { loft, archCut, rbox, capsule, cyl, torus, torusA, ellipsoid, fenderArc, mirror, union, panel, ellipsePanel, panelOutline, sdPoly, stroke, plate, rayHit, gradAt, wheel, merge, Builder, smin, smax, clamp, mix } from './kit.mjs';
+import { capsuleMesh, domePanel, loft, archCut, rbox, capsule, cyl, torus, torusA, ellipsoid, fenderArc, mirror, union, panel, ellipsePanel, panelOutline, sdPoly, stroke, plate, rayHit, gradAt, wheel, merge, Builder, smin, smax, clamp, mix } from './kit.mjs';
 
 /* ---------- ortak malzemeler ---------- */
 const MAT = {
@@ -36,6 +36,17 @@ MAT.glass = { ...MAT.glass, opacity: 0.55 };
 const paint = (color, o = {}) => ({ color, metal: 0.35, rough: 0.32, clearcoat: 1, clearcoatRough: 0.04, ...o });
 
 /** yz paneli ayna (y → −y) */
+/** Kapalı 2B çokgeni d kadar dışa ötele (köşe normali: komşu kenarların ortalaması) */
+const offsetPoly = (ol, d) => {
+  const n = ol.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const a = ol[(i - 1 + n) % n], b = ol[(i + 1) % n];
+    let nx = b[1] - a[1], ny = -(b[0] - a[0]); const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+    if (sdPoly(ol, ol[i][0] + nx * 0.004, ol[i][1] + ny * 0.004) < 0) { nx = -nx; ny = -ny; }
+    out.push([ol[i][0] + nx * d, ol[i][1] + ny * d]);
+  }
+  return out;
+};
 const mirYZ = (f, o) => {
   const a = panel(f, o);
   const b = panel(f, { ...o, lo: o.lo.map(([y, z]) => [-y, z]).reverse(), hi: o.hi.map(([y, z]) => [-y, z]).reverse() });
@@ -123,9 +134,9 @@ function modern(p) {
     const u0 = Math.min(...ol.map(q => q[0])), u1 = Math.max(...ol.map(q => q[0])), v0 = Math.min(...ol.map(q => q[1])), v1 = Math.max(...ol.map(q => q[1]));
     return (u, v) => { const bx = Math.max(u0 - u, u - u1, v0 - v, v - v1); return bx > 0.04 ? bx : sdPoly(ol, u, v); };
   };
+  const holes = [], sideHoles = [];
   if (interior) {
-    const holes = [];
-    for (const g of gWin) { const D = polyD(panelOutline(g.lo, g.hi, g.round, 20)); holes.push((x, y, z) => Math.max(D(x, z) + 0.010, 0.25 - Math.abs(y))); }
+    for (const g of gWin) { const D = polyD(panelOutline(g.lo, g.hi, g.round, 20)); const h = (x, y, z) => Math.max(D(x, z) + 0.010, 0.25 - Math.abs(y)); holes.push(h); sideHoles.push(h); }
     if (gWs) { const D = polyD(panelOutline(gWs.lo, gWs.hi, gWs.round, 20)); holes.push((x, y, z) => Math.max(D(y, z) + 0.010, xWs - 0.5 - x)); }
     if (gRw) { const D = polyD(panelOutline(gRw.lo, gRw.hi, gRw.round, 20)); holes.push((x, y, z) => Math.max(D(y, z) + 0.010, x - (xBack + 0.5))); }
     if (p.canopy) holes.push((x, y, z) => Math.max(p.canopy - z, xC0 - x + 0.05, x - xC1 - 0.05));
@@ -140,8 +151,22 @@ function modern(p) {
     };
   }
   // iç yüzeyler (dış yüzeyden 2,5 mm içeride kalanlar: açıklık duvarları dahil) koyu döşeme
-  const trimSplit = { mat: 'trim', g: (x, y, z) => -(bodyP(x, y, z) + 0.0025) };
-  const solids = [{ name: 'gövde', mat: 'paint', f: body, bb: BB, h: p.h ?? 0.012, split: interior ? [trimSplit, ...[].concat(p.split || [])] : p.split }];
+  // + yan cam açıklığının çevresi (çizginin 6 mm dışına dek) de döşeme: boya/döşeme sınırı ağ çözünürlüğüne takılan yuvarlatılmış delik kenarından
+  //   değil, çizgisinden temiz bir eğriyle kesilir (delik kenarı koyu bölgede kalır, tırtığı görünmez)
+  const trimSplit = { mat: 'trim', g: (x, y, z) => {
+    let g = -(bodyP(x, y, z) + 0.0025);
+    for (const h of sideHoles) g = Math.max(g, 0.016 - h(x, y, z));   // yan cam çizgisinin 6 mm dışına dek
+    if (p.canopy) g = Math.max(g, Math.min(z - (p.canopy - 0.015), x - (xC0 + 0.03), xC1 - 0.03 - x));   // kubbe altı eşik
+    return g;
+  } };
+  // tekerlek yuvası astarı: yuva duvarı (yarıçap < ar + 4 mm) koyu; dış yüzeyden 2 cm'den sığ kısım (dudak) boyalı kalır.
+  // Ayrı ince kabuk katısı ağda parçalanıp şerit/diş yapıyordu; bölme sınırı düzgündür.
+  const wellSplit = { mat: 'dark', g: (x, y, z) => {
+    let g = -1;
+    for (const [xw, zc, rr] of [[xf, zw, ar], [xr, zR, arR]]) g = Math.max(g, rr + 0.004 - Math.hypot(x - xw, z - zc));
+    return g < -0.05 ? g : Math.min(g, -(uncut(x, y, z) + 0.02));
+  } };
+  const solids = [{ name: 'gövde', mat: 'paint', f: body, bb: BB, h: p.h ?? 0.012, split: [wellSplit, ...(interior ? [trimSplit] : []), ...[].concat(p.split || [])] }];
 
   if (interior) {
     const clip = f => (x, y, z) => Math.max(f(x, y, z), inside(x, y, z) + 0.004);
@@ -174,20 +199,6 @@ function modern(p) {
     if (p.steering !== false) solids.push({ name: 'direksiyon', mat: 'trim', f: steer, bb: [[wc[0] - 0.25, wc[1] - 0.25, wc[2] - 0.25], [wc[0] + 0.45, wc[1] + 0.25, wc[2] + 0.3]], h: 0.006, sizeRange: [0.006, 0.02] });
   }
 
-  // tekerlek yuvası astarı (koyu): silindir kabuk + iç disk
-  const well = (x, y, z) => {
-    let d = 1e9;
-    for (const [xw, zc, rr] of [[xf, zw, ar], [xr, zR, arR]]) {
-      const rho = Math.hypot(x - xw, z - zc);
-      const shell = Math.max(Math.abs(rho - rr + 0.004) - 0.006, Math.abs(Math.abs(y) - (yIn + 0.18)) - 0.2, zw - 0.06 - z);
-      const disk = Math.max(rho - rr, Math.abs(Math.abs(y) - yIn - 0.01) - 0.01, zw - 0.1 - z);
-      d = Math.min(d, shell, disk);
-    }
-    return Math.max(d, uncut(x, y, z) + 0.004);   // yalnız gövdenin içinde (dışa taşmasın)
-  };
-  solids.push({ name: 'astar', mat: 'dark', f: well, bb: [[xr - ar - 0.05, -1.2, zw - 0.15], [xf + ar + 0.05, 1.2, zw + ar + 0.05]], h: 0.012, smooth: 1, sizeRange: [0.02, 0.06] });
-  if (p.canopy) solids.push({ name: 'cam kubbe', mat: 'glass', f: (x, y, z) => Math.max(Math.abs(bodyP(x, y, z) + 0.002) - 0.004, p.canopy + 0.004 - z), bb: [[xC0 - 0.1, -1.1, p.canopy - 0.02], [xC1 + 0.1, 1.1, 2.0]], h: 0.007, sizeRange: [0.02, 0.05],
-    split: { mat: null, g: (x, y, z) => -(bodyP(x, y, z) + 0.002) } });   // iç katman atılır: üst üste iki saydam yüzey kumlanır
   for (const e of p.extra || []) solids.push(e);
 
   const panels = [];
@@ -197,16 +208,16 @@ function modern(p) {
   if (gRw) panels.push({ mat: 'glass', mesh: panel(bodyP, { plane: 'yz', side: -1, lo: gRw.lo, hi: gRw.hi, offset: 0.004, ns: 40, nt: 14, round: gRw.round }) });
   // cam çevresi conta/çıta: dış çizginin hemen dışında ince koyu şerit
   if (p.seal !== false) for (const g of gWin) {
-    const ol0 = panelOutline(g.lo, g.hi, g.round, 60);
-    const cx = ol0.reduce((a, q) => a + q[0], 0) / ol0.length, cz = ol0.reduce((a, q) => a + q[1], 0) / ol0.length;
-    const ol = ol0.map(([x, z]) => { const l = Math.hypot(x - cx, (z - cz) * 2.5) || 1; return [x + (x - cx) / l * 0.009, z + (z - cz) * 2.5 / l * 0.009]; });
-    panels.push({ mat: p.sealMat || 'gap', mesh: stroke(bodyP, { plane: 'xz', pts: [...ol, ol[0]], w: 0.010, mirror: true, offset: 0.0028, seg: 0.02 }) });
+    const ol = offsetPoly(panelOutline(g.lo, g.hi, g.round, 60), 0.006);   // döşeme sınırının (6 mm) üstünde
+    panels.push({ mat: p.sealMat || 'gap', mesh: stroke(bodyP, { plane: 'xz', pts: [...ol, ol[0]], w: 0.012, mirror: true, offset: 0.0028, seg: 0.015 }) });
   }
   for (const l of p.lamps || []) {
     if (l.ellipse) panels.push({ mat: l.mat, mesh: ellipsePanel(bodyP, { plane: l.plane || 'yz', side: l.side ?? 1, c: l.c, r: l.r, mirror: true, offset: l.offset ?? 0.004, rIn: l.rIn ?? 0 }) });
     else if ((l.plane || 'yz') === 'yz') panels.push({ mat: l.mat, mesh: mirYZ(bodyP, { plane: 'yz', side: l.side ?? 1, lo: l.lo, hi: l.hi, offset: l.offset ?? 0.004, ns: 24, nt: 8, round: l.round ?? 0.15 }) });
     else panels.push({ mat: l.mat, mesh: panel(bodyP, { plane: l.plane, side: l.side ?? 1, lo: l.lo, hi: l.hi, mirror: l.mirror ?? true, offset: l.offset ?? 0.004, ns: 30, nt: 6, round: l.round ?? 0.15 }) });
   }
+  // cam kubbe: tek katmanlı, ışınla izdüşürülmüş yüzey (açıklığı biraz taşar)
+  if (p.canopy) panels.push({ mat: 'glass', mesh: domePanel(bodyP, { x0: xC0 + 0.02, x1: xC1 - 0.02, zc: p.canopy - 0.012, th: 90, nx: 160, nt: 72, offset: 0.003 }) });
   // cam kubbenin gövdeyle birleştiği kesik kenarı örten koyu conta şeridi
   if (p.canopy) panels.push({ mat: 'gap', mesh: stroke(bodyP, { plane: 'xz', pts: [[xC0 + 0.05, p.canopy + 0.012], [xC1 - 0.05, p.canopy + 0.012]], w: 0.03, mirror: true, offset: 0.004, seg: 0.02 }) });
   for (const e of p.extraPanels || []) panels.push({ mat: e.mat, mesh: e.mesh(bodyP) });
@@ -329,6 +340,9 @@ function sedan90() {
 const S = (name, mat, f, bb, h = 0.01, o = {}) => ({ name, mat, f, bb, h, ...o });
 /** Düz dörtgen cam/levha (Builder): dört köşe, dışa bakan yüz */
 const quadMesh = (a, b, c, d) => { const B = new Builder(); B.quad(B.v(...a), B.v(...b), B.v(...c), B.v(...d)); B.quad(B.v(...d), B.v(...c), B.v(...b), B.v(...a)); return B.out(); };
+/** Krom tampon: analitik kapsüller [a, b, r, r2?, aynalı?] → panel (mat) */
+const CAPS = (mat, list) => ({ mat, mesh: () => merge(...list.flatMap(([a, b, r, r2 = r, mir = false]) =>
+  (mir ? [1, -1] : [1]).map(sg => capsuleMesh([a[0], a[1] * sg, a[2]], [b[0], b[1] * sg, b[2]], r, { r2 }))) ) });
 const U = (...fs) => (x, y, z) => { let d = 1e9; for (const f of fs) d = Math.min(d, f(x, y, z)); return d; };
 const Uk = (k, ...fs) => (x, y, z) => { let d = 1e9; for (const f of fs) d = smin(d, f(x, y, z), k); return d; };
 const sub = (a, b, k = 0) => (x, y, z) => smax(a(x, y, z), -b(x, y, z), k);
@@ -606,10 +620,10 @@ function streamline() {
       ...[0.64, 0.70, 0.76, 0.82, 0.88, 0.94].map(z => ({ mat: 'dark', mesh: f => panel(f, { plane: 'yz', side: 1, lo: [[-0.30, z], [0.30, z]], hi: [[-0.30, z + 0.025], [0.30, z + 0.025]], offset: 0.007, ns: 20, nt: 2, round: 0 }) })),
       { mat: 'chrome', mesh: f => panel(f, { plane: 'yz', side: 1, lo: [[-0.012, 1.17], [0.012, 1.17]], hi: [[-0.012, 1.55], [0.012, 1.55]], offset: 0.006, ns: 2, nt: 16, round: 0 }) },
       { mat: 'chrome', mesh: f => panel(f, { plane: 'xz', lo: [[-2.0, 1.09], [1.3, 1.09]], hi: [[-2.0, 1.105], [1.3, 1.105]], mirror: true, offset: 0.004, ns: 60, nt: 2, round: 0 }) },
+      CAPS('chrome', [[[2.62, -0.78, 0.46], [2.62, 0.78, 0.46], 0.045], [[-2.52, -0.76, 0.48], [-2.52, 0.76, 0.48], 0.04],
+        [[2.45, 0.5, 0.46], [2.62, 0.5, 0.46], 0.025, 0.025, true], [[-2.35, 0.5, 0.48], [-2.52, 0.5, 0.48], 0.022, 0.022, true]]),
     ],
     extra: [
-      S('tampon', 'chrome', U(capsule([2.62, -0.78, 0.46], [2.62, 0.78, 0.46], 0.045), capsule([-2.52, -0.76, 0.48], [-2.52, 0.76, 0.48], 0.04),
-        mirror(capsule([2.45, 0.5, 0.46], [2.62, 0.5, 0.46], 0.025)), mirror(capsule([-2.35, 0.5, 0.48], [-2.52, 0.5, 0.48], 0.022))), [[-2.65, -0.9, 0.35], [2.75, 0.9, 0.58]], 0.008, { smooth: 8, sizeRange: [0.006, 0.03] }),
       S('basamak', 'dark', mirror(rbox([0.05, 0.83, 0.40], [0.85, 0.07, 0.03], 0.02)), [[-0.9, -1.0, 0.3], [1.0, 1.0, 0.5]], 0.01),
     ],
   });
@@ -668,11 +682,10 @@ function fins() {
       ...[0.54, 0.60, 0.66].map(z => ({ mat: 'chrome', mesh: f => panel(f, { plane: 'yz', side: 1, lo: [[-0.46, z], [0.46, z]], hi: [[-0.46, z + 0.012], [0.46, z + 0.012]], offset: 0.007, ns: 20, nt: 1, round: 0 }) })),
       { mat: 'chrome', mesh: f => panel(f, { plane: 'xz', lo: [[-2.45, 0.66], [-0.6, 0.66], [1.9, 0.74]], hi: [[-2.45, 0.69], [-0.6, 0.69], [1.9, 0.765]], mirror: true, offset: 0.004, ns: 80, nt: 2, round: 0 }) },
       { mat: 'chrome', mesh: f => panel(f, { plane: 'xz', lo: [[-1.85, 0.955], [1.15, 0.955]], hi: [[-1.85, 0.972], [1.15, 0.972]], mirror: true, offset: 0.004, ns: 80, nt: 2, round: 0 }) },
+      CAPS('chrome', [[[2.76, -0.87, 0.44], [2.76, 0.87, 0.44], 0.06, 0.07], [[-2.88, -0.83, 0.47], [-2.88, 0.83, 0.47], 0.06, 0.07],
+        [[2.78, 0.42, 0.52], [2.90, 0.42, 0.50], 0.05, 0.05, true]]),
     ],
     extra: [
-      S('tampon', 'chrome', U(
-        rbox([2.72, 0, 0.44], [0.06, 0.92, 0.07], 0.05), mirror(capsule([2.74, 0.42, 0.52], [2.86, 0.42, 0.50], 0.05)),
-        rbox([-2.84, 0, 0.47], [0.06, 0.88, 0.07], 0.05)), [[-2.95, -1.0, 0.3], [2.95, 1.0, 0.62]], 0.008, { smooth: 8, sizeRange: [0.006, 0.03] }),
     ],
   });
   return {
@@ -722,8 +735,10 @@ function compact() {
       { mat: 'lightA', lo: [[0.56, 0.46], [0.70, 0.46]], hi: [[0.56, 0.51], [0.70, 0.51]], round: 0.2 },
       { mat: 'lightR', side: -1, lo: [[0.50, 0.64], [0.74, 0.64]], hi: [[0.50, 0.82], [0.74, 0.82]], round: 0.06 },
     ],
+    extraPanels: [
+      CAPS('chrome', [[[2.12, -0.75, 0.42], [2.12, 0.75, 0.42], 0.035, 0.04], [[-1.75, -0.74, 0.44], [-1.75, 0.74, 0.44], 0.035, 0.04]]),
+    ],
     extra: [
-      S('tampon', 'chrome', U(rbox([2.12, 0, 0.42], [0.035, 0.79, 0.04], 0.03), rbox([-1.75, 0, 0.44], [0.035, 0.78, 0.04], 0.03)), [[-1.85, -0.9, 0.33], [2.2, 0.9, 0.5]], 0.007, { smooth: 8, sizeRange: [0.006, 0.03] }),
       S('ayna', 'dark', mirror(Uk(0.015, rbox([0.86, 0.86, 1.0], [0.04, 0.05, 0.035], 0.02), capsule([0.86, 0.76, 0.95], [0.86, 0.84, 0.99], 0.012))), [[0.75, -0.95, 0.88], [0.95, 0.95, 1.06]], 0.006),
     ],
   });

@@ -69,7 +69,13 @@ function skyTextures() {
   const key = JSON.stringify(sky);
   if (skyCache.key === key) return skyCache;
   skyCache.tex?.dispose(); skyCache.env?.dispose();
-  const W = 512, H = 256, data = new Float32Array(W * H * 4);
+  const cl = sky.clouds, W = cl ? 1024 : 512, H = cl ? 512 : 256, data = new Float32Array(W * H * 4);
+  // bulutlar: gök kubbesine izdüşürülmüş değer gürültüsü fbm'i; güneşe bakan yüz aydınlık, alt yüz gölgeli
+  const hsh = (i, j) => { const h = Math.sin(i * 127.1 + j * 311.7 + (cl?.seed ?? 3) * 74.7) * 43758.5453; return h - Math.floor(h); };
+  const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    return (hsh(i, j) * (1 - ux) + hsh(i + 1, j) * ux) * (1 - uy) + (hsh(i, j + 1) * (1 - ux) + hsh(i + 1, j + 1) * ux) * uy; };
+  const fbm = (x, y) => { let a = 0, w = 0.5; for (let o = 0; o < 6; o++) { a += w * vn(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.2; w *= 0.5; } return a; };
+  const cCol = new THREE.Color(cl?.color || '#ffffff'), cSh = new THREE.Color(cl?.shade || '#8c97a8');
   const zen = new THREE.Color(sky.zenith || '#2a4a7a'), hor = new THREE.Color(sky.horizon || '#9db8d8'), gnd = new THREE.Color(sky.ground || '#2a2a2a');
   const glows = (sky.glow ? [sky.glow] : []).concat(sky.glows || []).map(g => ({ d: new THREE.Vector3(...g.dir).normalize(), c: new THREE.Color(g.color || '#ffffff'), size: (g.size ?? 3) * DEG, power: g.power ?? 4, halo: g.halo ?? 0.25 }));
   const curve = sky.curve ?? 0.6, c = new THREE.Color(), wd = new THREE.Vector3();
@@ -80,9 +86,21 @@ function skyTextures() {
       const tx = Math.cos(phi) * Math.cos(lat), ty = Math.sin(lat), tz = Math.sin(phi) * Math.cos(lat);
       wd.set(tx, -tz, ty); // doku yönü → Z-yukarı dünya yönü
       if (ty >= 0) c.copy(hor).lerp(zen, Math.pow(ty, curve)); else c.copy(hor).lerp(gnd, Math.min(1, -ty * 5));
+      let cov = 0;
+      if (cl && ty > 0.005) {
+        // düz bulut tabakası: yön → tabaka düzlemi (ufka doğru sıkışır)
+        const k = (cl.scale ?? 1.6) / (ty + 0.12), px = wd.x * k, py = wd.y * k;
+        const n = fbm(px, py), n2 = fbm(px + 0.35 * (glows[0]?.d.x ?? 0), py + 0.35 * (glows[0]?.d.y ?? 0));
+        const cover = cl.cover ?? 0.5, e0 = 1 - cover;
+        cov = Math.min(1, Math.max(0, (n - e0) / 0.22)) * Math.min(1, ty * 9) * (cl.opacity ?? 0.95);
+        const lit = Math.min(1, Math.max(0, 0.55 + (n - n2) * 6));          // güneşe doğru incelen yüz aydınlık
+        const cr = cSh.r + (cCol.r - cSh.r) * lit, cg = cSh.g + (cCol.g - cSh.g) * lit, cb = cSh.b + (cCol.b - cSh.b) * lit;
+        const br = cl.bright ?? 1.15;
+        c.r += (cr * br - c.r) * cov; c.g += (cg * br - c.g) * cov; c.b += (cb * br - c.b) * cov;
+      }
       for (const g of glows) {
         const a = Math.acos(Math.min(1, Math.max(-1, wd.dot(g.d))));
-        const k = g.power * Math.exp(-((a / g.size) ** 2)) + g.halo * Math.exp(-a / (g.size * 6));
+        const k = (g.power * Math.exp(-((a / g.size) ** 2))) * (1 - cov * 0.85) + g.halo * Math.exp(-a / (g.size * 6)) * (1 - cov * 0.4);
         c.r += g.c.r * k; c.g += g.c.g * k; c.b += g.c.b * k;
       }
       const i = (y * W + x) * 4; data[i] = c.r; data[i + 1] = c.g; data[i + 2] = c.b; data[i + 3] = 1;
@@ -412,6 +430,8 @@ function applyMaterial(obj) {
   if (m.transparent !== tr || m.blending !== bl || !m.userData.init) { m.transparent = tr; m.blending = bl; m.needsUpdate = true; m.userData.init = true; }
   m.depthWrite = !tr;
   obj.castShadow = obj.userData.castShadow !== false && !tr;
+  // saydam ince kabuklarda (cam) gölge sivilcesi kumlanma yapar: gölge almaz (d.receiveShadow ile zorlanabilir)
+  obj.receiveShadow = !tr || d.receiveShadow === true;
 }
 
 function evaluated(obj) { return PM.applyModifiers(obj.userData.pm, obj.userData.mods); }
