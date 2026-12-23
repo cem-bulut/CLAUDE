@@ -77,6 +77,7 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 | `spin(nesne, 'z', f0, f1, derece)` | Doğrusal sürekli dönüş |
 | `cut(kare, kamera)` | O kareden itibaren bu kameraya kes |
 | `title({start, end, text, sub, card, size, y, fade, color, align})` | Başlık / alt yazı / siyah kart (karartma) |
+| `title({start, end, label: true, at, local, text, sub, dx, dy, accent, size})` | 3B işaret etiketi: `at` dünya noktası `[x,y,z]` ya da nesne adı (`local` ile o nesnenin yerel noktası). Noktadan uzayan çizgi ve koyu kutu; `dx/dy` yazının noktaya göre kayması (yükseklik oranı), kutu ekrandan taşacaksa öbür yana geçer |
 | `title({start, end, panel: true, year, text, lines, accent, x, y, width})` | Belgesel bilgi paneli: yarı saydam panel, renkli şerit, büyük yıl, başlık ve bilgi satırları (`lines` dizisi). `x`/`y` panelin sol-alt köşesi (0–1), `width` genişlik oranı. Girişte yana kayar |
 | `edit(nesne, pm => …)` | Geometriyi doğrudan düzenle (`pm.verts` THREE.Vector3 dizisi, `pm.faces`) |
 | `find(ad)`, `frame(f)`, `done()` | Arama, kareye git, kurulumu bitir (uygulama bunu kendisi çağırır) |
@@ -88,6 +89,9 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 **Malzeme**: `color`, `metal`, `rough`, `emissive`, `emissiveStrength`, `opacity`,
 `blend: 'add'` (ışık huzmesi/parıltı için toplamalı karışım), `castShadow`, `smooth`,
 Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `sheenRough`, `transmission`, `ior`, `thickness`, `subsurface`, `subsurfaceColor`, `specular` (yansıma şiddeti, varsayılan 1; saç teli ve kirpikte 0–0,1),
+`surf: {type, dust, scale}` yordamsal kaplama (nesne uzayında gürültü, `fwidth` ile söner): `paint` (renk dalgası, alt kenarda toz,
+clearcoat normalinde portakal kabuğu), `wood` (damar halkaları), `leather` (gren), `fabric`, `rubber` (toz), `metal`/`iron` (oksit,
+pürüz), `chrome` (hafif lekelenme). Araç malzemeleri `tools/araba/arabalar.mjs` `MAT` içinde tanımlı (`uret.mjs --teker` yeniler).
 `mods: [{type:'subsurf', levels:2}, {type:'mirror', axis:'x'}, {type:'array', count:5, ox:1.2}, {type:'solidify', thickness:0.05}]`.
 
 **Anahtar kare kanalları** (`key`): `p`, `rot`, `s`, `aim` (o karedeki konumdan hedefe bakış,
@@ -301,10 +305,30 @@ ffmpeg -i films/otomobil.mp4 -i ses.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:
   yollar, `reverb(ad, {wet, size, damp})` (Schroeder), `master({peakDb, drive})` (tanh sınırlayıcı + normalleştirme), `writeWav`.
 - Kaynaklar: `white/pink/brown` gürültü, `Biquad` (lp, hp, bp, notch, peak, lowshelf, highshelf), `osc` (frekans eğrisi
   t → Hz), `envAD`, `pluck` (Karplus-Strong tel), `pad` (ayrık testere akor), `chirp` (kuş), `whoosh` (geçiş hışırtısı).
-- `engine(len, fire, load, {body, tone, noise, thump, decay, uneven, pattern})`: ateşleme darbesi dizisi; `fire(t)` Hz.
+- `motor(len, theta, load, {fire, bank, pipe, muffler, body, bang, intake, tick, whine, rough, cylVar, decay, at})`: **silindir
+  silindir motor**. `theta(t)` krank açısı (derece); her silindir `θ ≡ fire[k] (mod 720)` olduğunda ateşler, böylece görüntüdeki
+  pistonla aynı anda patlar. Zincir: egzoz üfleme darbesi → egzoz borusu dalga kılavuzu (açık uç ters yansıma, c/4L
+  rezonansları; `pipe` m) → susturucu (`muffler` Hz alçak geçiren + Helmholtz) + blok çınlaması (`body`, `bang`), emme hışırtısı,
+  sübap tıkırtısı, dişli uğultusu. V8 homurtusu: `bank` ile darbeler iki egzoz sırasına düzensiz dağılır (çapraz krank).
+  Yol sahnesinde `thetaFromRps(len, t => dev/sn)` ile tümlenir. `normRms(sig, dB)` motorları aynı düzeye getirir.
+- `steamChuff(len, anlar)`, `squeal(len, t => miktar)` (lastik), `eMotor(len, t => Hz, {poles, pwm, level})`, `blip(f, sn)`.
+- `engine(len, fire, load, {body, tone, noise, thump, decay, uneven, pattern})`: eski, basit ateşleme darbesi dizisi; `fire(t)` Hz.
   Silindir/devir → ateşleme: dört zamanlıda `rpm/60 × silindir/2`. V8 homurtusu için `pattern` ile düzensiz aralık.
   `roadNoise(len, hız, 'asfalt'|'toprak'|'cakil')`.
 - Zamanlama filmle aynı olmalı: film betiği bölüm verisini `export` eder (`otomobil.js`: `CHAPTERS, INTRO, CH, FPS`),
   ses betiği aynı hız eğrisinden devir hesaplar.
+- **Anlatım ve kurgu** (`films/otomobil_*`): anlatım metni `otomobil_anlatim.mjs` → ElevenLabs kayıtları `films/ses/anlatim/*.mp3`
+  + sözcük zamanları `zaman.json` (`tools/ses/zaman.py` → `otomobil_zaman.js`). `otomobil_kurgu.js` mekanizma bölümünün
+  süresini kaydın süresinden hesaplar ve `EDIT` (yol/mekanizma parçaları), `NARRATION` (kayıtların kurgudaki yeri) verir.
+  Etiketler ve olaylar sözcüğe bağlanır (`cs('frenlenince')`). Mekanizma zaman çizelgesi (krank açıları, ABS çevrimi)
+  `otomobil_mekzaman.js` içindedir; görüntü ve ses aynı fonksiyonu kullanır. Ses betiği yol sesini yol filmi zamanında
+  üretip kurguya keser, müzik kurgu zamanında kesintisizdir, anlatım sırasında müzik −10 dB, efekt −5 dB kısılır
+  (`SES_RAPOR=1` her kayıt için anlatım/arka plan farkını yazar; ≈12–20 dB iyi).
+  Render ve birleştirme: `tools/ses/kurgu.mjs render --dir parca` (her `EDIT` girdisi bir parça, `.ok` ile kaldığı yerden
+  sürer), sonra `kurgu.mjs birlestir --dir parca --ses ses.wav -o films/otomobil.mp4`.
+- Mekanizma kiti `films/lib/mekanizma.js`: `kit(api, kök)` → `cyl/box/sphere/torus/cone/bar`, `rod().set(a,b)`, `spinner(p, eksen).spin(rad)`,
+  `gear({teeth, r, w, internal})`, `bevel`, `chain(yol).update(s)`, `beltPath`, `flow(noktalar).update(s, {fill, scale})` (ışıyan
+  akış noktaları), `glowBall`, `dots`, `merge`, `engine({c, ax, up, cyl, r, l, bore})` (sıra/V motor; çevrim evresine göre
+  sıcak/soğuk ışıma ve kıvılcım). `planet(ws, wr, Zs, Zr)` planet dişli hızları.
 - Dinlemeden denetim: `ffmpeg -i ses.wav -lavfi showspectrumpic=…` spektrogramı ve bant enerjisi tablosu (alçak uğultu,
   aşırı tıslama), `-af ebur128` ile bütünleşik ses yüksekliği (≈ −14 LUFS).

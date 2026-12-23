@@ -23,6 +23,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   saç telleri, giysi, kırpma/sakkad/göz-baş eşgüdümü, ifade şekilleri. Test: `films/gercek_test.js` (12 kare).
 - `films/otomobil.js`: **belgesel**. 1769–2030 arası 10 otomobil (`tools/araba/` SDF araç üretimi, `lib/araba.js`
   sürüş). Zaman yolu, dönem donatıları, yandan kayan bilgi paneli (`title({panel: true, year, lines})`).
+  Her bölümün ardından `films/otomobil_mekanizma.js`: aracın nasıl çalıştığı (röntgen gövde, `lib/mekanizma.js`, 3B etiketler,
+  Türkçe anlatım). Kurgu `otomobil_kurgu.js`, ses `otomobil_ses.mjs`, birleştirme `tools/ses/kurgu.mjs` (BETIK.md › Ses).
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
@@ -199,6 +201,11 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Var olan bir test dosyasını kopyalayıp yenisini yazarken adını değiştirin (`insan_test.js` insan.js'in testidir).
 - Ses üreteçlerinde gövde darbesini rezonansın yarı frekansında üretmeyin (≈35 Hz): dinlenmeyen alt bas tepe payını yer,
   karışım boğulur. Ana karışıma 35 Hz alçak kesen koyun; sonucu bant enerjisi tablosuyla ölçün.
+- Röntgen (yarı saydam) gövdeli mekanizma sahnesinde parlak gök ve ışıyan zemin her şeyi süt gibi yapar: koyu stüdyo
+  (dünya gücü ≈0,4, gök parıltısı yok), gövde opaklığı ≈0,085, ışımalar ≤2. Tekerlekleri de yarı saydam yapın, yoksa düzeneği örter.
+- Görüntü ve ses aynı zaman çizelgesini paylaşmalı (`otomobil_mekzaman.js`): olayı iki yerde ayrı ayrı yazmak kaymaya yol açar.
+  Ses dinlenemediği için piston ateşlemesi krank açısından türetilir (`motor(theta)`), devirden değil.
+- Etiketler anlatımdaki sözcüğe bağlanır; çok etiket aynı anda kalırsa üst üste biner: her etikete `end` verin.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri

@@ -9,27 +9,9 @@ import { loadCar, addCar } from './lib/araba.js';
 import { kit, MATS, glowMat, planet, mj } from './lib/mekanizma.js';
 import { FPS, N, ZAMAN, mekStart, mekLen, MEK_END, MEK_PRE } from './otomobil_kurgu.js';
 import { CHAPTERS } from './otomobil.js';
+import { sched, D2R, clamp, lerp, ramp, sm, integ } from './otomobil_mekzaman.js';
 
 const SP = 40;                                   // bölümler arası x aralığı (m)
-const D2R = Math.PI / 180;
-const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-const lerp = (a, b, t) => a + (b - a) * t;
-const ramp = (t, a, b) => clamp((t - a) / (b - a));
-const sm = (t, a, b) => mj(ramp(t, a, b));
-/** Hız eğrisinin (rad/sn) integrali: anahtarlar [[t, ω], …] arası doğrusal → açı */
-const integ = (keys) => t => {
-  let a = 0;
-  for (let k = 0; k < keys.length; k++) {
-    const [t0, w0] = keys[k], [t1, w1] = keys[k + 1] || [Infinity, w0];
-    if (t <= t0) break;
-    const te = Math.min(t, t1);
-    const we = t1 === Infinity ? w0 : w0 + (w1 - w0) * (te - t0) / (t1 - t0);
-    a += (w0 + we) / 2 * (te - t0);
-    if (t < t1) break;
-  }
-  if (t < keys[0][0]) a = keys[0][1] * (t - keys[0][0]);
-  return a;
-};
 
 export default async function mekanizma(api) {
   api.clear();
@@ -75,7 +57,7 @@ export default async function mekanizma(api) {
         if (w.front) w.pivot.rotation.z = (w.flip ? Math.PI : 0) + steer;
       }
     };
-    const c = { api, K, car, A, X, W, f0, f1, cs, fr, tn, label, shot, wheels, ch, i };
+    const c = { api, K, car, A, X, W, f0, f1, cs, fr, tn, label, shot, wheels, ch, i, S: sched(i) };
     const update = SCENES[i](c);
 
     api.cut(f0, cam);
@@ -155,15 +137,7 @@ const SCENES = [
     const pawls = cylY.map(() => K.rod(0.018, 'brass'));
     K.bar([AX[0], -0.3, AX[2]], [AX[0], 0.3, AX[2]], 0.03, 'iron');
 
-    const T = 1.15;                                       // bir vuruş süresi
-    const tStart = cs('buhar') + 0.2, tStop = cs('basınç') + 0.6;
-    const strokes = t => {                                // vuruş sayısı (sürekli), sonda yavaşlayıp durur
-      if (t < tStart) return 0;
-      const n = (Math.min(t, tStop) - tStart) / T;
-      if (t <= tStop) return n;
-      const k = Math.min(1, (t - tStop) / 1.6);           // 1,6 sn'de yarım vuruşla durur
-      return n + 0.5 * (1 - (1 - k) ** 2);
-    };
+    const { strokes, pres: presOf, tStop } = c.S;
     label([2.42, 0.1, 1.5], 'Bakır kazan', cs('bakır'), { dx: 0.14, dy: -0.1 });
     label([2.42, 0, 0.62], 'Ateş', cs('kaynar') - 0.3, { dx: 0.12, dy: 0.06 });
     label([cx, -0.3, 1.25], 'Buhar silindirleri', cs('silindire'), { dx: -0.16, dy: -0.12 });
@@ -185,7 +159,7 @@ const SCENES = [
       for (const s of ratchet) s.spin(wa);
       const p = 0.5 + 0.5 * Math.sin(t * 9.1) * 0.3 + 0.2 * Math.sin(t * 23.7);
       fire.set(0.75 + 0.25 * p, [1, 1, 0.8 + 0.2 * p]); fire2.set(0.7 + 0.3 * Math.sin(t * 17.3));
-      const pres = t < tStop - 0.5 ? 1 : 1 - 0.75 * sm(t, tStop - 0.5, tStop + 1.2);
+      const pres = presOf(t);
       needle.spin((-60 + 120 * pres) * D2R);
       parts.forEach((P, j) => {
         // j = 0 çift vuruşlarda iner, 1 tek vuruşlarda; iniş: buhar dolu
@@ -240,14 +214,7 @@ const SCENES = [
     const fIn = K.flow([[-0.42, -0.2, 0.8], [-0.45, -0.1, 0.72], [head[0] + 0.01, -0.04, 0.7]], { n: 10, r: 0.012, color: '#4aa3ff', strength: 2 });
     const fEx = K.flow([[head[0] + 0.01, 0.04, 0.7], [-0.45, 0.12, 0.72], [-0.3, 0.3, 0.42], [-0.15, 0.32, 0.3]], { n: 14, r: 0.014, color: '#ffae6a', strength: 1.2 });
     // çevrim açısı: anlatımla eşlenmiş yavaş tek çevrim, sonra çalışma hızı
-    const tI = cs('piston'), tIe = cs('yukarı') - 0.05, tCe = cs('bir') - 0.1, tSp = cs('ateşler') + 0.15, tPe = cs('son') - 0.1, tE0 = cs('egzoz') - 0.4, tEe = cs('yatay') - 0.2;
-    const keys = [[0, 360], [tI, 360], [tIe, 540], [tCe, 715], [tSp, 720], [tPe, 900], [tE0, 900], [tEe, 1080]];
-    const run = integ([[tEe, 0], [tEe + 1.2, 2 * Math.PI * 1.6], [99, 2 * Math.PI * 1.6]]);
-    const cyc = t => {
-      if (t >= tEe) return 1080 + run(t) / D2R;
-      for (let k = 0; k < keys.length - 1; k++) if (t < keys[k + 1][0]) return lerp(keys[k][1], keys[k + 1][1], mj((t - keys[k][0]) / (keys[k + 1][0] - keys[k][0])));
-      return keys[keys.length - 1][1];
-    };
+    const { tI, tIe, tCe, tPe, tE0, tEe, theta: cyc } = c.S;
     const hx = head[0] - 0.02;
     label([-0.8, 0, 0.73], 'Silindir', -0.5, { dx: -0.1, dy: -0.12, end: tI - 0.2 });
     const st = [['1 · Emme', 'yakıt + hava içeri', tI, tIe], ['2 · Sıkıştırma', 'karışım sıkışır', tIe, tCe + 0.3], ['3 · Ateşleme', 'kıvılcım, patlama', tCe + 0.3, tPe], ['4 · Egzoz', 'yanmış gaz dışarı', tE0 - 0.2, tEe]];
@@ -306,9 +273,8 @@ const SCENES = [
     label([PG[0], -0.05, 0.66], 'Güneş dişlisi', cs('güneş'), { dx: -0.12, dy: -0.12 });
     label([PG[0], -0.03, 0.66 + 0.115], 'Uydu dişliler', cs('uydu'), { dx: 0.08, dy: -0.16 });
     label([PG[0], -0.08, 0.66 - 0.205], 'Kampana + fren bandı', cs('kampana'), { dx: 0.1, dy: 0.12 });
-    const tB = cs('frenlenince');
-    const ws = integ([[0, 0], [0.4, 2 * Math.PI * 0.55], [cs('krank') - 0.2, 2 * Math.PI * 0.55], [cs('krank') + 0.6, 2 * Math.PI * 1.6], [99, 2 * Math.PI * 1.6]]);
-    const wsR = t => (t < 0.4 ? 0 : t < cs('krank') - 0.2 ? 0.55 : t < cs('krank') + 0.6 ? lerp(0.55, 1.6, (t - cs('krank') + 0.2) / 0.8) : 1.6) * 2 * Math.PI;
+    const tB = c.S.tB;
+    const { ws, w: wsR } = c.S;
     let ang = { t: -9, s: 0, r: 0, c: 0, p: 0 };
     shot([
       [-1.0, [2.9, -2.4, 1.8], [1.15, 0, 0.8]],
@@ -380,7 +346,7 @@ const SCENES = [
       return K.flow(P, { n: 18, r: 0.013, color: '#ffb347', strength: 2.2 });
     });
     const drums = wpos.map(([x, y, z]) => { K.cyl(0.19, 0.07, 'iron', { axis: 'y', p: [x, y - Math.sign(y) * 0.14, z] }); return K.torus(0.19, 0.018, glowMat('#ff5a2a', 2), { axis: 'y', p: [x, y - Math.sign(y) * 0.14, z], cast: false }); });
-    const tA = cs('fren') - 0.4;
+    const tA = c.S.tA;
     label([2.3, -0.1, 0.72], 'Yuvarlak burun', cs('yuvarlak'), { dx: 0.1, dy: -0.14, end: tA });
     label([-2.4, -0.1, 0.85], 'Sivrilen kuyruk', cs('sivrilen'), { dx: -0.1, dy: -0.14, end: tA });
     label([MC[0], MC[1], MC[2] + 0.1], 'Ana silindir', cs('pedalına'), { dx: 0.1, dy: -0.12 });
@@ -393,8 +359,7 @@ const SCENES = [
       [cs('borular'), [1.6, -4.2, 3.3], [0.1, 0, 0.3]],
       [tn(c.f1) + 0.2, [1.0, -4.4, 3.5], [0, 0, 0.3]],
     ]);
-    const tStop = cs('basınca') + 0.2;
-    const vel = integ([[0, 12], [tStop, 12], [tStop + 2.5, 0], [99, 0]]);
+    const vel = c.S.vel;
     return f => {
       const t = tn(f), af = 1 - sm(t, tA - 0.6, tA + 0.4);
       flows.forEach((F, k) => F.update(t * 6 + k * 0.37, { scale: af }));
@@ -454,8 +419,7 @@ const SCENES = [
     label([carb[0], -0.18, carb[2] + 0.1], 'Karbüratör', cs('karbüratör'), { dx: -0.1, dy: -0.1 });
     label([1.6, 0.18, 0.95], 'Emme manifoldu', cs('manifold'), { dx: 0.1, dy: -0.1 });
     label([0.2, -0.3, 0.28], 'Egzoz', cs('homurtu'), { dx: -0.08, dy: 0.1, end: cs('karbüratör') });
-    const tS = cs('her') - 0.2, tF = cs('güç') + 0.4;
-    const om = integ([[0, 2 * Math.PI * 1.4], [tS - 0.3, 2 * Math.PI * 1.4], [tS + 0.3, 2 * Math.PI * 0.32], [tF, 2 * Math.PI * 0.32], [tF + 0.8, 2 * Math.PI * 2.2], [99, 2 * Math.PI * 2.2]]);
+    const om = c.S.om;
     shot([
       [-1.0, [4.3, -2.9, 2.3], [1.45, 0, 0.72]],
       [cs('sekiz', 1) - 0.4, [3.5, -0.55, 1.05], [1.45, 0, 0.78]],
@@ -517,7 +481,7 @@ const SCENES = [
       [cs('kabin') + 0.3, [0.5, -4.2, 2.1], [-0.2, 0, 0.45]],
       [tn(c.f1) + 0.2, [0.1, -4.4, 2.2], [-0.3, 0, 0.45]],
     ]);
-    const om = integ([[0, 2 * Math.PI * 1.2], [99, 2 * Math.PI * 1.2]]);
+    const om = c.S.om;
     return f => {
       const t = tn(f), th = om(t);
       E.update(th / D2R);
@@ -526,7 +490,6 @@ const SCENES = [
       g3.spin(-th * 14 / 22); ringD.spin(wc); cage.spin(wc);
       // viraj: dış (sol, +y) teker hızlı. Fark açısı birikir.
       const turn = sm(t, cs('virajda') - 0.4, cs('virajda') + 0.6) * (1 - sm(t, cs('kardan') + 0.5, cs('kardan') + 1.5));
-      const dk = integ([[0, 0], [99, 0]]);
       c._d = (c._d ?? 0); if (c._t == null || t < c._t || t - c._t > 0.5) { c._d = 0; c._t = t; }
       c._d += 0.25 * turn * 2 * Math.PI * 1.2 * 14 / 22 * 12 / 40 * (t - c._t); c._t = t;
       const aL = wc + c._d, aR = wc - c._d;
@@ -585,18 +548,13 @@ const SCENES = [
       [cs('enjeksiyonu') + 0.4, [2.85, -0.95, 1.35], [1.8, 0.05, 0.72]],
       [tn(c.f1) + 0.2, [2.75, -0.85, 1.3], [1.8, 0.05, 0.72]],
     ]);
-    const tB = cs('kilitlenmek') - 0.3, tA0 = cs('valf') - 0.2, tA1 = cs('böylece') + 1.0;
+    const { tB, tA0, tA1, vCar: vOf, abs, om: omE } = c.S;
     let st = { t: -9, a: 0, car: 0 };
     return f => {
       const t = tn(f);
       if (t < st.t || t - st.t > 0.5) st = { t, a: 0, car: 0 };
       const dt = t - st.t; st.t = t;
-      const vCar = t < tB ? 10 : Math.max(2.5, 10 - (t - tB) * 0.9);
-      // tekerlek hızı: frenlemede kilitlenmeye yaklaşır, ABS çevrimi 2,5 Hz (ağır çekim)
-      let slip = 0, press = 0;
-      if (t >= tB && t < tA0) { const k = ramp(t, tB, tA0); slip = 0.85 * k; press = k; }
-      else if (t >= tA0 && t < tA1) { const ph = ((t - tA0) * 2.5) % 1; press = ph < 0.5 ? 1 : 0.15; slip = ph < 0.5 ? 0.55 * (ph / 0.5) + 0.1 : 0.65 * (1 - (ph - 0.5) / 0.5) + 0.1; }
-      else if (t >= tA1) { press = 0.35; slip = 0.08; }
+      const vCar = vOf(t), { slip, press } = abs(t);
       const vW = vCar * (1 - slip);
       st.a += vW / wf.R * dt; st.car += vCar / wf.R * dt;
       disc.spin(st.a); tone.spin(st.a);
@@ -608,7 +566,7 @@ const SCENES = [
       sLed.set(0.4 + 0.6 * ((Math.floor(st.a / (2 * Math.PI / 40)) % 2 + 2) % 2));
       sig.update(t * 1.5, { scale: sm(t, cs('frenlemede') - 0.2, cs('frenlemede') + 0.3) });
       const ein = sm(t, cs('yakıt') - 0.6, cs('yakıt'));
-      const th = integ([[0, 2 * Math.PI * 0.6], [99, 2 * Math.PI * 0.6]])(t);
+      const th = omE(t);
       E.update(th / D2R, { glow: ein });
       for (const k of E.cyl) { const q = k.q, on = q >= 380 && q < 470 ? Math.sin((q - 380) / 90 * Math.PI) : 0; k.spray.set(on * ein, [0.022, 0.022, 0.05]); }
     };
@@ -659,9 +617,7 @@ const SCENES = [
       [cs('frenlemede') + 0.4, [1.4, -4.0, 2.4], [0.1, 0, 0.45]],
       [tn(c.f1) + 0.2, [1.0, -4.5, 2.3], [0.25, 0, 0.45]],
     ]);
-    const t1 = cs('kalkışta') - 0.3, t2 = cs('devreye') - 0.4, t3 = cs('frenlemede') - 0.1;
-    const vCar = t => t < t1 ? 0 : t < t3 ? Math.min(14, (t - t1) * 2.6) : Math.max(0, Math.min(14, (t3 - t1) * 2.6) - (t - t3) * 2.4);
-    const eOn = t => sm(t, t2, t2 + 0.6) * (1 - sm(t, t3, t3 + 0.5));
+    const { t1, t3, vCar, eOn, carrier: carAng } = c.S;
     let st = { t: -9, r: 0, c: 0, s: 0, p: 0, w: 0 };
     return f => {
       const t = tn(f);
@@ -670,7 +626,7 @@ const SCENES = [
       const v = vCar(t), ww = v / 0.31, wr = ww * 4, wc = eOn(t) * 2 * Math.PI * 2.2;
       const ws = ((Zs + Zr) * wc - Zr * wr) / Zs;          // güneş = jeneratör
       const { wp } = planet(ws, wr, Zs, Zr);
-      st.r += wr * dt; st.c += wc * dt; st.s += ws * dt; st.p += wp * dt; st.w += ww * dt;
+      st.r += wr * dt; st.s += ws * dt; st.p += wp * dt; st.w += ww * dt; st.c = carAng(t);
       ring.spin(st.r); carrier.spin(st.c); sun.spin(st.s); for (const p of plan) p.spin(st.p);
       mg1.spin(st.s); mg2.spin(st.r); out.spin(-st.r * 0.5); eg.spin(st.c);
       E.update(st.c / D2R, { glow: eOn(t) });
@@ -732,7 +688,7 @@ const SCENES = [
       [cs('tek') - 0.2, [-2.7, -1.3, 1.3], [-1.42, 0.1, 0.36]],
       [tn(c.f1) + 0.2, [-1.2, -3.6, 1.6], [-0.8, 0, 0.35]],
     ]);
-    const om = integ([[0, 0], [cs('statordaki'), 0], [cs('statordaki') + 0.6, 2 * Math.PI * 0.4], [cs('tek') - 0.3, 2 * Math.PI * 0.4], [cs('tek') + 1.2, 2 * Math.PI * 3], [99, 2 * Math.PI * 3]]);
+    const om = c.S.om;
     return f => {
       const t = tn(f), th = om(t), on = sm(t, cs('statordaki') - 0.3, cs('statordaki') + 0.3);
       cellGlow.material.emissiveIntensity = 0.22 * sm(t, -0.2, 0.6) * (0.7 + 0.3 * Math.sin(t * 3)); cells.visible = true;
@@ -811,7 +767,7 @@ const SCENES = [
     const seen = new Float32Array(P.length).fill(-99);
     const tL = cs('tavandaki') - 0.3;
     return f => {
-      const t = tn(f), sw = t * 2 * Math.PI * 0.9;
+      const t = tn(f), sw = t * 2 * Math.PI * c.S.lidarHz;
       lid.spin(sw);
       const lon = sm(t, tL, tL + 0.4) * (1 - 0.6 * sm(t, cs('yapay') - 0.2, cs('yapay') + 0.5));
       for (const b of beams) b.visible = lon > 0.02;

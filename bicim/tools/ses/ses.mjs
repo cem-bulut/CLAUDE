@@ -252,3 +252,126 @@ export function pad(freqs, sec, { attack = 1.5, release = 2.0, bright = 900, see
 }
 
 export const midi = m => 440 * Math.pow(2, (m - 69) / 12);
+
+/* ============================== Fiziksel esinli motor modeli ============================== */
+/**
+ * Silindir silindir motor sesi. Krank açısı θ(t) (derece) verilir; her silindir θ ≡ fire[k] (mod 720) olduğunda
+ * ateşler. Ses zinciri: egzoz üfleme darbesi (yük ve silindir farkıyla) → egzoz borusu dalga kılavuzu (ters işaretli
+ * açık uç yansıması: c/4L tek katlı rezonanslar) → susturucu (alçak geçiren + Helmholtz bandı) + motor bloğu
+ * çınlaması; emme hışırtısı (emme zamanında, gazla), sübap tıkırtısı (kam), dişli uğultusu.
+ *
+ * opt: fire [derece], bank [her ateşleme hangi egzoz sırasına: V8 çapraz krankta homurtu buradan çıkar],
+ *      pipe [m] (sıra başına), muffler Hz, body Hz (blok), bang 0..1 (düşük devirde patlama gövdesi),
+ *      intake, tick, whine, rough (darbe düzensizliği), cylVar (silindirler arası fark), decay (darbe sn, devirle kısalır),
+ *      gas (egzoz gazı ses hızı m/s), seed
+ */
+export function motor(len, theta, load = () => 0.5, opt = {}) {
+  const { fire = [0], bank = null, pipe = [1.2], muffler = 900, body = 160, bang = 0.4, intake = 0.25, tick = 0.15, whine = 0.03,
+    rough = 0.12, cylVar = 0.12, decay = 0.02, gas = 480, refl = -0.62, seed = 17, at = 0 } = opt;
+  const r = rng(seed), o = new Float32Array(len), nb = Math.max(1, ...((bank || [0]).map(b => b + 1)));
+  const cylAmp = fire.map(() => 1 + (r() * 2 - 1) * cylVar), cylTone = fire.map(() => 0.85 + r() * 0.3);
+  // her egzoz sırası: dalga kılavuzu + sönüm
+  const pipes = Array.from({ length: nb }, (_, b) => {
+    const L = pipe[b % pipe.length], D = Math.max(8, Math.round(2 * L / gas * SR));
+    return { D, buf: new Float32Array(D), k: 0, lp: 0, env: 0, amp: 0, tone: 1 };
+  });
+  const muf = new Biquad('lp', muffler, 0.9), helm = new Biquad('bp', muffler * 0.35, 3), blk = new Biquad('bp', body, 6);
+  const inF = new Biquad('bp', 1400, 1.2), tkF = new Biquad('bp', 5200, 4), dc = new Biquad('hp', 28, 0.7), dc2 = new Biquad('hp', 28, 0.7);
+  let prev = theta(at), inEnv = 0, tkEnv = 0, blkEnv = 0, gearPh = 0, rpsS = 0;
+  const lpk = 0.35;                                       // boru sönümü (yansımada yüksek frekans kaybı)
+  for (let i = 0; i < len; i++) {
+    const t = at + i / SR, th = theta(t), L = clamp(load(t), 0, 1);
+    const dth = th - prev, rps = Math.abs(dth) * SR / 360; rpsS += (rps - rpsS) * 0.001;
+    // olaylar: ateşleme, emme (ateşlemeden 360° sonra), sübap (her 180°'de bir kam)
+    if (dth > 0) for (let k = 0; k < fire.length; k++) {
+      const c0 = ((prev - fire[k]) % 720 + 720) % 720, c1 = c0 + dth;
+      if (c1 >= 720) {                                   // ateşleme: θ ≡ fire[k]
+        const p = pipes[bank ? bank[k] : 0];
+        p.env = 1; p.amp = cylAmp[k] * (1 + (r() * 2 - 1) * rough) * (0.35 + 0.65 * L); p.tone = cylTone[k];
+        blkEnv = Math.max(blkEnv, p.amp);
+      }
+      if (c0 < 360 && c1 >= 360) inEnv = Math.max(inEnv, 0.6 + 0.4 * L);
+      for (const v of [170, 530]) if (c0 < v && c1 >= v) tkEnv = 0.5 + 0.5 * r();
+    }
+    prev = th;
+    // darbe süresi devirle kısalır (yüksek devirde darbeler birbirine karışır)
+    const dec = Math.exp(-1 / (Math.max(0.004, Math.min(decay, 0.6 / Math.max(1, rpsS * fire.length))) * SR));
+    let ex = 0;
+    for (const p of pipes) {
+      const w = r() * 2 - 1;
+      const src = p.env * p.amp * (0.75 + 0.5 * w * p.tone * 0.6);   // basınç darbesi + türbülans
+      p.env *= dec;
+      const y = p.buf[p.k]; p.lp += (y - p.lp) * (1 - lpk);
+      const out = src + refl * p.lp;
+      p.buf[p.k] = out; p.k = (p.k + 1) % p.D;
+      ex += out;
+    }
+    let s = muf.tick(ex) * 0.8 + helm.tick(ex) * 1.2;
+    // blok çınlaması: düşük devirde patlamanın "gümlemesi"
+    blkEnv *= 0.9992; s += blk.tick((r() * 2 - 1) * blkEnv * blkEnv) * bang * 2.2;
+    // emme hışırtısı ve sübap tıkırtısı
+    inEnv *= 0.9993; s += inF.tick((r() * 2 - 1) * inEnv) * intake * 0.5 * L;
+    tkEnv *= 0.985; s += tkF.tick((r() * 2 - 1) * tkEnv) * tick * 0.6;
+    // zamanlama dişlisi uğultusu: krank frekansının 24 katı
+    gearPh += rpsS * 24 / SR; s += Math.sin(2 * Math.PI * gearPh) * whine * Math.min(1, rpsS / 10);
+    o[i] = dc2.tick(dc.tick(s));
+  }
+  return o;
+}
+
+/** Devir (dev/sn) eğrisinden krank açısı fonksiyonu (sayısal tümlev, örnek aralığında tablo) */
+export function thetaFromRps(len, rps, at = 0) {
+  const step = 32, tab = new Float64Array(Math.ceil(len / step) + 2); let a = 0;
+  for (let j = 1; j < tab.length; j++) { a += 360 * rps(at + (j - 0.5) * step / SR) * step / SR; tab[j] = a; }
+  return t => { const x = (t - at) * SR / step; if (x <= 0) return 0; const j = Math.min(tab.length - 2, Math.floor(x)); return tab[j] + (tab[j + 1] - tab[j]) * (x - j); };
+}
+
+/** Buhar puflaması: olay anlarında (sn) gürültü patlaması; strength(t) ile ölçeklenir */
+export function steamChuff(len, times, { strength = () => 1, seed = 61, f = 1100 } = {}) {
+  const r = rng(seed), o = new Float32Array(len), bp = new Biquad('bp', f, 0.9), lp = new Biquad('lp', 400, 0.7), hp = new Biquad('hp', 2600, 0.7);
+  const ev = times.map(t => Math.round(t * SR)).sort((a, b) => a - b); let e = 0, k = 0, att = 0;
+  for (let i = 0; i < len; i++) {
+    while (k < ev.length && ev[k] <= i) { att = 1; k++; }
+    if (att > 0) { e += (1 - e) * 0.004; if (e > 0.97) att = 0; }
+    e *= 0.99975;
+    const w = r() * 2 - 1, g = strength(i / SR);
+    o[i] = (bp.tick(w) * 0.9 + lp.tick(w) * 1.4 * e + hp.tick(w) * 0.12) * e * g;
+  }
+  return o;
+}
+
+/** Lastik ciyaklaması: amt(t) 0..1; dar bant gürültü + hafif frekans kayması */
+export function squeal(len, amt, { f = 1050, seed = 71 } = {}) {
+  const r = rng(seed), o = new Float32Array(len), b1 = new Biquad('bp', f, 14), b2 = new Biquad('bp', f * 2.03, 10), b3 = new Biquad('bp', f * 0.5, 4);
+  for (let i = 0; i < len; i++) {
+    if ((i & 255) === 0) { const t = i / SR, m = 1 + 0.035 * Math.sin(t * 7.3) + 0.02 * Math.sin(t * 17.1); b1.set(f * m); b2.set(f * 2.03 * m); }
+    const w = r() * 2 - 1, a = amt(i / SR);
+    o[i] = a * (b1.tick(w) * 3 + b2.tick(w) * 1.2 + b3.tick(w) * 0.6);
+  }
+  return o;
+}
+
+/** Elektrik motoru: rotor frekansı (Hz) eğrisi → kutup harmonikleri + evirici PWM ıslığı */
+export function eMotor(len, fHz, { poles = 4, pwm = 7800, level = () => 1, at = 0 } = {}) {
+  const o = new Float32Array(len); let p1 = 0, p2 = 0, p3 = 0, ps = 0;
+  for (let i = 0; i < len; i++) {
+    const t = at + i / SR, f = fHz(t), a = level(t);
+    p1 += f * poles / SR; p2 += f * poles * 3 / SR; p3 += f * poles * 6.5 / SR; ps += (pwm + 30 * Math.sin(t * 3)) / SR;
+    const k = Math.min(1, f / 15);
+    o[i] = a * (Math.sin(2 * Math.PI * p1) * (0.4 + 0.6 * k) + 0.35 * Math.sin(2 * Math.PI * p2) * k + 0.12 * Math.sin(2 * Math.PI * p3) * k + 0.05 * Math.sin(2 * Math.PI * ps));
+  }
+  return o;
+}
+
+/** Kısa sinüs bip: [f Hz, süre sn]; hafif alçalan */
+export function blip(f, sec, { drop = 0.04 } = {}) {
+  const L = n(sec), o = new Float32Array(L); let p = 0;
+  for (let i = 0; i < L; i++) { const u = i / L; p += f * (1 - drop * u) / SR; o[i] = Math.sin(2 * Math.PI * p) * Math.min(1, i / 120) * Math.pow(1 - u, 2); }
+  return o;
+}
+
+/** RMS'i hedefe (dBFS) getir (sessiz bölümleri saymadan) */
+export function normRms(sig, db = -20) {
+  let s = 0, c = 0; for (let i = 0; i < sig.length; i++) { const v = sig[i] * sig[i]; if (v > 1e-8) { s += v; c++; } }
+  if (!c) return sig; const g = dbToGain(db) / Math.sqrt(s / c); for (let i = 0; i < sig.length; i++) sig[i] *= g; return sig;
+}
