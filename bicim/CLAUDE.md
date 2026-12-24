@@ -206,6 +206,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Görüntü ve ses aynı zaman çizelgesini paylaşmalı (`otomobil_mekzaman.js`): olayı iki yerde ayrı ayrı yazmak kaymaya yol açar.
   Ses dinlenemediği için piston ateşlemesi krank açısından türetilir (`motor(theta)`), devirden değil.
 - Etiketler anlatımdaki sözcüğe bağlanır; çok etiket aynı anda kalırsa üst üste biner: her etikete `end` verin.
+- GitHub tek dosyada 100 MB sınırı koyar: 5 dakikalık 1080p crf 19 ≈ 250 MB. Depoya girecek kopyayı `-crf 25 -maxrate 2200k`
+  ile (≈ 85 MB) yeniden kodlayın, yüksek kaliteli kopyayı ayrı tutun.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri
