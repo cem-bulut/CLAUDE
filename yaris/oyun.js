@@ -5,9 +5,9 @@ const RENKLER = [['Mercan', '#ef4a32'], ['Turkuaz', '#12a7b5'], ['Hardal', '#f0b
 const ZOR = [['Rahat', .84], ['Dengeli', .92], ['Çetin', 1.0]];
 const RAKIP = ['Poyraz', 'Tilki', 'Şimşek', 'Karaca', 'Lodos'];
 const oku = (k, v) => { try { return JSON.parse(localStorage.getItem('ralli-' + k)) ?? v; } catch { return v; } }, yaz = (k, v) => { try { localStorage.setItem('ralli-' + k, JSON.stringify(v)); } catch {} };
-const ayar = Object.assign({ pist: 0, zor: 1, renk: 0, kam: 0, kab: 1 }, oku('ayar', {}));
+const ayar = Object.assign({ pist: 0, zor: 1, renk: 0, kam: 0, kab: 1, par: 1 }, oku('ayar', {}));
 ayar.pist = kis(ayar.pist | 0, 0, PISTLER.length - 1); ayar.zor = kis(ayar.zor | 0, 0, 2); ayar.renk = kis(ayar.renk | 0, 0, 5); ayar.kam = kis(ayar.kam | 0, 0, 2);
-kabartmaAcik = !!ayar.kab;
+kabartmaAcik = !!ayar.kab; puruzAcik = !!ayar.par;
 const pistler = PISTLER.map(pistKur), sureYaz = t => { const h = Math.round(t * 100); return `${h / 6000 | 0}:${String((h / 100 | 0) % 60).padStart(2, '0')}.${String(h % 100).padStart(2, '0')}`; };
 const azHareket = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -54,7 +54,7 @@ addEventListener('keydown', e => {
   if (durum === 'bitti' || dura) { if (dura && (e.code === 'KeyP' || e.code === 'Escape')) duraklat(false); return; }
   const h = HARITA[e.code]; if (h) { tus[h] = 1; e.preventDefault(); }
   if (e.repeat) return;
-  if (e.code === 'KeyC') { ayar.kam = (ayar.kam + 1) % 3; yaz('ayar', ayar); } if (e.code === 'KeyR') yolaDon(); if (e.code === 'KeyB') { kabAyar(!ayar.kab); not(ayar.kab ? 'Kabartma açık' : 'Kabartma kapalı', 900); } if (e.code === 'KeyP' || e.code === 'Escape') duraklat(true);
+  if (e.code === 'KeyC') { ayar.kam = (ayar.kam + 1) % 3; yaz('ayar', ayar); } if (e.code === 'KeyR') yolaDon(); if (e.code === 'KeyB') { yuzey('kab'); not(ayar.kab ? 'Kabartma açık' : 'Kabartma kapalı', 900); } if (e.code === 'KeyV') { yuzey('par'); not(ayar.par ? 'Parlaklık haritası açık' : 'Parlaklık haritası kapalı', 900); } if (e.code === 'KeyP' || e.code === 'Escape') duraklat(true);
 });
 addEventListener('keyup', e => { const h = HARITA[e.code]; if (h) tus[h] = 0; });
 const birak = () => { for (const k in tus) tus[k] = 0; for (const k in dok) dok[k] = 0; document.querySelectorAll('.bas').forEach(b => b.classList.remove('bas')); };
@@ -93,17 +93,18 @@ function bitir() {
 }
 function listeCiz() { $('liste').innerHTML = sirala().map(c => `<li class="${c.ben ? 'ben' : ''}"><span>${c.sira}</span><i style="background:${c.renk}"></i><span>${c.ad}</span><span>${c.bitis ? sureYaz(c.bitis) : 'yolda'}</span></li>`).join(''); }
 
-const kabAyar = a => { ayar.kab = a ? 1 : 0; yaz('ayar', ayar); kabartmaAyar(a, dunya.sahne); };
+const yuzey = a => { ayar[a] = ayar[a] ? 0 : 1; yaz('ayar', ayar); yuzeyAyar(!!ayar.kab, !!ayar.par, dunya.sahne); };
 /* ---------- Menü ---------- */
 const yolSvg = T => { const a = Math.min(...T.x), b = Math.max(...T.x), c = Math.min(...T.z), d = Math.max(...T.z), s = Math.min(58 / (b - a), 44 / (d - c)), ox = (66 - (b - a) * s) / 2, oz = (52 - (d - c) * s) / 2; let p = ''; for (let i = 0; i < T.n; i += 5) p += `${p ? 'L' : 'M'}${(ox + (T.x[i] - a) * s).toFixed(1)} ${(oz + (T.z[i] - c) * s).toFixed(1)}`; return `<svg viewBox="0 0 66 52" aria-hidden="true"><path d="${p}Z"/></svg>`; };
 function menuCiz() {
   $('pistler').innerHTML = PISTLER.map((p, i) => { const r = oku('rekor-' + p.id, {}); return `<button data-i="${i}" aria-pressed="${i === ayar.pist}">${yolSvg(pistler[i])}<span><b>${p.ad}</b><small>${p.alt}</small><small>${(pistler[i].L / 1000).toFixed(1).replace('.', ',')} km${r.tur ? `, tur rekorun ${sureYaz(r.tur)}` : ''}</small></span></button>`; }).join('');
   $('zor').innerHTML = ZOR.map((z, i) => `<button data-i="${i}" aria-pressed="${i === ayar.zor}">${z[0]}</button>`).join('');
-  $('kab').innerHTML = ['Kapalı', 'Açık'].map((z, i) => `<button data-i="${i}" aria-pressed="${i === ayar.kab}">${z}</button>`).join('');
+  $('kab').innerHTML = [['kab', 'Kabartma'], ['par', 'Parlaklık ve kir']].map(([k, z]) => `<button data-k="${k}" aria-pressed="${!!ayar[k]}">${z}</button>`).join('');
   $('renk').innerHTML = RENKLER.map((r, i) => `<button data-i="${i}" aria-pressed="${i === ayar.renk}" style="--r:${r[1]}" aria-label="${r[0]}"></button>`).join('');
 }
-for (const k of ['pistler', 'zor', 'renk', 'kab']) $(k).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const a = k === 'pistler' ? 'pist' : k, i = +b.dataset.i; if (ayar[a] === i) return; ayar[a] = i; yaz('ayar', ayar); menuCiz(); $(k).children[i].focus({ preventScroll: true });
-  if (a === 'kab') kabAyar(!!i); if (a === 'renk') { ben.renk = RENKLER[i][1]; ben.m.boya.color.set(ben.renk); } if (a === 'pist') menuAc(); });
+for (const k of ['pistler', 'zor', 'renk']) $(k).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const a = k === 'pistler' ? 'pist' : k, i = +b.dataset.i; if (ayar[a] === i) return; ayar[a] = i; yaz('ayar', ayar); menuCiz(); $(k).children[i].focus({ preventScroll: true });
+  if (a === 'renk') { ben.renk = RENKLER[i][1]; ben.m.boya.color.set(ben.renk); } if (a === 'pist') menuAc(); });
+$('kab').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.k; yuzey(k); menuCiz(); $('kab').querySelector(`[data-k=${k}]`).focus({ preventScroll: true }); });
 $('basla').onclick = $('tekrar').onclick = $('bastan').onclick = basla; $('menuye').onclick = $('cik').onclick = menuAc; $('devam').onclick = () => duraklat(false); $('bdur').onclick = () => duraklat(true);
 $('sonraki').onclick = () => { ayar.pist = (ayar.pist + 1) % PISTLER.length; yaz('ayar', ayar); basla(); };
 const sesYaz = () => $('bses').textContent = Ses.acik ? 'Ses açık' : 'Ses kapalı'; $('bses').onclick = e => { Ses.degistir(); sesYaz(); e.currentTarget.blur(); }; sesYaz();
@@ -149,6 +150,7 @@ function gorsel(dt) {
     m.g.position.set(c.x, c.gy + rahat, c.z); m.g.rotation.set(-Math.atan(c.egim) * (s * c.tx + k * c.tz), c.h, 0);
     c.yat = (c.yat || 0) + (kis(c.don * v * .0022 + c.kayma * -.12, -.12, .12) - (c.yat || 0)) * Math.min(1, dt * 7); c.dal = (c.dal || 0) + ((c.fren ? .045 : c.nos || c.itis > 0 ? -.05 : -.012) - (c.dal || 0)) * Math.min(1, dt * 6); m.kasa.rotation.set(c.dal, 0, c.yat);
     m.tek.forEach((t, i) => { t.rotation.y = i < 2 ? -c.don * .42 - (c.drift ? c.kayma * .9 : 0) : 0; t.children[0].rotation.x += c.sp / .36 * dt; });
+    if (c.disari && v > 8 && !dura) m.boya._kir.value = Math.min(.75, m.boya._kir.value + dt * .09); // yol dışında kirlenir
     m.stop.emissiveIntensity = c.fren ? 3.2 : .7; m.alev.visible = (c.nos || c.itis > 0) && durum !== 'sayim'; if (m.alev.visible) { m.alev.scale.set(1, 1, .7 + Math.random() * .7); }
     if (dura || durum === 'sayim') { c.izL = null; continue; }
     // arka tekerlekler: iz, duman, toz

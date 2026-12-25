@@ -7,7 +7,7 @@ Tarayıcıda çalışan 3B arcade yarış oyunu. `index.html` dosyasını çift 
 | `pist.js` | Pist verisi, araç fiziği, çarpışma, yapay zekâ (grafikten bağımsız) |
 | `dunya.js` | Gökyüzü, arazi, yol, dekor, araç modeli, parçacıklar |
 | `gurultu.js` | Tohumlu Perlin, fBm, sırtlı gürültü, alan bükme ve dikişsiz doku |
-| `kabartma.js` | Yükseklikten normal haritası üretimi; asfalt, bariyer, bordür, bina, kaporta |
+| `kabartma.js` | Normal ve pürüzlülük haritası üretimi; asfalt, bariyer, bordür, bina, kaporta |
 | `ses.js` | WebAudio ile sentezlenen motor, efekt ve 9/8'lik müzik |
 | `oyun.js` | Oyun döngüsü, girdiler, kamera, gösterge, menü |
 | `sinama.js` | `node sinama.js`: pist geometrisi, yarış akışı, gürültü ve normal haritası sınaması |

@@ -1,5 +1,5 @@
-// Normal haritaları: yükseklik verisinden eğim çıkarır ve malzemelere bağlar.
-let kabartmaAcik = true;
+// Normal ve pürüzlülük haritaları: üretir ve malzemelere bağlar.
+let kabartmaAcik = true, puruzAcik = true;
 
 // h: 0..1 yükseklik dizisi (tuval sırasıyla, satır 0 üstte). Kenarlar dikişsiz sarılır. Alfa kanalı yüksekliği taşır.
 function normalVeri(h, w, n, guc) {
@@ -12,20 +12,30 @@ function normalVeri(h, w, n, guc) {
   }
   return d;
 }
-// ciz(c, w, h) gri tonlu yükseklik çizer; ek(x, y) isteğe bağlı gürültü ekler
-function normalDoku(w, n, guc, ciz, ek) {
+// ciz(c, w, h) gri tonlu değer çizer; ek(x, y) isteğe bağlı gürültü ekler
+function griVeri(w, n, ciz, ek) {
   const c = document.createElement('canvas'); c.width = w; c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#808080'; g.fillRect(0, 0, w, n); ciz && ciz(g, w, n);
   const p = g.getImageData(0, 0, w, n).data, h = new Float32Array(w * n); for (let i = 0; i < h.length; i++) h[i] = p[i * 4] / 255 + (ek ? ek(i % w, i / w | 0) : 0);
   for (let i = 0; i < h.length; i++) h[i] = Math.min(1, Math.max(0, h[i]));
-  const t = new THREE.DataTexture(normalVeri(h, w, n, guc), w, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+  return h;
+}
+const normalDoku = (w, n, guc, ciz, ek) => veriDoku(normalVeri(griVeri(w, n, ciz, ek), w, n, guc), w, n);
+// Pürüzlülük: 0 ayna, 1 mat. three.js yeşil kanalı okur.
+const puruzDoku = (w, n, ciz, ek) => veriDoku(puruzVeri(griVeri(w, n, ciz, ek), w, n), w, n);
+function puruzVeri(h, w, n) { const d = new Uint8Array(w * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < w; x++) { const v = Math.round(h[y * w + x] * 255); d.set([v, v, v, 255], ((n - 1 - y) * w + x) * 4); } return d; }
+function veriDoku(veri, w, n) {
+  const t = new THREE.DataTexture(veri, w, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
 }
 function kabart(m, doku, guc = 1) { m._nm = doku; m.normalScale = new THREE.Vector2(guc, guc); kabartmaKur(m); return m; }
+// Harita mutlak pürüzlülük taşır (kat ile çarpılır); kapalıyken malzemenin kendi değeri geçerlidir
+function puruzlu(m, doku, kat = 1) { m._rm = doku; m._r0 = m.roughness; m._rk = kat; kabartmaKur(m); return m; }
 // Ayara göre haritayı ya da KABARTMA tanımını takıp çıkarır; kapalıyken örnekleme maliyeti de kalkar
 function kabartmaKur(m) {
   if (m._nm) m.normalMap = kabartmaAcik ? m._nm : null; if (m._kab) { if (kabartmaAcik) m.defines.KABARTMA = ''; else delete m.defines.KABARTMA; }
-  if (m._nm || m._kab) m.needsUpdate = true;
+  if (m._rm) { m.roughnessMap = puruzAcik ? m._rm : null; m.roughness = puruzAcik ? m._rk : m._r0; } if (m._kab) { if (puruzAcik) m.defines.PURUZ = ''; else delete m.defines.PURUZ; }
+  if (m._nm || m._kab || m._rm) m.needsUpdate = true;
 }
-function kabartmaAyar(acik, sahne) { kabartmaAcik = acik; sahne && sahne.traverse(q => q.material && [].concat(q.material).forEach(kabartmaKur)); }
+function yuzeyAyar(kab, par, sahne) { kabartmaAcik = kab; puruzAcik = par; sahne && sahne.traverse(q => q.material && [].concat(q.material).forEach(kabartmaKur)); }
 
 const gri = v => { v = Math.round(v * 255); return `rgb(${v},${v},${v})`; };
 const oluk = (g, w, yol, derin = .2) => { g.lineJoin = 'round'; for (const [k, v] of [[1, .5 - (.5 - derin) * .35], [.6, .5 - (.5 - derin) * .7], [.3, derin]]) { g.strokeStyle = gri(v); g.lineWidth = w * k; g.beginPath(); yol(g); g.stroke(); } };
@@ -46,7 +56,20 @@ const KABARTMA = {
   bina: (kat, sut, G) => normalDoku(sut * 48, kat * 48, 4, (g, w) => {
     for (let y = 0; y < kat; y++) { g.fillStyle = gri(.72); g.fillRect(0, y * 48 + 43, w, 5); // kat silmesi
       for (let x = 0; x < sut; x++) { const X = x * 48 + 12, Y = y * 48 + 12; g.fillStyle = gri(.74); g.fillRect(X - 3, Y - 3, 30, 32); g.fillStyle = gri(.22); g.fillRect(X, Y, 24, 26); g.fillStyle = gri(.5); g.fillRect(X + 11, Y, 2, 26); g.fillStyle = gri(.85); g.fillRect(X - 4, Y + 27, 32, 3); } } // söve, girinti, kayıt, denizlik
-  }, (x, y) => G.perlin(x / 3, y / 3) * .05),
+  }, (x, y) => G.perlin(x / 3, y / 3) * .012),
+};
+
+const PURUZ = {
+  asfalt: G => puruzDoku(1024, 1024, (g, w) => {
+    g.fillStyle = gri(.9); g.fillRect(0, 0, w, w);
+    for (const [x, v] of [[.27, .62], [.4, .68], [.6, .68], [.73, .62]]) { const q = g.createLinearGradient((x - .06) * w, 0, (x + .06) * w, 0), k = Math.round(v * 255); q.addColorStop(0, `rgba(${k},${k},${k},0)`); q.addColorStop(.5, `rgba(${k},${k},${k},1)`); q.addColorStop(1, `rgba(${k},${k},${k},0)`); g.fillStyle = q; g.fillRect((x - .06) * w, 0, .12 * w, w); } // lastiğin cilaladığı izler
+    const R = rastgele(9); for (let i = 0; i < 9; i++) { R(); R(); for (let j = 0; j < 28; j++) R(); } // yamaları normal haritasıyla aynı yere koy
+    for (let i = 0; i < 4; i++) { const x = w * (.1 + R() * .6), y = w * (.05 + R() * .6), a = 90 + R() * 120, b = 60 + R() * 150; g.fillStyle = gri(.7); g.fillRect(x, y, a, b); }
+    g.fillStyle = gri(.48); g.fillRect(w * .035, 0, w * .014, w); g.fillRect(w * .951, 0, w * .014, w); g.fillRect(w * .4935, 0, w * .013, w * .45);
+  }, (x, y) => G.perlin(x / 4, y / 4, 256) * .1 + G.perlin(x / 64, y / 64, 16) * .16),
+  bariyer: G => puruzDoku(64, 512, (g, w, h) => { const q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0, gri(.8)); q.addColorStop(.35, gri(.34)); q.addColorStop(1, gri(.24)); g.fillStyle = q; g.fillRect(0, 0, w, h); }, (x, y) => Math.max(0, G.perlin(x / 16, y / 32, 16)) * .7),
+  bordur: G => puruzDoku(32, 128, (g, w, h) => { const q = g.createLinearGradient(0, 0, w, 0); q.addColorStop(0, gri(.42)); q.addColorStop(.5, gri(.75)); q.addColorStop(1, gri(.45)); g.fillStyle = q; g.fillRect(0, 0, w, h); }, (x, y) => G.perlin(x / 8, y / 8, 4) * .2),
+  bina: (kat, sut, G) => puruzDoku(sut * 48, kat * 48, (g, w, h) => { g.fillStyle = gri(.88); g.fillRect(0, 0, w, h); for (let y = 0; y < kat; y++) for (let x = 0; x < sut; x++) { g.fillStyle = gri(.5); g.fillRect(x * 48 + 9, y * 48 + 9, 30, 32); g.fillStyle = gri(.08); g.fillRect(x * 48 + 12, y * 48 + 12, 24, 26); } }, (x, y) => G.perlin(x / 24, y / 24) * .08),
 };
 
 /* Araç: kaporta çizgileri gövde uzayında yandan ve üstten izdüşürülür */
@@ -69,19 +92,27 @@ function kaportaDokulari() {
   return _kap = { yan, ust };
 }
 function kaporta(m) {
-  m._kab = 1; kabartmaKur(m);
-  m.onBeforeCompile = s => { const k = kaportaDokulari(); s.uniforms.gYan = { value: k.yan }; s.uniforms.gUst = { value: k.ust };
+  m._kab = 1; m._kir = { value: .12 }; kabartmaKur(m);
+  m.onBeforeCompile = s => { const k = kaportaDokulari(); s.uniforms.gKir = m._kir; s.uniforms.gDoku = { value: gurultuDoku() }; s.uniforms.gYan = { value: k.yan }; s.uniforms.gUst = { value: k.ust };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gO,gON;').replace('#include <begin_vertex>', '#include <begin_vertex>\ngO=position;gON=normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 gO,gON;uniform sampler2D gYan,gUst,gDoku;uniform float gKir;
       #ifdef KABARTMA
-      varying vec3 gO,gON;uniform sampler2D gYan,gUst;uniform mat3 normalMatrix;
+      uniform mat3 normalMatrix;
       #endif`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       #ifdef KABARTMA
       {vec3 n=normalize(gON);float u=(gO.z+2.3)/4.6,a=smoothstep(.55,.8,abs(n.x)),b=smoothstep(.6,.85,n.y);
       vec4 y=texture2D(gYan,vec2(u,gO.y/1.8)),t=texture2D(gUst,vec2(u,(gO.x+1.)*.5));vec2 p=(y.xy*2.-1.)*a,q=(t.xy*2.-1.)*b;
       normal=normalize(normalMatrix*normalize(n+vec3(q.y,p.y,p.x+q.x)));
       diffuseColor.rgb*=1.-.75*(a*smoothstep(.46,.1,y.a)+b*smoothstep(.46,.1,t.a));}
+      #endif
+      #ifdef PURUZ
+      {float l=texture2D(gDoku,gO.zy*.17+gO.x*.05).r,i=texture2D(gDoku,vec2(gO.z*.9,gO.y*.8)+gO.x*.3).r;
+      float arka=max(smoothstep(.95,.0,length(gO.zy-vec2(.75,.35))),smoothstep(.95,.0,length(gO.zy-vec2(-1.85,.35))));
+      float k=smoothstep(.0,.35,gKir*(1.5-gO.y*.95+arka*.8)+(l-.5)*.9+(i-.5)*.7-.28);
+      roughnessFactor=mix(roughnessFactor*.6+l*.14,.92,k);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.115,.07),k*.82);}
       #endif`); };
   return m;
 }
-if (typeof module !== 'undefined') module.exports = { normalVeri };
+if (typeof module !== 'undefined') module.exports = { normalVeri, puruzVeri };
