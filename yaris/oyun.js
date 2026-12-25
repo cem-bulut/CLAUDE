@@ -5,9 +5,9 @@ const RENKLER = [['Mercan', '#ef4a32'], ['Turkuaz', '#12a7b5'], ['Hardal', '#f0b
 const ZOR = [['Rahat', .84], ['Dengeli', .92], ['Çetin', 1.0]];
 const RAKIP = ['Poyraz', 'Tilki', 'Şimşek', 'Karaca', 'Lodos'];
 const oku = (k, v) => { try { return JSON.parse(localStorage.getItem('ralli-' + k)) ?? v; } catch { return v; } }, yaz = (k, v) => { try { localStorage.setItem('ralli-' + k, JSON.stringify(v)); } catch {} };
-const ayar = Object.assign({ pist: 0, zor: 1, renk: 0, kam: 0, kab: 1, par: 1, ao: 1 }, oku('ayar', {}));
+const ayar = Object.assign({ pist: 0, zor: 1, renk: 0, kam: 0, kab: 1, par: 1, ao: 1, gol: 1 }, oku('ayar', {}));
 ayar.pist = kis(ayar.pist | 0, 0, PISTLER.length - 1); ayar.zor = kis(ayar.zor | 0, 0, 2); ayar.renk = kis(ayar.renk | 0, 0, 5); ayar.kam = kis(ayar.kam | 0, 0, 2);
-kabartmaAcik = !!ayar.kab; puruzAcik = !!ayar.par; aoAcik = !!ayar.ao;
+kabartmaAcik = !!ayar.kab; puruzAcik = !!ayar.par; aoAcik = !!ayar.ao; golgeYumusak = !!ayar.gol;
 const pistler = PISTLER.map(pistKur), sureYaz = t => { const h = Math.round(t * 100); return `${h / 6000 | 0}:${String((h / 100 | 0) % 60).padStart(2, '0')}.${String(h % 100).padStart(2, '0')}`; };
 const azHareket = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -55,7 +55,7 @@ addEventListener('keydown', e => {
   if (durum === 'bitti' || dura) { if (dura && (e.code === 'KeyP' || e.code === 'Escape')) duraklat(false); return; }
   const h = HARITA[e.code]; if (h) { tus[h] = 1; e.preventDefault(); }
   if (e.repeat) return;
-  if (e.code === 'KeyC') { ayar.kam = (ayar.kam + 1) % 3; yaz('ayar', ayar); } if (e.code === 'KeyR') yolaDon(); if (e.code === 'KeyB') { yuzey('kab'); not(ayar.kab ? 'Kabartma açık' : 'Kabartma kapalı', 900); } if (e.code === 'KeyO') { yuzey('ao'); not(ayar.ao ? 'Ortam gölgesi açık' : 'Ortam gölgesi kapalı', 900); } if (e.code === 'KeyV') { yuzey('par'); not(ayar.par ? 'Parlaklık haritası açık' : 'Parlaklık haritası kapalı', 900); } if (e.code === 'KeyP' || e.code === 'Escape') duraklat(true);
+  if (e.code === 'KeyC') { ayar.kam = (ayar.kam + 1) % 3; yaz('ayar', ayar); } if (e.code === 'KeyR') yolaDon(); if (e.code === 'KeyB') { yuzey('kab'); not(ayar.kab ? 'Kabartma açık' : 'Kabartma kapalı', 900); } if (e.code === 'KeyO') { yuzey('ao'); not(ayar.ao ? 'Ortam gölgesi açık' : 'Ortam gölgesi kapalı', 900); } if (e.code === 'KeyG') { yuzey('gol'); not(ayar.gol ? 'Yumuşak gölge açık' : 'Yumuşak gölge kapalı', 900); } if (e.code === 'KeyV') { yuzey('par'); not(ayar.par ? 'Parlaklık haritası açık' : 'Parlaklık haritası kapalı', 900); } if (e.code === 'KeyP' || e.code === 'Escape') duraklat(true);
 });
 addEventListener('keyup', e => { const h = HARITA[e.code]; if (h) tus[h] = 0; });
 const birak = () => { for (const k in tus) tus[k] = 0; for (const k in dok) dok[k] = 0; document.querySelectorAll('.bas').forEach(b => b.classList.remove('bas')); };
@@ -94,13 +94,13 @@ function bitir() {
 }
 function listeCiz() { $('liste').innerHTML = sirala().map(c => `<li class="${c.ben ? 'ben' : ''}"><span>${c.sira}</span><i style="background:${c.renk}"></i><span>${c.ad}</span><span>${c.bitis ? sureYaz(c.bitis) : 'yolda'}</span></li>`).join(''); }
 
-const yuzey = a => { ayar[a] = ayar[a] ? 0 : 1; yaz('ayar', ayar); if (a === 'ao') aoAskida = false; yuzeyAyar(!!ayar.kab, !!ayar.par, dunya.sahne, !!ayar.ao); };
+const yuzey = a => { ayar[a] = ayar[a] ? 0 : 1; yaz('ayar', ayar); if (a === 'ao') aoAskida = false; if (a === 'gol') { dunya.gunes.golgeKur(!!ayar.gol); return; } yuzeyAyar(!!ayar.kab, !!ayar.par, dunya.sahne, !!ayar.ao); };
 /* ---------- Menü ---------- */
 const yolSvg = T => { const a = Math.min(...T.x), b = Math.max(...T.x), c = Math.min(...T.z), d = Math.max(...T.z), s = Math.min(58 / (b - a), 44 / (d - c)), ox = (66 - (b - a) * s) / 2, oz = (52 - (d - c) * s) / 2; let p = ''; for (let i = 0; i < T.n; i += 5) p += `${p ? 'L' : 'M'}${(ox + (T.x[i] - a) * s).toFixed(1)} ${(oz + (T.z[i] - c) * s).toFixed(1)}`; return `<svg viewBox="0 0 66 52" aria-hidden="true"><path d="${p}Z"/></svg>`; };
 function menuCiz() {
   $('pistler').innerHTML = PISTLER.map((p, i) => { const r = oku('rekor-' + p.id, {}); return `<button data-i="${i}" aria-pressed="${i === ayar.pist}">${yolSvg(pistler[i])}<span><b>${p.ad}</b><small>${p.alt}</small><small>${(pistler[i].L / 1000).toFixed(1).replace('.', ',')} km${r.tur ? `, tur rekorun ${sureYaz(r.tur)}` : ''}</small></span></button>`; }).join('');
   $('zor').innerHTML = ZOR.map((z, i) => `<button data-i="${i}" aria-pressed="${i === ayar.zor}">${z[0]}</button>`).join('');
-  $('kab').innerHTML = [['kab', 'Kabartma'], ['par', 'Parlaklık, kir'], ['ao', 'Ortam gölgesi']].map(([k, z]) => `<button data-k="${k}" aria-pressed="${!!ayar[k]}">${z}</button>`).join('');
+  $('kab').innerHTML = [['kab', 'Kabartma'], ['par', 'Parlaklık, kir'], ['ao', 'Ortam gölgesi'], ['gol', 'Yumuşak gölge']].map(([k, z]) => `<button data-k="${k}" aria-pressed="${!!ayar[k]}">${z}</button>`).join('');
   $('renk').innerHTML = RENKLER.map((r, i) => `<button data-i="${i}" aria-pressed="${i === ayar.renk}" style="--r:${r[1]}" aria-label="${r[0]}"></button>`).join('');
 }
 for (const k of ['pistler', 'zor', 'renk']) $(k).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const a = k === 'pistler' ? 'pist' : k, i = +b.dataset.i; if (ayar[a] === i) return; ayar[a] = i; yaz('ayar', ayar); menuCiz(); $(k).children[i].focus({ preventScroll: true });
@@ -193,7 +193,7 @@ function dongu(t) {
   requestAnimationFrame(dongu); if (!$('yuk').hidden) return;
   const ham = son ? (t - son) / 1000 : .016; son = t; const dt = Math.min(.05, ham);
   if (!dura) { zaman += dt; const n = Math.ceil(dt * 90); for (let i = 0; i < n; i++) adim(dt / n); }
-  if (ham < .2) { yavas = ham > .023 ? yavas + 1 : Math.max(0, yavas - .5); if (yavas > 45 && ayar.ao && !aoAskida && oran <= 1) { aoAskida = true; yavas = 0; } else if (yavas > 45 && oran > .7) { oran = Math.max(.7, oran * .82); yavas = 0; boyut(); if (oran < 1 && dunya.gunes.shadow.mapSize.x > 1024) { dunya.gunes.shadow.mapSize.set(1024, 1024); dunya.gunes.shadow.map && dunya.gunes.shadow.map.dispose(); dunya.gunes.shadow.map = null; } } }
+  if (ham < .2) { yavas = ham > .023 ? yavas + 1 : Math.max(0, yavas - .5); if (yavas > 45 && ayar.ao && !aoAskida && oran <= 1) { aoAskida = true; yavas = 0; } else if (yavas > 45 && golgeYumusak && oran <= .85) { dunya.gunes.golgeKur(false); yavas = 0; } else if (yavas > 45 && oran > .7) { oran = Math.max(.7, oran * .82); yavas = 0; boyut(); if (oran < 1 && dunya.gunes.shadow.mapSize.x > 1024) { dunya.gunes.shadow.mapSize.set(1024, 1024); dunya.gunes.shadow.map && dunya.gunes.shadow.map.dispose(); dunya.gunes.shadow.map = null; } } }
   gorsel(dt); kamera(dt); dunya.guncelle(zaman, kam); if (!$('hud').hidden) gosterge();
   const c = ben; Ses.motor(c.sp, durum === 'sayim' ? tus.ileri : !c.fren, Math.abs(c.kayma) > .2 && !c.disari ? Math.abs(c.kayma) * .5 : 0, c.nos || c.itis > 0, !dura && (durum === 'yaris' || durum === 'sayim')); Ses.muzik();
   sahneCiz();

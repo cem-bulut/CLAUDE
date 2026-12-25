@@ -1,10 +1,10 @@
 // Sahne: gökyüzü, arazi, yol, dekor ve araç modelleri (THREE r160, genel değişken)
 const TEMALAR = {
-  kapadokya: { ust: 0x3f78b8, orta: 0xf3b58f, alt: 0xffd9b0, gunes: 0xffd2a0, gunesYon: [-.55, .34, -.5], gunesG: 3.4, hemi: [0xffd9c4, 0x9a5f48, 1.15], sis: [0xf6c6a2, 140, 820],
+  kapadokya: { ust: 0x3f78b8, orta: 0xf3b58f, alt: 0xffd9b0, gunes: 0xffd2a0, gunesYon: [-.55, .34, -.5], gunesG: 4.3, gunesCap: .035, hemi: [0xffd9c4, 0x9a5f48, .55], sis: [0xf6c6a2, 140, 820],
     toprak: [0xd99b72, 0xeec39c, 0xc47a58], kaya: 0xe6b48d, yamac: 34, bulut: .55, yildiz: 0, poz: 1.0 },
-  yayla: { ust: 0x5b93b8, orta: 0xbcd6d6, alt: 0xe6eee6, gunes: 0xfff3d8, gunesYon: [.45, .62, .3], gunesG: 3, hemi: [0xe2f0f2, 0x4a6a38, 1.25], sis: [0xd3e2dc, 70, 560],
+  yayla: { ust: 0x5b93b8, orta: 0xbcd6d6, alt: 0xe6eee6, gunes: 0xfff3d8, gunesYon: [.45, .62, .3], gunesG: 3.9, gunesCap: .06, hemi: [0xe2f0f2, 0x4a6a38, .6], sis: [0xd3e2dc, 70, 560],
     toprak: [0x5d9440, 0x86b04c, 0x41702f], kaya: 0x8a8f86, yamac: 52, bulut: .9, yildiz: 0, poz: .95 },
-  istanbul: { ust: 0x0a1238, orta: 0x3a2d68, alt: 0xc2587a, gunes: 0xa9b8ff, gunesYon: [.5, .55, -.35], gunesG: 1.7, hemi: [0x9aa2ec, 0x57405c, 2.1], sis: [0x573867, 150, 950],
+  istanbul: { ust: 0x0a1238, orta: 0x3a2d68, alt: 0xc2587a, gunes: 0xa9b8ff, gunesYon: [.5, .55, -.35], gunesG: 2.6, gunesCap: .045, hemi: [0x9aa2ec, 0x57405c, 1.5], sis: [0x573867, 150, 950],
     toprak: [0x3f4a52, 0x4d5a5a, 0x353c4a], kaya: 0x555, yamac: 14, bulut: .35, yildiz: 1, poz: 1.3, deniz: -3 },
 };
 
@@ -151,8 +151,7 @@ function dunyaKur(T, ciz) {
     const rt = p.fromScene(es, 0, 1, 3000); ciz.toneMapping = tm; sahne.environment = rt.texture; p.dispose(); }
   sahne.add(gok); canli.push((t, kam) => { gok.position.copy(kam.position); gokMat.uniforms.t.value = t; });
   sahne.add(new THREE.HemisphereLight(S.hemi[0], S.hemi[1], S.hemi[2]));
-  const gunes = new THREE.DirectionalLight(S.gunes, S.gunesG); gunes.castShadow = true; gunes.shadow.mapSize.set(2048, 2048);
-  Object.assign(gunes.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 320 }); gunes.shadow.bias = -.0006; gunes.shadow.normalBias = .05; sahne.add(gunes, gunes.target);
+  const gunes = gunesKur(sahne, S, gyon, (Math.min(...T.x) + Math.max(...T.x)) / 2, (Math.min(...T.z) + Math.max(...T.z)) / 2);
 
   // Arazi
   const toprakMat = ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide, envMapIntensity: .35 }), id === 'istanbul' ? .5 : .62, id === 'yayla' ? 1.5 : 1.1, id === 'yayla' ? 6 : 11);
@@ -292,8 +291,9 @@ function dunyaKur(T, ciz) {
     cokla(new THREE.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), P, new THREE.MeshBasicMaterial({ map: isikDoku(), color: 0xc08a4c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), false).receiveShadow = false;
     const ag = []; sac(260, 6.5, 60, (x, y, z) => ag.push([x, y - .2, z, R() * 6, .7 + R() * .6]), 1.5); cokla(birlestir([parca(sil(.2, .3, 2.6, 6), 0x4a3a34, 0, 1.2, 0), parca(new THREE.IcosahedronGeometry(1.9, 1), 0x3f6a4c, 0, 3.8, 0), parca(new THREE.IcosahedronGeometry(1.3, 1), 0x4c7a54, .9, 4.7, .4)]), ag);
   }
+  gunes.uzakCiz(ciz);
   return { sahne, gunes, gyon, S, gece, guncelle: (t, kam) => canli.forEach(f => f(t, kam)),
-    yokEt() { sahne.traverse(q => { if (q.geometry && !Object.values(aracGeo || {}).includes(q.geometry)) q.geometry.dispose(); if (q.material) [].concat(q.material).forEach(m => { m.map && m.map !== _isik && m.map !== _temas && m.map.dispose(); m._nm && m._nm.dispose(); m._rm && m._rm.dispose(); m.dispose(); }); }); sahne.environment && sahne.environment.dispose(); gunes.shadow.map && gunes.shadow.map.dispose(); } };
+    yokEt() { sahne.traverse(q => { if (q.geometry && !Object.values(aracGeo || {}).includes(q.geometry)) q.geometry.dispose(); if (q.material) [].concat(q.material).forEach(m => { m.map && m.map !== _isik && m.map !== _temas && m.map.dispose(); m._nm && m._nm.dispose(); m._rm && m._rm.dispose(); m.dispose(); }); }); sahne.environment && sahne.environment.dispose(); gunes.sil(); } };
 }
 let _temas; function temasDoku() { return _temas ||= tuval(96, 160, (c, w, h) => { const d = c.getImageData(0, 0, w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const dx = Math.max(0, Math.abs(x / w - .5) * 3.1 - .55), dz = Math.max(0, Math.abs(y / h - .5) * 5.6 - 1.75), u = Math.max(0, 1 - Math.hypot(dx, dz) / .95); d.data[(y * w + x) * 4 + 3] = 255 * u * u * (3 - 2 * u); } c.putImageData(d, 0, 0); }); }
 let _isik; function isikDoku() { return _isik ||= tuval(64, 64, c => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }); }
