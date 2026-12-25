@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Anadolu Rallisi</title>
+<meta name="claude:search" content="Tarayıcıda oynanan 3B arcade yarış oyunu (3D racing game, kart racer tarzı). Oyuncu Kapadokya, Karadeniz yaylası ve İstanbul gecesi pistlerinde beş rakibe karşı üç tur yarışır; drift yaparak nitro doldurur. Kobalt mavisi menü, canlı yarış manzarası, klavye, dokunmatik ve oyun kolu desteği.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:ital,wght@0,600;0,800;1,800;1,900&family=Saira+Semi+Condensed:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--mavi:#173a94;--koyu:#0d2360;--ak:#fbf6ea;--mercan:#ef4a32;--cini:#25c2cf;--us:env(safe-area-inset-top,0px);--as:env(safe-area-inset-bottom,0px);--ss:env(safe-area-inset-left,0px);--sg:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--koyu);color:var(--ak);font:500 16px/1.45 "Saira Semi Condensed","Arial Narrow",Arial,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+[hidden]{display:none!important}
+h1,h2,.b,.num{font-family:"Saira Extra Condensed","Arial Narrow",Impact,sans-serif;font-weight:800;line-height:1;margin:0}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px}
+button:focus-visible{outline:3px solid var(--cini);outline-offset:2px}
+/* Menü */
+#menu{position:fixed;inset:0 auto 0 0;width:min(440px,56vw);background:var(--mavi);padding:calc(26px + var(--us)) 28px calc(20px + var(--as)) calc(28px + var(--ss));display:flex;flex-direction:column;gap:18px;overflow-y:auto;touch-action:pan-y;clip-path:polygon(0 0,100% 0,calc(100% - 34px) 100%,0 100%);padding-right:54px}
+#menu h1{font-size:clamp(46px,6.4vw,76px);font-style:italic;font-weight:900;line-height:.86}
+#menu>*{flex:none}
+.et{font-weight:600;margin-bottom:7px}
+#pistler{display:grid;gap:8px}
+#pistler button{display:grid;grid-template-columns:66px 1fr;gap:12px;align-items:center;text-align:left;background:var(--koyu);padding:8px 12px 8px 8px;border-radius:6px}
+#pistler svg{width:66px;height:52px;fill:none;stroke:#8fa6ea;stroke-width:3.5;stroke-linejoin:round}
+#pistler b{display:block;font:800 24px/1 "Saira Extra Condensed","Arial Narrow",sans-serif}
+#pistler small{display:block;font-size:14px;line-height:1.3;color:#b9c9f7}
+[aria-pressed=true]{background:var(--ak)!important;color:var(--koyu)}
+#pistler [aria-pressed=true] small{color:#3d4a78}#pistler [aria-pressed=true] svg{stroke:var(--mercan)}
+.sira{display:flex;gap:8px}
+#zor button{flex:1;background:var(--koyu);border-radius:6px;font-weight:600}
+#renk button{flex:1;max-width:48px;border-radius:6px;background:var(--r)!important;box-shadow:inset 0 0 0 2px #0002}
+#renk [aria-pressed=true]{box-shadow:0 0 0 3px var(--mavi),0 0 0 6px var(--ak)}
+.ana{background:var(--mercan);color:#fff;font:italic 900 32px/1 "Saira Extra Condensed","Arial Narrow",sans-serif;padding:14px 22px;border-radius:6px;width:100%}
+.ana:hover{background:#ff5d44}.ana:active{transform:translateY(2px)}
+#tus{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:14px;color:#cfdcff;margin:0}#tus dt{font-weight:600;color:var(--ak)}#tus dd{margin:0}
+/* Gösterge */
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 0 #0d236088,0 0 12px #0d236066}
+#hud>*{position:absolute}
+#sirano{left:calc(22px + var(--ss));top:calc(12px + var(--us));display:flex;align-items:flex-end;gap:12px}
+#sirano .num{font-size:clamp(68px,11vw,116px);font-style:italic;font-weight:900;line-height:.85}
+#sirano span+span{font:800 clamp(22px,3vw,32px)/1.2 "Saira Extra Condensed","Arial Narrow",sans-serif}
+#zaman{left:50%;top:calc(14px + var(--us));transform:translateX(-50%);text-align:center}
+#zaman .num{font-size:clamp(28px,4.4vw,44px);font-variant-numeric:tabular-nums}
+#zaman div+div{font-weight:600}
+#harita{right:calc(18px + var(--sg));top:calc(64px + var(--us));width:clamp(110px,17vw,180px);aspect-ratio:1}
+#hiz{right:calc(24px + var(--sg));bottom:calc(20px + var(--as));text-align:right;width:clamp(150px,24vw,240px)}
+#hiz .num{font-size:clamp(56px,9vw,100px);font-style:italic;font-weight:900;line-height:.85;font-variant-numeric:tabular-nums}
+#nit{height:16px;background:#0d2360b0;transform:skewX(-14deg);margin-top:8px;padding:3px}
+#nit i{display:block;height:100%;background:var(--cini);transform-origin:100% 0;transform:scaleX(.3)}
+#nit.yan i{background:#fff}
+#msj{left:0;right:0;top:27%;text-align:center;font:italic 900 clamp(64px,13vw,150px)/.9 "Saira Extra Condensed","Arial Narrow",sans-serif}
+#not{left:0;right:0;top:20%;text-align:center;font:italic 800 clamp(26px,4vw,42px)/1 "Saira Extra Condensed","Arial Narrow",sans-serif;opacity:0;transition:opacity .25s}
+#ust{position:fixed;right:calc(12px + var(--sg));top:calc(10px + var(--us));display:flex;gap:6px;z-index:5}
+#ust button{background:var(--koyu);padding:0 14px;border-radius:6px;font-weight:600;font-size:15px}
+/* Dokunmatik */
+#dok button{position:fixed;pointer-events:auto;background:#0d236099;border:3px solid #fbf6eacc;border-radius:50%;width:76px;height:76px;font-weight:600;font-size:15px;touch-action:none}
+#dok button.bas{background:var(--mercan)}
+#dok svg{width:34px;height:34px;fill:var(--ak);display:block;margin:auto}
+#dsol{left:calc(16px + var(--ss));bottom:calc(26px + var(--as))}#dsag{left:calc(106px + var(--ss));bottom:calc(26px + var(--as))}
+#ddrift{right:calc(16px + var(--sg));bottom:calc(26px + var(--as));width:92px!important;height:92px!important}#dnitro{right:calc(26px + var(--sg));bottom:calc(132px + var(--as))}#dfren{right:calc(120px + var(--sg));bottom:calc(20px + var(--as));width:62px!important;height:62px!important}
+.dokun #hiz{bottom:calc(222px + var(--as))}
+/* Sonuç ve duraklat */
+.pano{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(470px,calc(100vw - 32px));max-height:calc(100% - 32px);overflow-y:auto;background:var(--mavi);padding:24px 26px;border-radius:10px;touch-action:pan-y;z-index:6}
+.pano h2{font-size:52px;font-style:italic;font-weight:900}
+.pano p{margin:6px 0 14px;color:#cfdcff}
+#liste{list-style:none;margin:0 0 16px;padding:0}
+#liste li{display:grid;grid-template-columns:28px 14px 1fr auto;gap:10px;align-items:center;padding:6px 10px;font-variant-numeric:tabular-nums}
+#liste li:nth-child(odd){background:#0d236066}#liste i{width:14px;height:14px;border-radius:3px}
+#liste li.ben{background:var(--ak);color:var(--koyu);font-weight:600}
+.iki{background:var(--koyu);border-radius:6px;font-weight:600;padding:0 16px;flex:1}
+#yuk{position:fixed;inset:0;display:grid;place-items:center;background:var(--mavi);z-index:9;font:italic 900 40px/1 "Saira Extra Condensed","Arial Narrow",sans-serif;text-align:center}
+@media(max-width:640px){#menu{inset:auto 0 0 0;width:auto;height:64%;clip-path:polygon(0 26px,100% 0,100% 100%,0 100%);padding:40px 20px calc(16px + var(--as));gap:14px}#menu h1{font-size:46px}#menu h1 br{display:none}#menu .ana{position:sticky;bottom:0;order:0}#harita{top:calc(64px + var(--us))}#zaman{left:auto;right:calc(140px + var(--sg));transform:none;top:calc(66px + var(--us))}}
+@media(max-height:480px){.dokun #hiz{bottom:auto;top:calc(14px + var(--us));right:190px;width:140px}.dokun #harita{width:110px}.dokun #dnitro{bottom:calc(20px + var(--as));right:calc(196px + var(--sg))}#menu h1{font-size:40px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Yarış görünümü"></canvas>
+<div id="hud" hidden>
+  <div id="sirano"><span class="num" id="sr">6</span><span>/6</span></div>
+  <div id="zaman"><div class="num" id="sure">0:00.00</div><div id="turno">Tur 1/3</div></div>
+  <canvas id="harita" width="360" height="360"></canvas>
+  <div id="hiz"><span class="num" id="kmh">0</span> km/sa<div id="nit"><i></i></div></div>
+  <div id="msj"></div><div id="not"></div>
+  <div id="dok" hidden>
+    <button id="dsol" data-t="sol" aria-label="Sola dön"><svg viewBox="0 0 24 24"><path d="M17 3v18L4 12z"/></svg></button>
+    <button id="dsag" data-t="sag" aria-label="Sağa dön"><svg viewBox="0 0 24 24"><path d="M7 3v18l13-9z"/></svg></button>
+    <button id="dfren" data-t="geri">Fren</button><button id="dnitro" data-t="nitro">Nitro</button><button id="ddrift" data-t="drift">Drift</button>
+  </div>
+</div>
+<div id="ust"><button id="bses">Ses açık</button><button id="bdur" hidden>Duraklat</button></div>
+<main id="menu">
+  <h1>Anadolu<br> Rallisi</h1>
+  <button class="ana" id="basla">Yarışa başla</button>
+  <div><div class="et">Pist</div><div id="pistler"></div></div>
+  <div><div class="et">Rakipler</div><div class="sira" id="zor"></div></div>
+  <div><div class="et">Araç rengi</div><div class="sira" id="renk"></div></div>
+  <dl id="tus"><dt>Yön tuşları / WASD</dt><dd>gaz, fren, direksiyon</dd><dt>Boşluk</dt><dd>virajda drift, nitro doldurur</dd><dt>N veya Shift</dt><dd>nitro</dd><dt>C, R, P</dt><dd>kamera, yola dön, duraklat</dd></dl>
+</main>
+<div class="pano" id="sonuc" hidden><h2 id="sbas"></h2><p id="sacik"></p><ol id="liste"></ol><button class="ana" id="tekrar">Tekrar yarış</button><div class="sira" style="margin-top:8px"><button class="iki" id="sonraki">Sonraki pist</button><button class="iki" id="menuye">Menü</button></div></div>
+<div class="pano" id="dur" hidden><h2>Duraklatıldı</h2><p>Yarış seni bekliyor.</p><button class="ana" id="devam">Devam et</button><div class="sira" style="margin-top:8px"><button class="iki" id="bastan">Baştan başla</button><button class="iki" id="cik">Menü</button></div></div>
+<div id="yuk">Pist hazırlanıyor</div>
+<script src="vendor/three.min.js"></script>
+<script src="pist.js"></script>
+<script src="ses.js"></script>
+<script src="dunya.js"></script>
+<script src="oyun.js"></script>
+</body>
+</html>
