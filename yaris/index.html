@@ -28,7 +28,7 @@ button:focus-visible{outline:3px solid var(--cini);outline-offset:2px}
 [aria-pressed=true]{background:var(--ak)!important;color:var(--koyu)}
 #pistler [aria-pressed=true] small{color:#3d4a78}#pistler [aria-pressed=true] svg{stroke:var(--mercan)}
 .sira{display:flex;gap:8px}
-#zor button,#kab button{flex:1;background:var(--koyu);border-radius:6px;font-weight:600}
+#kab button{font-size:14px;line-height:1.15;padding:4px}#zor button,#kab button{flex:1;background:var(--koyu);border-radius:6px;font-weight:600}
 #renk button{flex:1;max-width:48px;border-radius:6px;background:var(--r)!important;box-shadow:inset 0 0 0 2px #0002}
 #renk [aria-pressed=true]{box-shadow:0 0 0 3px var(--mavi),0 0 0 6px var(--ak)}
 .ana{background:var(--mercan);color:#fff;font:italic 900 32px/1 "Saira Extra Condensed","Arial Narrow",sans-serif;padding:14px 22px;border-radius:6px;width:100%}
@@ -97,7 +97,7 @@ button:focus-visible{outline:3px solid var(--cini);outline-offset:2px}
   <div><div class="et">Rakipler</div><div class="sira" id="zor"></div></div>
   <div><div class="et">Araç rengi</div><div class="sira" id="renk"></div></div>
   <div><div class="et">Yüzey ayrıntısı</div><div class="sira" id="kab"></div></div>
-  <dl id="tus"><dt>Yön tuşları / WASD</dt><dd>gaz, fren, direksiyon</dd><dt>Boşluk</dt><dd>virajda drift, nitro doldurur</dd><dt>N veya Shift</dt><dd>nitro</dd><dt>C, R, P</dt><dd>kamera, yola dön, duraklat</dd><dt>B, V</dt><dd>kabartma, parlaklık haritası</dd></dl>
+  <dl id="tus"><dt>Yön tuşları / WASD</dt><dd>gaz, fren, direksiyon</dd><dt>Boşluk</dt><dd>virajda drift, nitro doldurur</dd><dt>N veya Shift</dt><dd>nitro</dd><dt>C, R, P</dt><dd>kamera, yola dön, duraklat</dd><dt>B, V, O</dt><dd>kabartma, parlaklık, ortam gölgesi</dd></dl>
 </main>
 <div class="pano" id="sonuc" hidden><h2 id="sbas"></h2><p id="sacik"></p><ol id="liste"></ol><button class="ana" id="tekrar">Tekrar yarış</button><div class="sira" style="margin-top:8px"><button class="iki" id="sonraki">Sonraki pist</button><button class="iki" id="menuye">Menü</button></div></div>
 <div class="pano" id="dur" hidden><h2>Duraklatıldı</h2><p>Yarış seni bekliyor.</p><button class="ana" id="devam">Devam et</button><div class="sira" style="margin-top:8px"><button class="iki" id="bastan">Baştan başla</button><button class="iki" id="cik">Menü</button></div></div>
@@ -108,6 +108,7 @@ button:focus-visible{outline:3px solid var(--cini);outline-offset:2px}
 <script src="gurultu.js"></script>
 <script src="kabartma.js"></script>
 <script src="dunya.js"></script>
+<script src="ortulme.js"></script>
 <script src="oyun.js"></script>
 </body>
 </html>

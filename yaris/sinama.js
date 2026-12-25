@@ -24,9 +24,11 @@ for (const def of P.PISTLER) {
   console.log('gürültü   ', en.toFixed(2), ust.toFixed(2));
 }
 { // normal haritası: düz yüzey (128,128,255); sağa yükselen yamaç sola, aşağı yükselen yamaç yukarı bakar
-  const { normalVeri, puruzVeri } = require('./kabartma.js'), n = 8, al = (f, g = 4) => [...normalVeri(Float32Array.from({ length: n * n }, (_, i) => f(i % n, i / n | 0)), n, n, g)].slice((3 * n + 3) * 4, (3 * n + 3) * 4 + 3);
+  const { normalVeri, puruzVeri, oyukYaz } = require('./kabartma.js'), n = 8, al = (f, g = 4) => [...normalVeri(Float32Array.from({ length: n * n }, (_, i) => f(i % n, i / n | 0)), n, n, g)].slice((3 * n + 3) * 4, (3 * n + 3) * 4 + 3);
   assert.deepEqual(al(() => .5), [128, 128, 255]); assert(al(x => x / n)[0] < 110); assert(al((x, y) => y / n)[1] > 145);
   assert.deepEqual([...puruzVeri([0, 1, .5, .2], 2, 2)].filter((_, i) => i % 4 === 1), [128, 51, 0, 255]); // satırlar ters, yeşil kanal
+  { const N = 32, d = () => ({ width: N, height: N, data: new Uint8Array(N * N * 4).fill(128) }), a = d(), b = d(); a.data[(16 * N + 16) * 4 + 3] = 0; a.data[(5 * N + 5) * 4 + 3] = 255; oyukYaz(a, b); // çukur kararır, tümsek ve düzlük kararmaz
+    assert(b.data[(16 * N + 16) * 4] < 120 && b.data[(5 * N + 5) * 4] === 255 && b.data[(25 * N + 25) * 4] >= 254 && b.data[1] === 128); }
   const v = al((x, y) => (x + y) / 16).map(q => q / 127.5 - 1); assert(Math.abs(Math.hypot(...v) - 1) < .02); console.log('normal     birim uzunluk', Math.hypot(...v).toFixed(3));
 }
 console.log('tamam');

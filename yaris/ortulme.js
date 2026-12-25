@@ -1,0 +1,47 @@
+// Ekran uzayı ortam örtülmesi (SSAO): sahne derinliğinden, yarım çözünürlükte hesaplanır,
+// derinliğe duyarlı bulanıklaştırılıp görüntüye çarpılır.
+function ortulmeKur(ciz) {
+  const kam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sahne = new THREE.Scene(), yuz = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); yuz.frustumCulled = false; sahne.add(yuz);
+  const v2 = new THREE.Vector2(), vs = 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}';
+  const ortak = `varying vec2 u;uniform sampler2D der;uniform mat4 ters;
+    vec3 konum(vec2 p){vec4 q=ters*vec4(vec3(p,texture2D(der,p).r)*2.-1.,1.);return q.xyz/q.w;}`;
+  const U = { der: { value: null }, ters: { value: null }, iz: { value: null }, px: { value: new THREE.Vector2() }, son: { value: 160 }, renk: { value: null }, ao: { value: null }, guc: { value: 1 }, yalniz: { value: 0 } };
+  const hesap = new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false, fragmentShader: ortak + `uniform mat4 iz;uniform vec2 px;uniform float son;
+    void main(){
+      if(texture2D(der,u).r>=1.){gl_FragColor=vec4(1.);return;}
+      vec3 P=konum(u);float z=-P.z;if(z>son){gl_FragColor=vec4(1.);return;}
+      // yüzey normali: kenarlarda taşmasın diye iki komşudan derinliği yakın olan seçilir
+      vec3 a=konum(u+vec2(px.x,0.))-P,b=P-konum(u-vec2(px.x,0.)),c=konum(u+vec2(0.,px.y))-P,d=P-konum(u-vec2(0.,px.y));
+      vec3 N=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
+      const float R=1.7;float r=min(R*iz[1][1]*.5/z,.16),oran=px.x/px.y;if(r<px.y*1.5){gl_FragColor=vec4(1.);return;}
+      vec2 g=floor(gl_FragCoord.xy);float don=mod(g.x+g.y*2.,4.)*.3927+mod(floor(g.x*.5)+g.y,4.)*1.5708,t=0.; // 4x4 karo deseni, bulanıklıkta kaybolur
+      for(int i=0;i<14;i++){float k=(float(i)+.5)/14.,w=float(i)*2.39996+don;
+        vec2 q=u+vec2(cos(w)*oran,sin(w))*r*sqrt(k)*k;if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)continue;
+        vec3 v=konum(q)-P;float m=dot(v,v),f=max(0.,1.-m/(R*R));t+=f*f*max(0.,dot(v,N)-.035-z*.003)/sqrt(m+.004);}
+      float o=clamp(1.-t/14.*5.5,0.,1.);gl_FragColor=vec4(vec3(mix(o,1.,smoothstep(son*.45,son,z))),1.);}` });
+  const birles = new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false, fragmentShader: ortak + `uniform sampler2D renk,ao;uniform vec2 px;uniform float guc,yalniz;
+    void main(){
+      float d=texture2D(der,u).r,o=1.;
+      if(d<1.){float z=-konum(u).z,t=0.,w=0.;
+        for(int i=0;i<4;i++)for(int j=0;j<4;j++){vec2 q=u+(vec2(float(i),float(j))-1.5)*px;float k=max(0.,1.-abs(-konum(q).z-z)/(.12+z*.03))+.0001;t+=texture2D(ao,q).r*k;w+=k;}
+        o=t/w;}
+      vec4 c=texture2D(renk,u);float l=dot(c.rgb,vec3(.2126,.7152,.0722));
+      o=mix(1.,o,guc*(1.-.75*smoothstep(.8,1.,l))); // ışık saçan yüzeyler kararmasın
+      gl_FragColor=vec4(mix(c.rgb*mix(vec3(o),vec3(1.),vec3(.0,.02,.06)),vec3(o),yalniz),1.);
+    }` });
+  let ana, yari;
+  function hazirla() {
+    ciz.getDrawingBufferSize(v2); const w = v2.x, h = v2.y; if (ana && ana.width === w && ana.height === h) return;
+    if (ana) { ana.depthTexture.dispose(); ana.dispose(); yari.dispose(); }
+    ana = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
+    ana.isXRRenderTarget = true; // three r160: hedefe de ekrandaki gibi ton eşleme ve sRGB uygulanır, saydam ışıklar aynı karışır
+    yari = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { depthBuffer: false }); U.px.value.set(1 / yari.width, 1 / yari.height);
+  }
+  return { U,
+    ciz(s, k, son) {
+      hazirla(); ciz.setRenderTarget(ana);
+      const sr = s.fog.color, asil = sr.clone(); sr.convertLinearToSRGB(); ciz.render(s, k); sr.copy(asil); // r160 sisi sRGB'de karıştırır ama hedefe çizerken rengini çevirmez
+      U.der.value = ana.depthTexture; U.renk.value = ana.texture; U.ao.value = yari.texture; U.ters.value = k.projectionMatrixInverse; U.iz.value = k.projectionMatrix; U.son.value = son;
+      yuz.material = hesap; ciz.setRenderTarget(yari); ciz.render(sahne, kam); yuz.material = birles; ciz.setRenderTarget(null); ciz.render(sahne, kam);
+    } };
+}

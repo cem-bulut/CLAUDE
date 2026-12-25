@@ -1,5 +1,5 @@
 // Normal ve pürüzlülük haritaları: üretir ve malzemelere bağlar.
-let kabartmaAcik = true, puruzAcik = true;
+let kabartmaAcik = true, puruzAcik = true, aoAcik = true;
 
 // h: 0..1 yükseklik dizisi (tuval sırasıyla, satır 0 üstte). Kenarlar dikişsiz sarılır. Alfa kanalı yüksekliği taşır.
 function normalVeri(h, w, n, guc) {
@@ -27,15 +27,23 @@ function veriDoku(veri, w, n) {
   const t = new THREE.DataTexture(veri, w, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
 }
 function kabart(m, doku, guc = 1) { m._nm = doku; m.normalScale = new THREE.Vector2(guc, guc); kabartmaKur(m); return m; }
+// Oyuk örtülmesi: çevresinden alçak kalan noktalar daha az ortam ışığı alır. Pürüz dokusunun kırmızı kanalına yazılır (aoMap onu okur).
+function oyukYaz(nm, pr) {
+  const w = nm.width, n = nm.height, R = Math.max(2, Math.min(8, w >> 4)), b = new Float32Array(w * n), c = new Float32Array(w * n), m = (a, k) => ((a % k) + k) % k;
+  for (let y = 0; y < n; y++) { let t = 0; for (let q = -R; q <= R; q++) t += nm.data[(y * w + m(q, w)) * 4 + 3]; for (let x = 0; x < w; x++) { b[y * w + x] = t; t += nm.data[(y * w + m(x + R + 1, w)) * 4 + 3] - nm.data[(y * w + m(x - R, w)) * 4 + 3]; } }
+  for (let x = 0; x < w; x++) { let t = 0; for (let q = -R; q <= R; q++) t += b[m(q, n) * w + x]; for (let y = 0; y < n; y++) { c[y * w + x] = t; t += b[m(y + R + 1, n) * w + x] - b[m(y - R, n) * w + x]; } }
+  const k = 1 / (2 * R + 1) ** 2; for (let i = 0; i < w * n; i++) pr.data[i * 4] = 255 * (1 - Math.min(.8, Math.max(0, (c[i] * k - nm.data[i * 4 + 3]) / 255 * 2.4)));
+}
 // Harita mutlak pürüzlülük taşır (kat ile çarpılır); kapalıyken malzemenin kendi değeri geçerlidir
-function puruzlu(m, doku, kat = 1) { m._rm = doku; m._r0 = m.roughness; m._rk = kat; kabartmaKur(m); return m; }
+function puruzlu(m, doku, kat = 1) { m._rm = doku; if (m._nm) oyukYaz(m._nm.image, doku.image); m._r0 = m.roughness; m._rk = kat; kabartmaKur(m); return m; }
 // Ayara göre haritayı ya da KABARTMA tanımını takıp çıkarır; kapalıyken örnekleme maliyeti de kalkar
 function kabartmaKur(m) {
   if (m._nm) m.normalMap = kabartmaAcik ? m._nm : null; if (m._kab) { if (kabartmaAcik) m.defines.KABARTMA = ''; else delete m.defines.KABARTMA; }
   if (m._rm) { m.roughnessMap = puruzAcik ? m._rm : null; m.roughness = puruzAcik ? m._rk : m._r0; } if (m._kab) { if (puruzAcik) m.defines.PURUZ = ''; else delete m.defines.PURUZ; }
+  if (m._rm && m._nm) m.aoMap = aoAcik ? m._rm : null;
   if (m._nm || m._kab || m._rm) m.needsUpdate = true;
 }
-function yuzeyAyar(kab, par, sahne) { kabartmaAcik = kab; puruzAcik = par; sahne && sahne.traverse(q => q.material && [].concat(q.material).forEach(kabartmaKur)); }
+function yuzeyAyar(kab, par, sahne, ao = aoAcik) { aoAcik = ao; kabartmaAcik = kab; puruzAcik = par; sahne && sahne.traverse(q => q.material && [].concat(q.material).forEach(kabartmaKur)); }
 
 const gri = v => { v = Math.round(v * 255); return `rgb(${v},${v},${v})`; };
 const oluk = (g, w, yol, derin = .2) => { g.lineJoin = 'round'; for (const [k, v] of [[1, .5 - (.5 - derin) * .35], [.6, .5 - (.5 - derin) * .7], [.3, derin]]) { g.strokeStyle = gri(v); g.lineWidth = w * k; g.beginPath(); yol(g); g.stroke(); } };
@@ -115,4 +123,4 @@ function kaporta(m) {
       #endif`); };
   return m;
 }
-if (typeof module !== 'undefined') module.exports = { normalVeri, puruzVeri };
+if (typeof module !== 'undefined') module.exports = { normalVeri, puruzVeri, oyukYaz };
