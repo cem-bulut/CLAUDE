@@ -6,9 +6,10 @@ Tarayıcıda çalışan 3B arcade yarış oyunu. `index.html` dosyasını çift 
 |---|---|
 | `pist.js` | Pist verisi, araç fiziği, çarpışma, yapay zekâ (grafikten bağımsız) |
 | `dunya.js` | Gökyüzü, arazi, yol, dekor, araç modeli, parçacıklar |
+| `gurultu.js` | Tohumlu Perlin, fBm, sırtlı gürültü, alan bükme ve dikişsiz doku |
 | `ses.js` | WebAudio ile sentezlenen motor, efekt ve 9/8'lik müzik |
 | `oyun.js` | Oyun döngüsü, girdiler, kamera, gösterge, menü |
-| `sinama.js` | `node sinama.js`: pist geometrisi ve yarış akışı sınaması |
+| `sinama.js` | `node sinama.js`: pist geometrisi, yarış akışı ve gürültü sınaması |
 
 Yeni pist için `pist.js` içindeki `PISTLER` listesine kontrol noktaları, `dunya.js` içindeki `TEMALAR` nesnesine
 aynı kimlikle bir tema ekleyin ve sınamayı çalıştırın. `index.html?oto` adresinde aracı yapay zekâ sürer (sınama için).

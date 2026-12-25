@@ -9,11 +9,43 @@ const TEMALAR = {
 };
 
 function rastgele(t) { return () => { t |= 0; t = t + 0x6D2B79F5 | 0; let r = Math.imul(t ^ t >>> 15, 1 | t); r = r + Math.imul(r ^ r >>> 7, 61 | r) ^ r; return ((r ^ r >>> 14) >>> 0) / 4294967296; }; }
-const karma = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
-function gurultu(x, y) { const i = Math.floor(x), j = Math.floor(y); let f = x - i, g = y - j; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g);
-  return (karma(i, j) * (1 - f) + karma(i + 1, j) * f) * (1 - g) + (karma(i, j + 1) * (1 - f) + karma(i + 1, j + 1) * f) * g; }
-const fbm = (x, y) => gurultu(x, y) * .55 + gurultu(x * 2.1 + 9, y * 2.1) * .28 + gurultu(x * 4.3, y * 4.3 + 5) * .17;
+const GUR = gurultuKur(34), fbm = GUR.fbm, karma = (x, y) => { let h = Math.imul(Math.round(x * 16), 374761393) + Math.imul(Math.round(y * 16), 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 const yumusak = (a, b, v) => { v = kis((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
+
+// Yüzey ayrıntısı: tek dikişsiz gürültü dokusunu dünya uzayında üç düzlemden ve üç ölçekte örnekler
+let _gd; function gurultuDoku() { if (!_gd) { _gd = new THREE.DataTexture(GUR.doku(256), 256, 256); _gd.wrapS = _gd.wrapT = THREE.RepeatWrapping; _gd.magFilter = THREE.LinearFilter; _gd.minFilter = THREE.LinearMipmapLinearFilter; _gd.generateMipmaps = true; _gd.anisotropy = 4; _gd.needsUpdate = true; } return _gd; }
+// renk: leke gücü, kabart: kabartma gücü, olcek: desenin metre cinsinden boyu
+function ayrinti(m, renk, kabart, olcek = 9) {
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { gDoku: { value: gurultuDoku() }, gAyar: { value: new THREE.Vector3(renk, kabart, 1 / olcek) } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gP;').replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 gw=vec4(transformed,1.);
+      #ifdef USE_INSTANCING
+      gw=instanceMatrix*gw;
+      #endif
+      gP=(modelMatrix*gw).xyz;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 gP;uniform sampler2D gDoku;uniform vec3 gAyar;
+      vec4 gOrnek(vec2 p){vec4 a=texture2D(gDoku,p*gAyar.z),b=texture2D(gDoku,p*gAyar.z*.23+.37),c=texture2D(gDoku,p.yx*gAyar.z*.049+.71);
+        return vec4((a.r-.5)*.8+(a.a-.5)*.35+(b.r-.5)*1.1+(c.r-.5)*1.1,(a.gb-.5)+(b.gb-.5)*.6,0.);}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {vec3 gN=inverseTransformDirection(normal,viewMatrix),w=pow(abs(gN),vec3(4.));w/=w.x+w.y+w.z;
+      vec4 y=gOrnek(gP.xz),x=gOrnek(gP.zy),z=gOrnek(gP.xy);
+      diffuseColor.rgb*=max(.2,1.+gAyar.x*(y.r*w.y+x.r*w.x+z.r*w.z));
+      vec3 e=vec3(y.g,0.,y.b)*w.y+vec3(0.,x.b,x.g)*w.x+vec3(z.g,z.b,0.)*w.z;
+      normal=normalize((viewMatrix*vec4(normalize(gN-e*gAyar.y),0.)).xyz);}`);
+  };
+  return m;
+}
+// Su: aynı doku iki yönde kayar, dalga eğimini verir
+function suMat(renk) {
+  const m = new THREE.MeshStandardMaterial({ color: renk, roughness: .16, metalness: .75 }), t = { value: 0 }; m.zaman = t;
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { gDoku: { value: gurultuDoku() }, gT: t });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gP;').replace('#include <project_vertex>', '#include <project_vertex>\ngP=(modelMatrix*vec4(transformed,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 gP;uniform sampler2D gDoku;uniform float gT;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {vec2 e=texture2D(gDoku,gP.xz*.021+gT*vec2(.012,.006)).gb+texture2D(gDoku,gP.zx*.053-gT*vec2(.009,.015)).gb-1.;normal=normalize((viewMatrix*vec4(normalize(vec3(-e.x*.55,1.,-e.y*.55)),0.)).xyz);}`); };
+  return m;
+}
 
 // Renkli parçaları tek geometride birleştirir (köşe rengiyle)
 function parca(g, renk, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
@@ -107,17 +139,18 @@ function dunyaKur(T, ciz) {
   Object.assign(gunes.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 320 }); gunes.shadow.bias = -.0006; gunes.shadow.normalBias = .05; sahne.add(gunes, gunes.target);
 
   // Arazi
+  const toprakMat = ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide, envMapIntensity: .35 }), id === 'istanbul' ? .5 : .62, id === 'yayla' ? 1.5 : 1.1, id === 'yayla' ? 6 : 11);
   const orx = (Math.min(...T.x) + Math.max(...T.x)) / 2, orz = (Math.min(...T.z) + Math.max(...T.z)) / 2, yar = 640;
   const yakin = (x, z) => { let b = 1e12, k = 0; for (let i = 0; i < T.n; i++) { const a = T.x[i] - x, c = T.z[i] - z, q = a * a + c * c; if (q < b) { b = q; k = i; } } return [Math.sqrt(b), k]; };
   const tepe = (x, z) => {
-    const f = fbm(x / 120 + 40, z / 120 + 40), kenar = yumusak(330, 620, Math.hypot(x - orx, z - orz));
+    const f = GUR.bukulu(x / 150 + 40, z / 150 + 40), kenar = yumusak(330, 620, Math.hypot(x - orx, z - orz));
     if (id === 'istanbul') return -14 * yumusak(20, 90, z - (Math.min(...T.z) * -0 + 420)) - 16 * yumusak(40, 110, -z) + f * S.yamac * yumusak(-10, 60, z) * (1 - yumusak(380, 440, z)) - 3 * yumusak(360, 460, Math.abs(x)) ;
-    if (id === 'kapadokya') return Math.floor(f * 7 + .0) / 7 * S.yamac * .55 + f * S.yamac * .6 - 4 + kenar * (40 + 90 * fbm(x / 90, z / 90));
-    return f * S.yamac + kenar * (30 + 150 * fbm(x / 140, z / 140));
+    if (id === 'kapadokya') return Math.floor(f * 7 + .0) / 7 * S.yamac * .55 + f * S.yamac * .6 - 4 + kenar * (20 + 130 * GUR.sirt(x / 210, z / 210));
+    return f * S.yamac + kenar * (10 + 230 * GUR.sirt(x / 260, z / 260));
   };
   const zemin = (x, z, y = yakin(x, z)) => { const [D, i] = y, ry = T.y[i], e = yumusak(w + 9, w + 75, D); return D < w + 6 ? ry - .9 : (ry - .25) * (1 - e) + Math.max(tepe(x, z), ry * .3 - 20) * e; };
   const [c1, c2, c3] = S.toprak.map(renk), kr = renk(S.kaya), gc = new THREE.Color();
-  const zrenk = (k, x, z, y, dik) => { const f = fbm(x / 26, z / 26); k.copy(c1).lerp(c2, yumusak(.4, .7, f)).lerp(c3, yumusak(.5, .2, f) * .8).lerp(kr, dik);
+  const zrenk = (k, x, z, y, dik) => { const f = GUR.bukulu(x / 34, z / 34, .7, 4); k.copy(c1).lerp(c2, yumusak(.42, .66, f)).lerp(c3, yumusak(.5, .3, f) * .8).lerp(kr, dik);
     if (id === 'kapadokya') k.lerp(gc.set(Math.floor(y / 2.6) % 2 ? 0xf2d3b3 : 0xd08562), .28 + dik * .4); return k.multiplyScalar(.93 + karma(x, z) * .12); };
   {
     const N = 210, g = new THREE.PlaneGeometry(yar * 2, yar * 2, N, N).rotateX(-Math.PI / 2), p = g.attributes.position, c = new Float32Array(p.count * 3), k = new THREE.Color();
@@ -125,7 +158,7 @@ function dunyaKur(T, ciz) {
     g.computeVertexNormals();
     for (let i = 0; i < p.count; i++) zrenk(k, p.getX(i), p.getZ(i), p.getY(i), yumusak(.86, .6, g.attributes.normal.getY(i))).toArray(c, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: .35 })); m.receiveShadow = true; sahne.add(m);
+    const m = new THREE.Mesh(g, toprakMat); m.receiveShadow = true; sahne.add(m);
   }
   // Şerit üretici: her örnekte (yanal, yükseklik) noktalarından yüzey
   const serit = (kes, mat, o = {}) => {
@@ -145,8 +178,8 @@ function dunyaKur(T, ciz) {
     for (const x of [.27, .4, .6, .73]) { const g = c.createLinearGradient((x - .06) * a, 0, (x + .06) * a, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.5, 'rgba(0,0,0,.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, a, a); }
     c.fillStyle = '#f3eee2'; c.fillRect(a * .035, 0, a * .014, a); c.fillRect(a * .951, 0, a * .014, a); c.fillRect(a * .4935, 0, a * .013, a * .45);
   }); yolDoku.wrapS = yolDoku.wrapT = THREE.RepeatWrapping;
-  serit([[-w, 0], [0, .06], [w, 0]], new THREE.MeshStandardMaterial({ map: yolDoku, roughness: gece ? .42 : .85, metalness: gece ? .15 : 0, side: cift, envMapIntensity: gece ? 1 : .5 }));
-  for (const y of [-1, 1]) serit([[y * w, -.02], [y * (w + 3), -.05], [y * (w + 5.5), -.05], [y * (w + 9), -1.1]], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: cift, envMapIntensity: .35 }), { renk: (k, x, z, q) => zrenk(k, x, z, q, 0) });
+  serit([[-w, 0], [0, .06], [w, 0]], ayrinti(new THREE.MeshStandardMaterial({ map: yolDoku, roughness: gece ? .42 : .85, metalness: gece ? .15 : 0, side: cift, envMapIntensity: gece ? 1 : .5 }), .42, gece ? .12 : .3, 5));
+  for (const y of [-1, 1]) serit([[y * w, -.02], [y * (w + 3), -.05], [y * (w + 5.5), -.05], [y * (w + 9), -1.1]], toprakMat, { renk: (k, x, z, q) => zrenk(k, x, z, q, 0) });
   // Bordür: virajlarda kırmızı-beyaz
   const bd = tuval(8, 64, (c) => { c.fillStyle = '#f5f0e6'; c.fillRect(0, 0, 8, 64); c.fillStyle = '#d8322a'; c.fillRect(0, 0, 8, 32); }); bd.wrapT = THREE.RepeatWrapping;
   const vir = i => { for (let j = -5; j < 6; j++) if (Math.abs(T.k[mod(i + j, T.n)]) > .011) return true; return false; };
@@ -157,7 +190,7 @@ function dunyaKur(T, ciz) {
   for (const y of [-1, 1]) serit([[y * (w + 4.7), .45], [y * (w + 4.6), .62], [y * (w + 4.7), .85]], bm).castShadow = true;
 
   // Dekor yardımcıları
-  const vm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, envMapIntensity: .5 }), o = new THREE.Object3D();
+  const vm = ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, envMapIntensity: .5 }), id === 'kapadokya' ? .55 : .4, id === 'kapadokya' ? 1.3 : .8, 5), o = new THREE.Object3D();
   const cokla = (g, l, m = vm, golge = true) => { if (!l.length) return; const M = new THREE.InstancedMesh(g, m, l.length); l.forEach((q, i) => { o.position.set(q[0], q[1], q[2]); o.rotation.set(0, q[3] || 0, 0); const s = q[4] || 1; Array.isArray(s) ? o.scale.set(...s) : o.scale.setScalar(s); o.updateMatrix(); M.setMatrixAt(i, o.matrix); if (q[5]) M.setColorAt(i, gc.set(q[5])); }); M.castShadow = golge; M.receiveShadow = true; M.frustumCulled = false; sahne.add(M); return M; };
   const dolu = [], sac = (n, pay, maks, f, ara = 0) => { let d = 0; for (let q = 0; q < n * 12 && d < n; q++) { const x = orx + (R() * 2 - 1) * 470, z = orz + (R() * 2 - 1) * 470, y = yakin(x, z); if (y[0] < w + pay || y[0] > maks) continue; if (ara && dolu.some(u => Math.hypot(u[0] - x, u[1] - z) < ara + u[2])) continue; const h = zemin(x, z, y); if (S.deniz != null && h < S.deniz + 1.5) continue; if (ara) dolu.push([x, z, ara]); f(x, h, z, y); d++; } };
   const nok = (i, d, dy = 0) => { i = mod(i, T.n); return [T.x[i] - T.tz[i] * d, T.y[i] + dy, T.z[i] + T.tx[i] * d, Math.atan2(T.tx[i], T.tz[i])]; };
@@ -203,7 +236,7 @@ function dunyaKur(T, ciz) {
   }
   if (id === 'yayla') {
     const cam = a => birlestir([parca(sil(.22, .34, 2, 7), 0x5b3d28, 0, .8, 0), ...[0, 1, 2, 3].map(i => parca(new THREE.ConeGeometry(2.3 - i * .48, 2.9 - i * .25, 9), (k, x, y) => k.set(a).lerp(gc.set(0x9dbb5a), kis((y - 1 - i * 1.6) * .12 + .1, 0, .4)), Math.sin(i * 2) * .08, 2.6 + i * 1.65, 0, 0, i))]);
-    const A = [], B = []; sac(1100, 8, 230, (x, y, z) => { if (fbm(x / 60, z / 60) > .42) (R() > .5 ? A : B).push([x, y - .2, z, R() * 6, .75 + R() * .95]); }); cokla(cam(0x2d5b38), A); cokla(cam(0x3c6e3c), B);
+    const A = [], B = []; sac(1100, 8, 230, (x, y, z) => { if (fbm(x / 80, z / 80, 3) > .45) (R() > .5 ? A : B).push([x, y - .2, z, R() * 6, .75 + R() * .95]); }); cokla(cam(0x2d5b38), A); cokla(cam(0x3c6e3c), B);
     const catı = (w2, h, d) => { const s = new THREE.Shape(); s.moveTo(-w2, 0); s.lineTo(0, h); s.lineTo(w2, 0); s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2); };
     const ev = birlestir([parca(kutu(6, 2.4, 7), 0x9a948a, 0, .2, 0), parca(kutu(6.2, 2.8, 7.2), (k, x, y) => k.set(Math.floor(y * 3.2) % 2 ? 0x8a5a36 : 0x744827), 0, 2.8, 0), parca(catı(4.3, 2.5, 8.6), 0xb0442f, 0, 4.1, 0), ...[-1.7, 1.7].flatMap(x => [3.62, -3.62].map(z => parca(kutu(1.1, 1.2, .08), 0xffe9b0, x, 3, z))), ...[-2, 0, 2].flatMap(z => [3.12, -3.12].map(x => parca(kutu(.08, 1.1, 1), 0xffe9b0, x, 3, z))), parca(kutu(.8, 1.8, .8), 0x77736c, 1.6, 6, -1.5)]);
     const E = []; sac(34, 15, 80, (x, y, z, q) => E.push([x, y + .3, z, Math.atan2(T.tx[q[1]], T.tz[q[1]]) + (R() > .5 ? 1.57 : 0) + R() * .3, .9 + R() * .4]), 11); cokla(ev, E);
@@ -213,7 +246,7 @@ function dunyaKur(T, ciz) {
     const tas = []; sac(150, 7, 160, (x, y, z) => tas.push([x, y, z, R() * 6, [.6 + R() * 2, .5 + R() * 1.4, .6 + R() * 2]])); cokla(parca(new THREE.DodecahedronGeometry(1, 0), 0x8d928a), tas);
   }
   if (gece) {
-    const su = new THREE.Mesh(new THREE.PlaneGeometry(3200, 3200).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b2a58, roughness: .16, metalness: .75 })); su.position.set(orx, S.deniz, orz); sahne.add(su);
+    const su = new THREE.Mesh(new THREE.PlaneGeometry(3200, 3200).rotateX(-Math.PI / 2), suMat(0x1b2a58)); su.position.set(orx, S.deniz, orz); sahne.add(su); canli.push(z => { su.material.zaman.value = z; });
     // Pencereli binalar: her boy için ayrı doku tekrarı
     for (let t = 0; t < 7; t++) {
       const gx = 9 + t % 3 * 3, gy = 9 + t * 4.5, gz = 9 + t % 2 * 4, kr3 = [0x8a6a72, 0x6a6e90, 0x9a7a62, 0x5c6488, 0x7c5a78, 0x8c8088, 0x5a6a8c][t];

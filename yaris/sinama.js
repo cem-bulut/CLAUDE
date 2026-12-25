@@ -16,4 +16,11 @@ for (const def of P.PISTLER) {
     console.log(def.id.padEnd(10), 'L', T.L.toFixed(0), 'min R', (1 / kmax).toFixed(0), 'ayrık', ayrik.toFixed(0), 'ped', T.pedler.length, 'zorluk', zor, 'bitiş', A.map(c => c.bitis.toFixed(1)).join(' '), 'temas', carp);
   }
 }
+{ // gürültü: aralık, tohum, süreklilik, dikişsizlik
+  const { gurultuKur } = require('./gurultu.js'), a = gurultuKur(34), b = gurultuKur(34), c = gurultuKur(35); let en = 1, ust = 0, fark = 0;
+  for (let i = 0; i < 40000; i++) { const x = i * .137 - 900, y = i * .0713 - 700, f = a.fbm(x, y), s = a.sirt(x, y); en = Math.min(en, f); ust = Math.max(ust, f); assert(s >= 0 && s <= 1); assert.equal(f, b.fbm(x, y)); if (f !== c.fbm(x, y)) fark++; assert(Math.abs(a.perlin(x, y) - a.perlin(x + 1e-5, y)) < 1e-3); }
+  assert(en < .3 && ust > .7 && fark > 39000);
+  for (let i = 0; i < 600; i++) assert(Math.abs(a.fbm(0, i / 100, 5, 6) - a.fbm(6, i / 100, 5, 6)) < 1e-9, 'dikiş var');
+  console.log('gürültü   ', en.toFixed(2), ust.toFixed(2));
+}
 console.log('tamam');
