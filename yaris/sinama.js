@@ -23,4 +23,9 @@ for (const def of P.PISTLER) {
   for (let i = 0; i < 600; i++) assert(Math.abs(a.fbm(0, i / 100, 5, 6) - a.fbm(6, i / 100, 5, 6)) < 1e-9, 'dikiş var');
   console.log('gürültü   ', en.toFixed(2), ust.toFixed(2));
 }
+{ // normal haritası: düz yüzey (128,128,255); sağa yükselen yamaç sola, aşağı yükselen yamaç yukarı bakar
+  const { normalVeri } = require('./kabartma.js'), n = 8, al = (f, g = 4) => [...normalVeri(Float32Array.from({ length: n * n }, (_, i) => f(i % n, i / n | 0)), n, n, g)].slice((3 * n + 3) * 4, (3 * n + 3) * 4 + 3);
+  assert.deepEqual(al(() => .5), [128, 128, 255]); assert(al(x => x / n)[0] < 110); assert(al((x, y) => y / n)[1] > 145);
+  const v = al((x, y) => (x + y) / 16).map(q => q / 127.5 - 1); assert(Math.abs(Math.hypot(...v) - 1) < .02); console.log('normal     birim uzunluk', Math.hypot(...v).toFixed(3));
+}
 console.log('tamam');

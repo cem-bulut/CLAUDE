@@ -16,6 +16,7 @@ const yumusak = (a, b, v) => { v = kis((v - a) / (b - a), 0, 1); return v * v * 
 let _gd; function gurultuDoku() { if (!_gd) { _gd = new THREE.DataTexture(GUR.doku(256), 256, 256); _gd.wrapS = _gd.wrapT = THREE.RepeatWrapping; _gd.magFilter = THREE.LinearFilter; _gd.minFilter = THREE.LinearMipmapLinearFilter; _gd.generateMipmaps = true; _gd.anisotropy = 4; _gd.needsUpdate = true; } return _gd; }
 // renk: leke gücü, kabart: kabartma gücü, olcek: desenin metre cinsinden boyu
 function ayrinti(m, renk, kabart, olcek = 9) {
+  m._kab = 1; kabartmaKur(m);
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { gDoku: { value: gurultuDoku() }, gAyar: { value: new THREE.Vector3(renk, kabart, 1 / olcek) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gP;').replace('#include <project_vertex>', `#include <project_vertex>
@@ -32,8 +33,11 @@ function ayrinti(m, renk, kabart, olcek = 9) {
       {vec3 gN=inverseTransformDirection(normal,viewMatrix),w=pow(abs(gN),vec3(4.));w/=w.x+w.y+w.z;
       vec4 y=gOrnek(gP.xz),x=gOrnek(gP.zy),z=gOrnek(gP.xy);
       diffuseColor.rgb*=max(.2,1.+gAyar.x*(y.r*w.y+x.r*w.x+z.r*w.z));
+      #ifdef KABARTMA
       vec3 e=vec3(y.g,0.,y.b)*w.y+vec3(0.,x.b,x.g)*w.x+vec3(z.g,z.b,0.)*w.z;
-      normal=normalize((viewMatrix*vec4(normalize(gN-e*gAyar.y),0.)).xyz);}`);
+      normal=normalize((viewMatrix*vec4(normalize(gN-e*gAyar.y),0.)).xyz);
+      #endif
+      }`);
   };
   return m;
 }
@@ -93,7 +97,7 @@ function aracGeolari() {
 }
 function aracModeli(renk, no) {
   const G = aracGeolari(), g = new THREE.Group(), kasa = new THREE.Group(); g.rotation.order = 'YXZ';
-  const boya = new THREE.MeshStandardMaterial({ color: renk, metalness: .25, roughness: .28, envMapIntensity: 1.1 });
+  const boya = kaporta(new THREE.MeshStandardMaterial({ color: renk, metalness: .25, roughness: .28, envMapIntensity: 1.1 }));
   const m2 = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .2, roughness: .32 });
   const stop = new THREE.MeshStandardMaterial({ color: 0x660808, emissive: 0xff1a10, emissiveIntensity: .8 });
   const far = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2cc, emissiveIntensity: 1 });
@@ -178,15 +182,16 @@ function dunyaKur(T, ciz) {
     for (const x of [.27, .4, .6, .73]) { const g = c.createLinearGradient((x - .06) * a, 0, (x + .06) * a, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.5, 'rgba(0,0,0,.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, a, a); }
     c.fillStyle = '#f3eee2'; c.fillRect(a * .035, 0, a * .014, a); c.fillRect(a * .951, 0, a * .014, a); c.fillRect(a * .4935, 0, a * .013, a * .45);
   }); yolDoku.wrapS = yolDoku.wrapT = THREE.RepeatWrapping;
-  serit([[-w, 0], [0, .06], [w, 0]], ayrinti(new THREE.MeshStandardMaterial({ map: yolDoku, roughness: gece ? .42 : .85, metalness: gece ? .15 : 0, side: cift, envMapIntensity: gece ? 1 : .5 }), .42, gece ? .12 : .3, 5));
+  serit([[-w, 0], [0, .06], [w, 0]], kabart(ayrinti(new THREE.MeshStandardMaterial({ map: yolDoku, roughness: gece ? .42 : .85, metalness: gece ? .15 : 0, side: cift, envMapIntensity: gece ? 1 : .5 }), .42, gece ? .12 : .3, 5), KABARTMA.asfalt(GUR), gece ? .8 : 1.1));
   for (const y of [-1, 1]) serit([[y * w, -.02], [y * (w + 3), -.05], [y * (w + 5.5), -.05], [y * (w + 9), -1.1]], toprakMat, { renk: (k, x, z, q) => zrenk(k, x, z, q, 0) });
   // Bordür: virajlarda kırmızı-beyaz
   const bd = tuval(8, 64, (c) => { c.fillStyle = '#f5f0e6'; c.fillRect(0, 0, 8, 64); c.fillStyle = '#d8322a'; c.fillRect(0, 0, 8, 32); }); bd.wrapT = THREE.RepeatWrapping;
   const vir = i => { for (let j = -5; j < 6; j++) if (Math.abs(T.k[mod(i + j, T.n)]) > .011) return true; return false; };
-  for (const y of [-1, 1]) serit([[y * (w - .1), .01], [y * (w + .5), .1], [y * (w + 1.1), .0]], new THREE.MeshStandardMaterial({ map: bd, roughness: .7, side: cift }), { boy: 4, sart: vir });
+  const bdm = kabart(new THREE.MeshStandardMaterial({ map: bd, roughness: .7, side: cift }), KABARTMA.bordur(), .8);
+  for (const y of [-1, 1]) serit([[y * (w - .1), .01], [y * (w + .5), .1], [y * (w + 1.1), .0]], bdm, { boy: 4, sart: vir });
   // Bariyer
   const bar = tuval(8, 32, c => { const g = c.createLinearGradient(0, 0, 8, 0); g.addColorStop(0, '#8f949c'); g.addColorStop(.5, '#eef0f2'); g.addColorStop(1, '#8f949c'); c.fillStyle = g; c.fillRect(0, 0, 8, 32); }); bar.wrapT = THREE.RepeatWrapping;
-  const bm = new THREE.MeshStandardMaterial({ map: bar, roughness: .4, metalness: .4, side: cift });
+  const bm = kabart(new THREE.MeshStandardMaterial({ map: bar, roughness: .38, metalness: .55, side: cift }), KABARTMA.bariyer(), .9);
   for (const y of [-1, 1]) serit([[y * (w + 4.7), .45], [y * (w + 4.6), .62], [y * (w + 4.7), .85]], bm).castShadow = true;
 
   // Dekor yardımcıları
@@ -251,7 +256,7 @@ function dunyaKur(T, ciz) {
     for (let t = 0; t < 7; t++) {
       const gx = 9 + t % 3 * 3, gy = 9 + t * 4.5, gz = 9 + t % 2 * 4, kr3 = [0x8a6a72, 0x6a6e90, 0x9a7a62, 0x5c6488, 0x7c5a78, 0x8c8088, 0x5a6a8c][t];
       const kat = Math.round(gy / 3), sut = 5, dk = isik => tuval(sut * 20, kat * 24, (c, A, B) => { const Q = rastgele(t * 9 + 3); c.fillStyle = isik ? '#000' : '#fff'; c.fillRect(0, 0, A, B); for (let x = 0; x < sut; x++) for (let y = 0; y < kat; y++) { const v = Q(), y2 = Q(); c.fillStyle = v < .5 ? ['#ffcf7a', '#ffe3ae', '#ffb45e', '#cfe0ff'][y2 * 4 | 0] : isik ? '#000' : '#23243c'; c.fillRect(x * 20 + 5, y * 24 + 6, 10, 13); } });
-      const b = new THREE.MeshStandardMaterial({ map: dk(0), color: kr3, emissive: 0xffffff, emissiveMap: dk(1), emissiveIntensity: .95, roughness: .8 }), ct = new THREE.MeshStandardMaterial({ color: 0x6a3a38, roughness: .9 }), l = [];
+      const b = kabart(new THREE.MeshStandardMaterial({ map: dk(0), color: kr3, emissive: 0xffffff, emissiveMap: dk(1), emissiveIntensity: .95, roughness: .7 }), KABARTMA.bina(kat, sut, GUR), 1), ct = new THREE.MeshStandardMaterial({ color: 0x6a3a38, roughness: .9 }), l = [];
       sac(t < 3 ? 50 : 26, 9 + Math.max(gx, gz) * .75, 150, (x, y, z, q) => l.push([x, y + gy / 2 - 1.5, z, Math.atan2(T.tx[q[1]], T.tz[q[1]])]), Math.max(gx, gz) * .62);
       const g = kutu(gx, gy, gz); const M = cokla(g, l, b); if (M) M.material = [b, b, ct, ct, b, b];
     }
@@ -276,7 +281,7 @@ function dunyaKur(T, ciz) {
     const ag = []; sac(260, 6.5, 60, (x, y, z) => ag.push([x, y - .2, z, R() * 6, .7 + R() * .6]), 1.5); cokla(birlestir([parca(sil(.2, .3, 2.6, 6), 0x4a3a34, 0, 1.2, 0), parca(new THREE.IcosahedronGeometry(1.9, 1), 0x3f6a4c, 0, 3.8, 0), parca(new THREE.IcosahedronGeometry(1.3, 1), 0x4c7a54, .9, 4.7, .4)]), ag);
   }
   return { sahne, gunes, gyon, S, gece, guncelle: (t, kam) => canli.forEach(f => f(t, kam)),
-    yokEt() { sahne.traverse(q => { if (q.geometry && !Object.values(aracGeo || {}).includes(q.geometry)) q.geometry.dispose(); if (q.material) [].concat(q.material).forEach(m => { m.map && m.map !== _isik && m.map.dispose(); m.dispose(); }); }); sahne.environment && sahne.environment.dispose(); gunes.shadow.map && gunes.shadow.map.dispose(); } };
+    yokEt() { sahne.traverse(q => { if (q.geometry && !Object.values(aracGeo || {}).includes(q.geometry)) q.geometry.dispose(); if (q.material) [].concat(q.material).forEach(m => { m.map && m.map !== _isik && m.map.dispose(); m._nm && m._nm.dispose(); m.dispose(); }); }); sahne.environment && sahne.environment.dispose(); gunes.shadow.map && gunes.shadow.map.dispose(); } };
 }
 let _isik; function isikDoku() { return _isik ||= tuval(64, 64, c => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }); }
 
