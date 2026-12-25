@@ -1,5 +1,5 @@
 // Normal ve pürüzlülük haritaları: üretir ve malzemelere bağlar.
-let kabartmaAcik = true, puruzAcik = true, aoAcik = true;
+let kabartmaAcik = true, puruzAcik = true, aoAcik = true, sssAcik = true;
 
 // h: 0..1 yükseklik dizisi (tuval sırasıyla, satır 0 üstte). Kenarlar dikişsiz sarılır. Alfa kanalı yüksekliği taşır.
 function normalVeri(h, w, n, guc) {
@@ -41,9 +41,14 @@ function kabartmaKur(m) {
   if (m._nm) m.normalMap = kabartmaAcik ? m._nm : null; if (m._kab) { if (kabartmaAcik) m.defines.KABARTMA = ''; else delete m.defines.KABARTMA; }
   if (m._rm) { m.roughnessMap = puruzAcik ? m._rm : null; m.roughness = puruzAcik ? m._rk : m._r0; } if (m._kab) { if (puruzAcik) m.defines.PURUZ = ''; else delete m.defines.PURUZ; }
   if (m._rm && m._nm) m.aoMap = aoAcik ? m._rm : null;
+  if (m._sss) { if (sssAcik) m.defines.SSS = ''; else delete m.defines.SSS; }
   if (m._nm || m._kab || m._rm) m.needsUpdate = true;
 }
-function yuzeyAyar(kab, par, sahne, ao = aoAcik) { aoAcik = ao; kabartmaAcik = kab; puruzAcik = par; sahne && sahne.traverse(q => q.material && [].concat(q.material).forEach(kabartmaKur)); }
+function yuzeyAyar(kab, par, sahne, ao = aoAcik, sss = sssAcik) { aoAcik = ao; sssAcik = sss; kabartmaAcik = kab; puruzAcik = par; sahne && sahne.traverse(q => q.material && [].concat(q.material).forEach(kabartmaKur)); }
+
+// Yüzey altı saçılması: ayrinti() uygulanmış malzemeye ışık geçirgenliği verir (hesap golge.js içinde).
+// Gölge haritasına ön yüz yazılır; kalınlık ancak böyle ölçülebilir.
+function gecirgen(m, renk, mesafe, sarma, guc) { const c = new THREE.Color(renk); m._sss = [new THREE.Vector4(c.r, c.g, c.b, mesafe), new THREE.Vector2(sarma, guc)]; m.shadowSide = THREE.FrontSide; kabartmaKur(m); return m; }
 
 const gri = v => { v = Math.round(v * 255); return `rgb(${v},${v},${v})`; };
 const oluk = (g, w, yol, derin = .2) => { g.lineJoin = 'round'; for (const [k, v] of [[1, .5 - (.5 - derin) * .35], [.6, .5 - (.5 - derin) * .7], [.3, derin]]) { g.strokeStyle = gri(v); g.lineWidth = w * k; g.beginPath(); yol(g); g.stroke(); } };

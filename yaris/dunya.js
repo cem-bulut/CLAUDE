@@ -19,7 +19,7 @@ let _gd; function gurultuDoku() { if (!_gd) { _gd = new THREE.DataTexture(GUR.do
 function ayrinti(m, renk, kabart, olcek = 9, puruz = .3, su = 0) {
   m._kab = 1; kabartmaKur(m);
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { gDoku: { value: gurultuDoku() }, gAyar: { value: new THREE.Vector3(renk, kabart, 1 / olcek) }, gPur: { value: new THREE.Vector2(puruz, su) } });
+    Object.assign(s.uniforms, { gDoku: { value: gurultuDoku() }, gAyar: { value: new THREE.Vector3(renk, kabart, 1 / olcek) }, gPur: { value: new THREE.Vector2(puruz, su) }, gSss: { value: m._sss ? m._sss[0] : null }, gSss2: { value: m._sss ? m._sss[1] : null } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gP;').replace('#include <project_vertex>', `#include <project_vertex>
       vec4 gw=vec4(transformed,1.);
       #ifdef USE_INSTANCING
@@ -28,6 +28,9 @@ function ayrinti(m, renk, kabart, olcek = 9, puruz = .3, su = 0) {
       gP=(modelMatrix*gw).xyz;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 gP;uniform sampler2D gDoku;uniform vec3 gAyar;uniform vec2 gPur;
+      #ifdef SSS
+      uniform vec4 gSss;uniform vec2 gSss2;
+      #endif
       vec4 gOrnek(vec2 p){vec4 a=texture2D(gDoku,p*gAyar.z),b=texture2D(gDoku,p*gAyar.z*.23+.37),c=texture2D(gDoku,p.yx*gAyar.z*.049+.71);
         return vec4((a.r-.5)*.8+(a.a-.5)*.35+(b.r-.5)*1.1+(c.r-.5)*1.1,(a.gb-.5)+(b.gb-.5)*.6,c.r*.55+b.r*.45);}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -207,6 +210,7 @@ function dunyaKur(T, ciz) {
 
   // Dekor yardımcıları
   const vm = ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, envMapIntensity: .5 }), id === 'kapadokya' ? .55 : .4, id === 'kapadokya' ? 1.3 : .8, 5), o = new THREE.Object3D();
+  const canliMat = (leke, renk, mesafe, sarma, guc, ek) => gecirgen(ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, envMapIntensity: .5, ...ek }), leke, .8, 5), renk, mesafe, sarma, guc);
   const cokla = (g, l, m = vm, golge = true) => { if (!l.length) return; const M = new THREE.InstancedMesh(g, m, l.length); l.forEach((q, i) => { o.position.set(q[0], q[1], q[2]); o.rotation.set(0, q[3] || 0, 0); const s = q[4] || 1; Array.isArray(s) ? o.scale.set(...s) : o.scale.setScalar(s); o.updateMatrix(); M.setMatrixAt(i, o.matrix); if (q[5]) M.setColorAt(i, gc.set(q[5])); }); M.castShadow = golge; M.receiveShadow = true; M.frustumCulled = false; sahne.add(M); return M; };
   const dolu = [], sac = (n, pay, maks, f, ara = 0) => { let d = 0; for (let q = 0; q < n * 12 && d < n; q++) { const x = orx + (R() * 2 - 1) * 470, z = orz + (R() * 2 - 1) * 470, y = yakin(x, z); if (y[0] < w + pay || y[0] > maks) continue; if (ara && dolu.some(u => Math.hypot(u[0] - x, u[1] - z) < ara + u[2])) continue; const h = zemin(x, z, y); if (S.deniz != null && h < S.deniz + 1.5) continue; if (ara) dolu.push([x, z, ara]); f(x, h, z, y); d++; } };
   const nok = (i, d, dy = 0) => { i = mod(i, T.n); return [T.x[i] - T.tz[i] * d, T.y[i] + dy, T.z[i] + T.tx[i] * d, Math.atan2(T.tx[i], T.tz[i])]; };
@@ -239,26 +243,26 @@ function dunyaKur(T, ciz) {
     const V = [baca([[3.4, -2], [3, 0], [2.4, 3], [1.5, 6.5], [.9, 9], [.7, 10]], 1.9, 10.4), baca([[3.8, -2], [3.2, 1], [2.6, 4], [1.9, 6], [1.2, 7.6]], 2.3, 8.2), baca([[2.6, -2], [2.3, 1], [1.8, 5], [1.1, 9], [.7, 12.5]], 1.5, 12.9)], L = [[], [], []];
     sac(230, 11, 150, (x, y, z) => { const n = 1 + (R() * 3 | 0); for (let i = 0; i < n; i++) { const X = x + (R() - .5) * 11, Z = z + (R() - .5) * 11, D = yakin(X, Z); if (D[0] > w + 10) L[R() * 3 | 0].push([X, zemin(X, Z, D) - .4, Z, R() * 6, .6 + R() * R() * 1.5]); } }, 5);
     V.forEach((g, i) => cokla(g, L[i]));
-    const cali = [], ot = parca(new THREE.IcosahedronGeometry(1, 1).scale(1, .7, 1), (k, x, y) => k.set(0x8a8a4a).lerp(gc.set(0xc2a85c), y * .5 + .4)); sac(420, 5.6, 90, (x, y, z) => cali.push([x, y + .1, z, R() * 6, .4 + R() * .9])); cokla(ot, cali);
+    const cali = [], ot = parca(new THREE.IcosahedronGeometry(1, 1).scale(1, .7, 1), (k, x, y) => k.set(0x8a8a4a).lerp(gc.set(0xc2a85c), y * .5 + .4)); sac(420, 5.6, 90, (x, y, z) => cali.push([x, y + .1, z, R() * 6, .4 + R() * .9])); cokla(ot, cali, canliMat(.4, 0xe8c860, .5, .4, 1.3));
     // Balonlar
     const br = [[0xd8322a, 0xf7efe0], [0x1f4fa8, 0xf5b83d], [0x0f9aa8, 0xf7efe0], [0xf08a24, 0x7c2050], [0x7c2050, 0xf5b83d], [0xf5b83d, 0xd8322a]];
     br.forEach(([a, b], t) => {
       const p = []; p.push(new THREE.Vector2(1, 0), new THREE.Vector2(2.6, 2.2)); for (let i = 0; i <= 16; i++) { const q = -.62 + i / 16 * (Math.PI / 2 + .62); p.push(new THREE.Vector2(Math.max(.02, Math.cos(q) * 6.3), 8.4 + Math.sin(q) * 6.6)); }
-      const g = birlestir([parca(new THREE.LatheGeometry(p, 24), (k, x, y, z) => k.set(Math.floor((Math.atan2(z, x) + 3.15) / 6.3 * 12 + (y > 11 ? 1 : 0)) % 2 ? a : b)), parca(kutu(1.7, 1.2, 1.7), 0x7a4a2a, 0, -2.6, 0), ...[-1, 1].flatMap(i => [-1, 1].map(j => parca(sil(.04, .04, 2.4, 4), 0x333333, i * .8, -1, j * .8)))]);
+      const g = birlestir([parca(new THREE.LatheGeometry(p, 24), (k, x, y, z) => k.set(Math.floor((Math.atan2(z, x) + 3.15) / 6.3 * 12 + (y > 11 ? 1 : 0)) % 2 ? a : b))]), sepet = birlestir([parca(kutu(1.7, 1.2, 1.7), 0x7a4a2a, 0, -2.6, 0), ...[-1, 1].flatMap(i => [-1, 1].map(j => parca(sil(.04, .04, 2.4, 4), 0x333333, i * .8, -1, j * .8)))]);
       const l = []; for (let i = 0; i < 4; i++) { const n = nok(R() * T.n | 0, (R() > .5 ? 1 : -1) * (35 + R() * 130)); l.push([n[0], n[1] + 26 + R() * 62, n[2], R() * 6, .9 + R() * .6]); }
-      const M = cokla(g, l, vm.clone(), false); M.material.emissive = renk(0xff8a50); M.material.emissiveIntensity = .06; M.material.side = cift;
-      canli.push(z => { M.position.set(Math.sin(z * .05 + t) * 9, Math.sin(z * .13 + t * 2) * 2.4, Math.cos(z * .04 + t) * 9); });
+      const M = cokla(g, l, canliMat(.16, 0xffb878, 6, .35, 1.05, { side: cift, roughness: .7 }), false), M2 = cokla(sepet, l, vm, false); M.material.emissive = renk(0xff8a50); M.material.emissiveIntensity = .06;
+      canli.push(z => { M.position.set(Math.sin(z * .05 + t) * 9, Math.sin(z * .13 + t * 2) * 2.4, Math.cos(z * .04 + t) * 9); M2.position.copy(M.position); });
     });
   }
   if (id === 'yayla') {
     const cam = a => birlestir([parca(sil(.22, .34, 2, 7), 0x5b3d28, 0, .8, 0), ...[0, 1, 2, 3].map(i => parca(new THREE.ConeGeometry(2.3 - i * .48, 2.9 - i * .25, 9), (k, x, y) => k.set(a).lerp(gc.set(0x9dbb5a), kis((y - 1 - i * 1.6) * .12 + .1, 0, .4)), Math.sin(i * 2) * .08, 2.6 + i * 1.65, 0, 0, i))]);
-    const A = [], B = []; sac(1100, 8, 230, (x, y, z) => { if (fbm(x / 80, z / 80, 3) > .45) (R() > .5 ? A : B).push([x, y - .2, z, R() * 6, .75 + R() * .95]); }); cokla(cam(0x2d5b38), A); cokla(cam(0x3c6e3c), B);
+    const A = [], B = []; sac(1100, 8, 230, (x, y, z) => { if (fbm(x / 80, z / 80, 3) > .45) (R() > .5 ? A : B).push([x, y - .2, z, R() * 6, .75 + R() * .95]); }); const igne = canliMat(.4, 0xc4ea4c, .9, .45, 2.2); cokla(cam(0x2d5b38), A, igne); cokla(cam(0x3c6e3c), B, igne);
     const catı = (w2, h, d) => { const s = new THREE.Shape(); s.moveTo(-w2, 0); s.lineTo(0, h); s.lineTo(w2, 0); s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2); };
     const ev = birlestir([parca(kutu(6, 2.4, 7), 0x9a948a, 0, .2, 0), parca(kutu(6.2, 2.8, 7.2), (k, x, y) => k.set(Math.floor(y * 3.2) % 2 ? 0x8a5a36 : 0x744827), 0, 2.8, 0), parca(catı(4.3, 2.5, 8.6), 0xb0442f, 0, 4.1, 0), ...[-1.7, 1.7].flatMap(x => [3.62, -3.62].map(z => parca(kutu(1.1, 1.2, .08), 0xffe9b0, x, 3, z))), ...[-2, 0, 2].flatMap(z => [3.12, -3.12].map(x => parca(kutu(.08, 1.1, 1), 0xffe9b0, x, 3, z))), parca(kutu(.8, 1.8, .8), 0x77736c, 1.6, 6, -1.5)]);
     const E = []; sac(34, 15, 80, (x, y, z, q) => E.push([x, y + .3, z, Math.atan2(T.tx[q[1]], T.tz[q[1]]) + (R() > .5 ? 1.57 : 0) + R() * .3, .9 + R() * .4]), 11); cokla(ev, E);
     const koyun = birlestir([parca(new THREE.IcosahedronGeometry(.62, 1).scale(.85, .8, 1.2), 0xf3eee2, 0, .85, 0), parca(new THREE.IcosahedronGeometry(.27, 1).scale(.8, 1, 1.2), 0x2c2724, 0, 1.12, .85), ...[-.25, .25].flatMap(x => [-.35, .35].map(z => parca(sil(.07, .06, .5, 5), 0x2c2724, x, .25, z)))]);
-    const K = []; sac(34, 7, 45, (x, y, z) => { for (let i = 0; i < 6; i++) { const X = x + (R() - .5) * 9, Z = z + (R() - .5) * 9, D = yakin(X, Z); if (D[0] > w + 7) K.push([X, zemin(X, Z, D) - .05, Z, R() * 6, .9 + R() * .3]); } }); cokla(koyun, K);
-    const C = []; sac(1500, 5.7, 32, (x, y, z) => C.push([x, y, z, R() * 6, .5 + R() * .7, [0xf6d64a, 0xffffff, 0xd76aa8, 0xe85c3c][R() * 4 | 0]])); cokla(birlestir([parca(new THREE.IcosahedronGeometry(.2, 0), 0xffffff, 0, .55, 0), parca(new THREE.IcosahedronGeometry(.16, 0), 0xffffff, .4, .42, .2), parca(new THREE.IcosahedronGeometry(.17, 0), 0xffffff, -.3, .4, -.3)]), C, vm, false);
+    const K = []; sac(34, 7, 45, (x, y, z) => { for (let i = 0; i < 6; i++) { const X = x + (R() - .5) * 9, Z = z + (R() - .5) * 9, D = yakin(X, Z); if (D[0] > w + 7) K.push([X, zemin(X, Z, D) - .05, Z, R() * 6, .9 + R() * .3]); } }); cokla(koyun, K, canliMat(.15, 0xffdcb8, .3, .6, 1.2));
+    const C = []; sac(1500, 5.7, 32, (x, y, z) => C.push([x, y, z, R() * 6, .5 + R() * .7, [0xf6d64a, 0xffffff, 0xd76aa8, 0xe85c3c][R() * 4 | 0]])); cokla(birlestir([parca(new THREE.IcosahedronGeometry(.2, 0), 0xffffff, 0, .55, 0), parca(new THREE.IcosahedronGeometry(.16, 0), 0xffffff, .4, .42, .2), parca(new THREE.IcosahedronGeometry(.17, 0), 0xffffff, -.3, .4, -.3)]), C, canliMat(.1, 0xffe0a0, 1, .5, 1.8), false);
     const tas = []; sac(150, 7, 160, (x, y, z) => tas.push([x, y, z, R() * 6, [.6 + R() * 2, .5 + R() * 1.4, .6 + R() * 2]])); cokla(parca(new THREE.DodecahedronGeometry(1, 0), 0x8d928a), tas);
   }
   if (gece) {
@@ -289,7 +293,7 @@ function dunyaKur(T, ciz) {
     cokla(birlestir([parca(sil(.09, .15, 7.8, 7), 0x3a3d50, 0, 3.7, 0), parca(kutu(3.2, .1, .1), 0x3a3d50, 1.5, 7.6, 0), parca(kutu(1, .12, .35), 0xffe0a8, 3, 7.55, 0)]), L);
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(H, 3)); sahne.add(new THREE.Points(hg, new THREE.PointsMaterial({ color: 0xffc478, size: 5.5, map: isikDoku(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
     cokla(new THREE.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), P, new THREE.MeshBasicMaterial({ map: isikDoku(), color: 0xc08a4c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), false).receiveShadow = false;
-    const ag = []; sac(260, 6.5, 60, (x, y, z) => ag.push([x, y - .2, z, R() * 6, .7 + R() * .6]), 1.5); cokla(birlestir([parca(sil(.2, .3, 2.6, 6), 0x4a3a34, 0, 1.2, 0), parca(new THREE.IcosahedronGeometry(1.9, 1), 0x3f6a4c, 0, 3.8, 0), parca(new THREE.IcosahedronGeometry(1.3, 1), 0x4c7a54, .9, 4.7, .4)]), ag);
+    const ag = []; sac(260, 6.5, 60, (x, y, z) => ag.push([x, y - .2, z, R() * 6, .7 + R() * .6]), 1.5); cokla(birlestir([parca(sil(.2, .3, 2.6, 6), 0x4a3a34, 0, 1.2, 0), parca(new THREE.IcosahedronGeometry(1.9, 1), 0x3f6a4c, 0, 3.8, 0), parca(new THREE.IcosahedronGeometry(1.3, 1), 0x4c7a54, .9, 4.7, .4)]), ag, canliMat(.4, 0xb6e46a, .8, .45, 1.8));
   }
   gunes.uzakCiz(ciz);
   return { sahne, gunes, gyon, S, gece, guncelle: (t, kam) => canli.forEach(f => f(t, kam)),

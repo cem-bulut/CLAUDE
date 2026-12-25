@@ -34,13 +34,31 @@ const GOLGE = { yakin: 60, yakinDer: 319, uzak: 460, uzakDer: 1399 };
     DirectionalLightShadow s=directionalLightShadows[0],u=directionalLightShadows[1];
     float y=gYakin(directionalShadowMap[0],s.shadowMapSize,s.shadowBias,s.shadowRadius,a);
     return w>=1.?y:mix(gUzak(directionalShadowMap[1],u.shadowBias,s.shadowRadius,b),y,w);}
+  #ifdef SSS
+  // Işığın nesne içinde aldığı yol (metre): yüzeyin ışığa uzaklığı eksi ışığın nesneye girdiği yer
+  float gYol(sampler2D m,vec3 c,float en,float der){
+    if(any(lessThan(c,vec3(0.)))||any(greaterThan(c,vec3(1.))))return 0.;
+    float t=0.,don=gGurultu();for(int i=0;i<6;i++)t+=max(0.,c.z-unpackRGBAToDepth(texture2D(m,c.xy+gDisk(float(i),6.,don)*.22/en)));return t/6.*der;}
+  // gSss: rgb geçen ışığın rengi, a sönüm mesafesi (m). gSss2: x sarma, y arkadan parlama gücü
+  vec3 yuzeyAlti(vec3 isik,vec3 L,vec3 N,vec3 V){
+    vec3 a=vDirectionalShadowCoord[0].xyz/vDirectionalShadowCoord[0].w,b=vDirectionalShadowCoord[1].xyz/vDirectionalShadowCoord[1].w;vec2 k=abs(a.xy-.5)*2.;
+    float yol=max(k.x,k.y)<.9&&a.z>0.&&a.z<1.?gYol(directionalShadowMap[0],a,${fl(GOLGE.yakin * 2)},${fl(GOLGE.yakinDer)}):max(0.,gYol(directionalShadowMap[1],b,${fl(GOLGE.uzak * 2)},${fl(GOLGE.uzakDer)})-.4);
+    vec3 gec=exp(-yol/(gSss.a*(.45+gSss.rgb))); // her renk ayrı söner: kalınlaştıkça gSss rengine kayar
+    float nl=dot(N,L),sar=max(0.,(nl+gSss2.x)/(1.+gSss2.x))-max(0.,nl);
+    float arka=pow(clamp(dot(V,-normalize(L+N*.4)),0.,1.),4.)*gSss2.y+max(0.,-nl)*.3*gSss2.y;
+    return isik*gec*gSss.rgb*(sar+arka);}
+  #endif
   #endif
   `;
   const kod = C.lights_fragment_begin, bas = kod.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   if (bas < 0) throw new Error('three gölge kodu beklenen biçimde değil');
   C.lights_fragment_begin = kod.slice(0, bas) + `
   #if defined(RE_Direct) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 1
-  {DirectionalLight g0=directionalLights[0];getDirectionalLightInfo(g0,directLight);if(receiveShadow)directLight.color*=gunesGolgesi();
+  {DirectionalLight g0=directionalLights[0];getDirectionalLightInfo(g0,directLight);
+  #ifdef SSS
+  reflectedLight.directDiffuse+=yuzeyAlti(g0.color,g0.direction,geometryNormal,geometryViewDir)*BRDF_Lambert(material.diffuseColor);
+  #endif
+  if(receiveShadow)directLight.color*=gunesGolgesi();
   RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);}
   #elif ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )` + kod.slice(bas + '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'.length);
 }
