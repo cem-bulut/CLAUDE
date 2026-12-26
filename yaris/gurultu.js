@@ -1,4 +1,6 @@
 // Prosedürel gürültü: tohumlu gradyan (Perlin) gürültüsü ve türevleri. Grafikten bağımsızdır.
+// Tohumlu rastgele sayı üreteci, 0..1
+function rastgele(t) { return () => { t |= 0; t = t + 0x6D2B79F5 | 0; let r = Math.imul(t ^ t >>> 15, 1 | t); r = r + Math.imul(r ^ r >>> 7, 61 | r) ^ r; return ((r ^ r >>> 14) >>> 0) / 4294967296; }; }
 function gurultuKur(tohum = 1) {
   const P = new Uint8Array(512), a = [...Array(256).keys()]; let s = tohum >>> 0 || 1;
   const r = () => ((s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 >>> 0) / 4294967296);

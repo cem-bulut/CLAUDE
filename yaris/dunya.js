@@ -8,7 +8,6 @@ const TEMALAR = {
     toprak: [0x3f4a52, 0x4d5a5a, 0x353c4a], kaya: 0x555, yamac: 14, bulut: .35, yildiz: 1, poz: 1.3, deniz: -3 },
 };
 
-function rastgele(t) { return () => { t |= 0; t = t + 0x6D2B79F5 | 0; let r = Math.imul(t ^ t >>> 15, 1 | t); r = r + Math.imul(r ^ r >>> 7, 61 | r) ^ r; return ((r ^ r >>> 14) >>> 0) / 4294967296; }; }
 const GUR = gurultuKur(34), fbm = GUR.fbm, karma = (x, y) => { let h = Math.imul(Math.round(x * 16), 374761393) + Math.imul(Math.round(y * 16), 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 const yumusak = (a, b, v) => { v = kis((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 
@@ -19,7 +18,7 @@ let _gd; function gurultuDoku() { if (!_gd) { _gd = new THREE.DataTexture(GUR.do
 function ayrinti(m, renk, kabart, olcek = 9, puruz = .3, su = 0) {
   m._kab = 1; if (su) m.defines.AYNA = ''; kabartmaKur(m);
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { gDoku: { value: gurultuDoku() }, gAyar: { value: new THREE.Vector3(renk, kabart, 1 / olcek) }, gPur: { value: new THREE.Vector2(puruz, su) }, gSss: { value: m._sss ? m._sss[0] : null }, gSss2: { value: m._sss ? m._sss[1] : null } }, AYNA);
+    Object.assign(s.uniforms, { gDoku: { value: gurultuDoku() }, gAyar: { value: new THREE.Vector3(renk, kabart, 1 / olcek) }, gPur: { value: new THREE.Vector2(puruz, su) }, gSss: { value: m._sss ? m._sss[0] : null }, gSss2: { value: m._sss ? m._sss[1] : null } }, AYNA, KOSTIK);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gP;').replace('#include <project_vertex>', `#include <project_vertex>
       vec4 gw=vec4(transformed,1.);
       #ifdef USE_INSTANCING
@@ -31,7 +30,7 @@ function ayrinti(m, renk, kabart, olcek = 9, puruz = .3, su = 0) {
       #ifdef SSS
       uniform vec4 gSss;uniform vec2 gSss2;
       #endif
-      float gSu=0.;${AYNA_BAS}
+      float gSu=0.;${AYNA_BAS}${KOSTIK_KOD}
       vec4 gOrnek(vec2 p){vec4 a=texture2D(gDoku,p*gAyar.z),b=texture2D(gDoku,p*gAyar.z*.23+.37),c=texture2D(gDoku,p.yx*gAyar.z*.049+.71);
         return vec4((a.r-.5)*.8+(a.a-.5)*.35+(b.r-.5)*1.1+(c.r-.5)*1.1,(a.gb-.5)+(b.gb-.5)*.6,c.r*.55+b.r*.45);}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -167,7 +166,11 @@ function dunyaKur(T, ciz) {
     if (id === 'kapadokya') return Math.floor(f * 7 + .0) / 7 * S.yamac * .55 + f * S.yamac * .6 - 4 + kenar * (20 + 130 * GUR.sirt(x / 210, z / 210));
     return f * S.yamac + kenar * (10 + 230 * GUR.sirt(x / 260, z / 260));
   };
-  const zemin = (x, z, y = yakin(x, z)) => { const [D, i] = y, ry = T.y[i], e = yumusak(w + 9, w + 75, D); return D < w + 6 ? ry - .9 : (ry - .25) * (1 - e) + Math.max(tepe(x, z), ry * .3 - 20) * e; };
+  // Yayla gölü ve dere geçişi: yolun en alçak noktasına (T.su) göre yerleşir
+  const su = T.su && (() => { const { i } = T.su, d = w + 48, x = T.x[i] - T.tz[i] * d, z = T.z[i] + T.tx[i] * d; return { x, z, y: T.y[i] - 3.1, R: 30, gx: T.x[i], gz: T.z[i], gy: T.su.y }; })();
+  const golU = (x, z) => { const a = Math.atan2(z - su.z, x - su.x); return Math.hypot(x - su.x, z - su.z) / (su.R * (1 + .13 * Math.sin(a * 2 + 1) + .07 * Math.sin(a * 5))); };
+  const zemin0 = (x, z, y) => { const [D, i] = y, ry = T.y[i], e = yumusak(w + 9, w + 75, D); return D < w + 6 ? ry - .9 : (ry - .25) * (1 - e) + Math.max(tepe(x, z), ry * .3 - 20) * e; };
+  const zemin = (x, z, y = yakin(x, z)) => { const h = zemin0(x, z, y); if (!su) return h; const u = golU(x, z); if (u > 2) return h; const dip = u < 1 ? su.y - 2.5 * (1 - u * u) ** .8 - .02 : su.y + (u - 1) * 3; return h + (dip - h) * yumusak(1.9, .95, u) * yumusak(w + 8, w + 14, y[0]); };
   const [c1, c2, c3] = S.toprak.map(renk), kr = renk(S.kaya), gc = new THREE.Color();
   const zrenk = (k, x, z, y, dik) => { const f = GUR.bukulu(x / 34, z / 34, .7, 4); k.copy(c1).lerp(c2, yumusak(.42, .66, f)).lerp(c3, yumusak(.5, .3, f) * .8).lerp(kr, dik);
     if (id === 'kapadokya') k.lerp(gc.set(Math.floor(y / 2.6) % 2 ? 0xf2d3b3 : 0xd08562), .28 + dik * .4); return k.multiplyScalar(.93 + karma(x, z) * .12); };
@@ -176,6 +179,7 @@ function dunyaKur(T, ciz) {
     for (let i = 0; i < p.count; i++) { const x = p.getX(i) + orx, z = p.getZ(i) + orz; p.setXYZ(i, x, zemin(x, z), z); }
     g.computeVertexNormals();
     for (let i = 0; i < p.count; i++) zrenk(k, p.getX(i), p.getZ(i), p.getY(i), yumusak(.86, .6, g.attributes.normal.getY(i))).toArray(c, i * 3);
+    if (su) for (let i = 0; i < p.count; i++) { const u = golU(p.getX(i), p.getZ(i)); if (u < 1.25) { k.fromArray(c, i * 3).lerp(gc.set(0xc9b98c).lerp(kr, fbm(p.getX(i) / 5, p.getZ(i) / 5) * .6), yumusak(1.25, 1, u)).toArray(c, i * 3); } } // kumlu, çakıllı dip
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     const m = new THREE.Mesh(g, toprakMat); m.receiveShadow = true; sahne.add(m);
   }
@@ -214,7 +218,7 @@ function dunyaKur(T, ciz) {
   const vm = ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, envMapIntensity: .5 }), id === 'kapadokya' ? .55 : .4, id === 'kapadokya' ? 1.3 : .8, 5), o = new THREE.Object3D();
   const canliMat = (leke, renk, mesafe, sarma, guc, ek) => gecirgen(ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, envMapIntensity: .5, ...ek }), leke, .8, 5), renk, mesafe, sarma, guc);
   const cokla = (g, l, m = vm, golge = true) => { if (!l.length) return; const M = new THREE.InstancedMesh(g, m, l.length); l.forEach((q, i) => { o.position.set(q[0], q[1], q[2]); o.rotation.set(0, q[3] || 0, 0); const s = q[4] || 1; Array.isArray(s) ? o.scale.set(...s) : o.scale.setScalar(s); o.updateMatrix(); M.setMatrixAt(i, o.matrix); if (q[5]) M.setColorAt(i, gc.set(q[5])); }); M.castShadow = golge; M.receiveShadow = true; M.frustumCulled = false; sahne.add(M); return M; };
-  const dolu = [], sac = (n, pay, maks, f, ara = 0) => { let d = 0; for (let q = 0; q < n * 12 && d < n; q++) { const x = orx + (R() * 2 - 1) * 470, z = orz + (R() * 2 - 1) * 470, y = yakin(x, z); if (y[0] < w + pay || y[0] > maks) continue; if (ara && dolu.some(u => Math.hypot(u[0] - x, u[1] - z) < ara + u[2])) continue; const h = zemin(x, z, y); if (S.deniz != null && h < S.deniz + 1.5) continue; if (ara) dolu.push([x, z, ara]); f(x, h, z, y); d++; } };
+  const dolu = [], sac = (n, pay, maks, f, ara = 0) => { let d = 0; for (let q = 0; q < n * 12 && d < n; q++) { const x = orx + (R() * 2 - 1) * 470, z = orz + (R() * 2 - 1) * 470, y = yakin(x, z); if (y[0] < w + pay || y[0] > maks) continue; if (ara && dolu.some(u => Math.hypot(u[0] - x, u[1] - z) < ara + u[2])) continue; const h = zemin(x, z, y); if (S.deniz != null && h < S.deniz + 1.5) continue; if (su && golU(x, z) < 1.06) continue; if (ara) dolu.push([x, z, ara]); f(x, h, z, y); d++; } };
   const nok = (i, d, dy = 0) => { i = mod(i, T.n); return [T.x[i] - T.tz[i] * d, T.y[i] + dy, T.z[i] + T.tx[i] * d, Math.atan2(T.tx[i], T.tz[i])]; };
   { const l = []; for (let i = 0; i < T.n; i += 2) l.push(nok(i, w + 4.75), nok(i, -w - 4.75)); cokla(parca(kutu(.14, 1.1, .14), 0x6f737a, 0, .3, 0), l, vm, false); }
   // Viraj okları (dış kenarda)
@@ -263,8 +267,17 @@ function dunyaKur(T, ciz) {
     const ev = birlestir([parca(kutu(6, 2.4, 7), 0x9a948a, 0, .2, 0), parca(kutu(6.2, 2.8, 7.2), (k, x, y) => k.set(Math.floor(y * 3.2) % 2 ? 0x8a5a36 : 0x744827), 0, 2.8, 0), parca(catı(4.3, 2.5, 8.6), 0xb0442f, 0, 4.1, 0), ...[-1.7, 1.7].flatMap(x => [3.62, -3.62].map(z => parca(kutu(1.1, 1.2, .08), 0xffe9b0, x, 3, z))), ...[-2, 0, 2].flatMap(z => [3.12, -3.12].map(x => parca(kutu(.08, 1.1, 1), 0xffe9b0, x, 3, z))), parca(kutu(.8, 1.8, .8), 0x77736c, 1.6, 6, -1.5)]);
     const E = []; sac(34, 15, 80, (x, y, z, q) => E.push([x, y + .3, z, Math.atan2(T.tx[q[1]], T.tz[q[1]]) + (R() > .5 ? 1.57 : 0) + R() * .3, .9 + R() * .4]), 11); cokla(ev, E);
     const koyun = birlestir([parca(new THREE.IcosahedronGeometry(.62, 1).scale(.85, .8, 1.2), 0xf3eee2, 0, .85, 0), parca(new THREE.IcosahedronGeometry(.27, 1).scale(.8, 1, 1.2), 0x2c2724, 0, 1.12, .85), ...[-.25, .25].flatMap(x => [-.35, .35].map(z => parca(sil(.07, .06, .5, 5), 0x2c2724, x, .25, z)))]);
-    const K = []; sac(34, 7, 45, (x, y, z) => { for (let i = 0; i < 6; i++) { const X = x + (R() - .5) * 9, Z = z + (R() - .5) * 9, D = yakin(X, Z); if (D[0] > w + 7) K.push([X, zemin(X, Z, D) - .05, Z, R() * 6, .9 + R() * .3]); } }); cokla(koyun, K, canliMat(.15, 0xffdcb8, .3, .6, 1.2));
+    const K = []; sac(34, 7, 45, (x, y, z) => { for (let i = 0; i < 6; i++) { const X = x + (R() - .5) * 9, Z = z + (R() - .5) * 9, D = yakin(X, Z); if (D[0] > w + 7 && !(golU(X, Z) < 1.06)) K.push([X, zemin(X, Z, D) - .05, Z, R() * 6, .9 + R() * .3]); } }); cokla(koyun, K, canliMat(.15, 0xffdcb8, .3, .6, 1.2));
     const C = []; sac(1500, 5.7, 32, (x, y, z) => C.push([x, y, z, R() * 6, .5 + R() * .7, [0xf6d64a, 0xffffff, 0xd76aa8, 0xe85c3c][R() * 4 | 0]])); cokla(birlestir([parca(new THREE.IcosahedronGeometry(.2, 0), 0xffffff, 0, .55, 0), parca(new THREE.IcosahedronGeometry(.16, 0), 0xffffff, .4, .42, .2), parca(new THREE.IcosahedronGeometry(.17, 0), 0xffffff, -.3, .4, -.3)]), C, canliMat(.1, 0xffe0a0, 1, .5, 1.8), false);
+    if (su) {
+      const yuzey = (geo, der, mat) => { const p = geo.attributes.position, d = new Float32Array(p.count); for (let i = 0; i < p.count; i++) d[i] = der(p.getX(i), p.getZ(i)); geo.setAttribute('derinlik', new THREE.BufferAttribute(d, 1)); const m = new THREE.Mesh(geo, mat); m.renderOrder = 1; m.receiveShadow = false; sahne.add(m); return m; };
+      yuzey(new THREE.PlaneGeometry(92, 92, 46, 46).rotateX(-Math.PI / 2).translate(su.x, su.y, su.z), (x, z) => golU(x, z) < 1.4 ? su.y - zemin(x, z) : 0, suYuzeyi(0x0c5a62, 7.5, .13, .3, .15));
+      // dere: yol ekseni boyunca düz su yüzeyi; derinlik yolun kendi çukurundan gelir
+      const n = 14, L = w + 4.4, P = [], D = [], I = []; for (let q = -n; q <= n; q++) for (let j = 0; j <= 16; j++) { const i = mod(T.su.i + q, T.n), d = -L + j * L / 8, y = T.y[i] + (Math.abs(d) < w ? .06 * (1 - Math.abs(d) / w) : -.05); P.push(T.x[i] - T.tz[i] * d, su.gy, T.z[i] + T.tx[i] * d); D.push(Math.min(su.gy - y, (L - Math.abs(d)) * .4)); if (q < n && j < 16) { const a = (q + n) * 17 + j; I.push(a, a + 1, a + 17, a + 1, a + 18, a + 17); } }
+      const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); dg.setAttribute('derinlik', new THREE.Float32BufferAttribute(D, 1)); dg.setIndex(I); dg.computeVertexNormals(); const dm = suYuzeyi(0x1c7c80, 4.2, .1, 0, .8); dm.side = cift; const dy = new THREE.Mesh(dg, dm); dy.renderOrder = 1; sahne.add(dy);
+      KOSTIK.gGol.value.set(su.x, su.y, su.z, su.R * 1.35); KOSTIK.gGec.value.set(su.gx, su.gy, su.gz, 30); KOSTIK.gGecN.value.set(-T.tz[T.su.i], T.tx[T.su.i], w + 4.6); sahne.traverse(q => { if (q.material && q.material._kab) sualti(q.material); });
+      const kt = []; for (let i = 0; i < 46; i++) { const a = R() * 6.283, u = .45 + R() * .75, x = su.x + Math.cos(a) * su.R * u, z = su.z + Math.sin(a) * su.R * u, D = yakin(x, z); if (D[0] > w + 7) kt.push([x, zemin(x, z, D) + .05, z, R() * 6, [.4 + R() * 1.1, .3 + R() * .8, .4 + R() * 1.1]]); } cokla(parca(new THREE.DodecahedronGeometry(1, 0), 0xa59f90), kt);
+    }
     const tas = []; sac(150, 7, 160, (x, y, z) => tas.push([x, y, z, R() * 6, [.6 + R() * 2, .5 + R() * 1.4, .6 + R() * 2]])); cokla(parca(new THREE.DodecahedronGeometry(1, 0), 0x8d928a), tas);
   }
   if (gece) {
@@ -298,8 +311,8 @@ function dunyaKur(T, ciz) {
     const ag = []; sac(260, 6.5, 60, (x, y, z) => ag.push([x, y - .2, z, R() * 6, .7 + R() * .6]), 1.5); cokla(birlestir([parca(sil(.2, .3, 2.6, 6), 0x4a3a34, 0, 1.2, 0), parca(new THREE.IcosahedronGeometry(1.9, 1), 0x3f6a4c, 0, 3.8, 0), parca(new THREE.IcosahedronGeometry(1.3, 1), 0x4c7a54, .9, 4.7, .4)]), ag, canliMat(.4, 0xb6e46a, .8, .45, 1.8));
   }
   gunes.uzakCiz(ciz);
-  aynasiz.push(yol);
-  return { aynasiz, sahne, gunes, gyon, S, gece, guncelle: (t, kam) => canli.forEach(f => f(t, kam)),
+  aynasiz.push(yol); if (!su) { KOSTIK.gGol.value.y = KOSTIK.gGec.value.y = -999; }
+  return { su, aynasiz, sahne, gunes, gyon, S, gece, guncelle: (t, kam) => canli.forEach(f => f(t, kam)),
     yokEt() { sahne.traverse(q => { if (q.geometry && !Object.values(aracGeo || {}).includes(q.geometry)) q.geometry.dispose(); if (q.material) [].concat(q.material).forEach(m => { m.map && m.map !== _isik && m.map !== _temas && m.map.dispose(); m._nm && m._nm.dispose(); m._rm && m._rm.dispose(); m.dispose(); }); }); sahne.environment && sahne.environment.dispose(); gunes.sil(); } };
 }
 let _temas; function temasDoku() { return _temas ||= tuval(96, 160, (c, w, h) => { const d = c.getImageData(0, 0, w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const dx = Math.max(0, Math.abs(x / w - .5) * 3.1 - .55), dz = Math.max(0, Math.abs(y / h - .5) * 5.6 - 1.75), u = Math.max(0, 1 - Math.hypot(dx, dz) / .95); d.data[(y * w + x) * 4 + 3] = 255 * u * u * (3 - 2 * u); } c.putImageData(d, 0, 0); }); }

@@ -55,6 +55,9 @@ const GOLGE = { yakin: 60, yakinDer: 319, uzak: 460, uzakDer: 1399 };
   C.lights_fragment_begin = kod.slice(0, bas) + `
   #if defined(RE_Direct) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 1
   {DirectionalLight g0=directionalLights[0];getDirectionalLightInfo(g0,directLight);
+  #ifdef KOSTIK
+  directLight.color*=kostik(g0.direction);
+  #endif
   #ifdef SSS
   reflectedLight.directDiffuse+=yuzeyAlti(g0.color,g0.direction,geometryNormal,geometryViewDir)*BRDF_Lambert(material.diffuseColor);
   #endif

@@ -10,6 +10,7 @@ Tarayıcıda çalışan 3B arcade yarış oyunu. `index.html` dosyasını çift 
 | `kabartma.js` | Normal, pürüzlülük ve oyuk örtülmesi haritası üretimi; asfalt, bariyer, bordür, bina, kaporta |
 | `golge.js` | Yumuşak güneş gölgesi (PCSS), yakın ve uzak kademe; yüzey altı saçılması |
 | `ayna.js` | Islak yol için düzlemsel yansıma |
+| `kostik.js` | Su kostiği, göl ve dere yüzeyi |
 | `ortulme.js` | Ekran uzayı ortam örtülmesi (SSAO) ve son görüntü birleştirme |
 | `ses.js` | WebAudio ile sentezlenen motor, efekt ve 9/8'lik müzik |
 | `oyun.js` | Oyun döngüsü, girdiler, kamera, gösterge, menü |

@@ -4,7 +4,7 @@ const PISTLER = [
   { id: 'kapadokya', ad: 'Kapadokya', alt: 'Gün doğumu, peribacaları', w: 8.5, tur: 3, k: [
     [0,0,2],[120,-10,2],[230,10,5],[290,80,12],[250,150,16],[160,150,12],[120,210,8],[180,280,12],[140,360,20],[30,350,24],
     [-40,270,18],[-30,180,10],[-110,130,8],[-190,150,12],[-250,80,10],[-200,-10,5],[-100,-10,2]] },
-  { id: 'yayla', ad: 'Karadeniz yaylası', alt: 'Sisli öğle, dik virajlar', w: 8, tur: 3, k: [
+  { id: 'yayla', ad: 'Karadeniz yaylası', alt: 'Sisli öğle, dere geçişi', w: 8, tur: 3, dere: .52, k: [
     [0,0,10],[110,0,10],[200,-40,16],[290,-10,24],[310,90,30],[240,150,26],[280,230,32],[230,310,40],[130,290,38],[100,200,28],
     [20,170,22],[-50,230,28],[-60,320,36],[-160,350,40],[-240,280,32],[-210,180,22],[-250,90,16],[-200,10,12],[-100,0,10]] },
   { id: 'istanbul', ad: 'İstanbul gecesi', alt: 'Işıklı sahil, yüksek hız', w: 9.5, tur: 3, k: [
@@ -47,6 +47,10 @@ function pistKur(def) {
     T.tx.push(dx / h); T.tz.push(dz / h); T.egim.push((T.y[b] - T.y[a]) / h); aci.push(Math.atan2(dx, dz));
   }
   for (let i = 0; i < n; i++) T.k.push(-sar(aci[(i + 2) % n] - aci[mod(i - 2, n)]) / (4 * T.ds)); // + sağa viraj
+  if (def.dere) { // dere geçişi: verilen oran çevresindeki en alçak nokta
+    let e = Math.round(n * def.dere); for (let j = -40; j <= 40; j++) { const i = mod(Math.round(n * def.dere) + j, n); if (T.y[i] < T.y[e]) e = i; }
+    let a = 0; const y = T.y[e] + .22; while (T.y[mod(e + a + 1, n)] < y && T.y[mod(e - a - 1, n)] < y) a++; T.su = { i: e, y, s: e * T.ds, yari: (a + 1) * T.ds };
+  }
   // Hız şeritleri: düzlüklerde, birbirinden uzakta
   let son = -999;
   for (let i = 25; i < n - 20; i++) {

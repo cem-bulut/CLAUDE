@@ -3,9 +3,10 @@
 function ortulmeKur(ciz) {
   const kam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sahne = new THREE.Scene(), yuz = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); yuz.frustumCulled = false; sahne.add(yuz);
   const v2 = new THREE.Vector2(), vs = 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}';
-  const ortak = `varying vec2 u;uniform sampler2D der;uniform mat4 ters;
-    vec3 konum(vec2 p){vec4 q=ters*vec4(vec3(p,texture2D(der,p).r)*2.-1.,1.);return q.xyz/q.w;}`;
-  const U = { der: { value: null }, ters: { value: null }, iz: { value: null }, px: { value: new THREE.Vector2() }, son: { value: 160 }, renk: { value: null }, ao: { value: null }, guc: { value: 1 }, yalniz: { value: 0 } };
+  const ortak = `varying vec2 u;uniform sampler2D der;uniform mat4 ters;uniform vec2 tam;
+    vec3 konum(vec2 p){p=(floor(p/tam)+.5)*tam; // derinlik en yakın noktadan okunur; konum da o noktanınki olmalı
+      vec4 q=ters*vec4(vec3(p,texture2D(der,p).r)*2.-1.,1.);return q.xyz/q.w;}`;
+  const U = { der: { value: null }, ters: { value: null }, iz: { value: null }, px: { value: new THREE.Vector2() }, tam: { value: new THREE.Vector2() }, son: { value: 160 }, renk: { value: null }, ao: { value: null }, guc: { value: 1 }, yalniz: { value: 0 } };
   const hesap = new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false, fragmentShader: ortak + `uniform mat4 iz;uniform vec2 px;uniform float son;
     void main(){
       if(texture2D(der,u).r>=1.){gl_FragColor=vec4(1.);return;}
@@ -35,7 +36,7 @@ function ortulmeKur(ciz) {
     if (ana) { ana.depthTexture.dispose(); ana.dispose(); yari.dispose(); }
     ana = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
     ana.isXRRenderTarget = true; // three r160: hedefe de ekrandaki gibi ton eşleme ve sRGB uygulanır, saydam ışıklar aynı karışır
-    yari = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { depthBuffer: false }); U.px.value.set(1 / yari.width, 1 / yari.height);
+    yari = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { depthBuffer: false }); U.px.value.set(1 / yari.width, 1 / yari.height); U.tam.value.set(1 / w, 1 / h);
   }
   return { U,
     ciz(s, k, son) {
