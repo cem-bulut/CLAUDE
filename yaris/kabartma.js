@@ -42,7 +42,8 @@ function kabartmaKur(m) {
   if (m._rm) { m.roughnessMap = puruzAcik ? m._rm : null; m.roughness = puruzAcik ? m._rk : m._r0; } if (m._kab) { if (puruzAcik) m.defines.PURUZ = ''; else delete m.defines.PURUZ; }
   if (m._rm && m._nm) m.aoMap = aoAcik ? m._rm : null;
   if (m._sss) { if (sssAcik) m.defines.SSS = ''; else delete m.defines.SSS; }
-  if (m._nm || m._kab || m._rm) m.needsUpdate = true;
+  if (m._kon) { if (konturAcik) m.defines.KONTUR = ''; else delete m.defines.KONTUR; }
+  if (m._nm || m._kab || m._rm || m._kon) m.needsUpdate = true;
 }
 function yuzeyAyar(kab, par, sahne, ao = aoAcik, sss = sssAcik) { aoAcik = ao; sssAcik = sss; kabartmaAcik = kab; puruzAcik = par; sahne && sahne.traverse(q => q.material && [].concat(q.material).forEach(kabartmaKur)); }
 

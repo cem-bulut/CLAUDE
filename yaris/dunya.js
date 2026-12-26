@@ -1,11 +1,11 @@
 // Sahne: gökyüzü, arazi, yol, dekor ve araç modelleri (THREE r160, genel değişken)
 const TEMALAR = {
   kapadokya: { ust: 0x3f78b8, orta: 0xf3b58f, alt: 0xffd9b0, gunes: 0xffd2a0, gunesYon: [-.55, .34, -.5], gunesG: 4.3, gunesCap: .035, hemi: [0xffd9c4, 0x9a5f48, .55], sis: [0xf6c6a2, 140, 820],
-    toprak: [0xd99b72, 0xeec39c, 0xc47a58], kaya: 0xe6b48d, yamac: 34, bulut: .55, yildiz: 0, poz: 1.0 },
+    toprak: [0xd99b72, 0xeec39c, 0xc47a58], kaya: 0xe6b48d, yamac: 34, bulut: .55, yildiz: 0, poz: 1.0, kontur: [.75, .3] },
   yayla: { ust: 0x5b93b8, orta: 0xbcd6d6, alt: 0xe6eee6, gunes: 0xfff3d8, gunesYon: [.45, .62, .3], gunesG: 3.9, gunesCap: .06, hemi: [0xe2f0f2, 0x4a6a38, .6], sis: [0xd3e2dc, 70, 560],
-    toprak: [0x5d9440, 0x86b04c, 0x41702f], kaya: 0x8a8f86, yamac: 52, bulut: .9, yildiz: 0, poz: .95 },
+    toprak: [0x5d9440, 0x86b04c, 0x41702f], kaya: 0x8a8f86, yamac: 52, bulut: .9, yildiz: 0, poz: .95, kontur: [.6, .25] },
   istanbul: { ust: 0x0a1238, orta: 0x3a2d68, alt: 0xc2587a, gunes: 0xa9b8ff, gunesYon: [.5, .55, -.35], gunesG: 2.6, gunesCap: .045, hemi: [0x9aa2ec, 0x57405c, 1.5], sis: [0x573867, 150, 950],
-    toprak: [0x3f4a52, 0x4d5a5a, 0x353c4a], kaya: 0x555, yamac: 14, bulut: .35, yildiz: 1, poz: 1.3, deniz: -3 },
+    toprak: [0x3f4a52, 0x4d5a5a, 0x353c4a], kaya: 0x555, yamac: 14, bulut: .35, yildiz: 1, poz: 1.3, kontur: [1.3, .5], deniz: -3 },
 };
 
 const GUR = gurultuKur(34), fbm = GUR.fbm, karma = (x, y) => { let h = Math.imul(Math.round(x * 16), 374761393) + Math.imul(Math.round(y * 16), 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
@@ -101,19 +101,19 @@ function aracGeolari() {
   const stop = birlestir([parca(kutu(.5, .13, .06), beyaz, .6, .82, -2.14), parca(kutu(.5, .13, .06), beyaz, -.6, .82, -2.14)]);
   const jant = []; for (let i = 0; i < 5; i++) { const g = parca(kutu(.06, .27, .09), 0xe9e4da, 0, .14, 0); g.rotateX(i * Math.PI * .4); g.translate(.13, 0, 0); jant.push(g); const h = g.clone(); h.translate(-.26, 0, 0); jant.push(h); }
   const teker = birlestir([parca(sil(.36, .36, .27, 20), 0x17171b, 0, 0, 0, 0, 0, Math.PI / 2), parca(sil(.25, .25, .275, 16), 0x3c3c44, 0, 0, 0, 0, 0, Math.PI / 2), ...jant]);
-  return aracGeo = { govde, ek, far, stop, teker };
+  [govde, ek].forEach(yumusakNormal); return aracGeo = { govde, ek, far, stop, teker };
 }
 function aracModeli(renk, no) {
   const G = aracGeolari(), g = new THREE.Group(), kasa = new THREE.Group(); g.rotation.order = 'YXZ';
-  const boya = kaporta(new THREE.MeshStandardMaterial({ color: renk, metalness: .25, roughness: .28, envMapIntensity: 1.1 }));
-  const m2 = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .2, roughness: .32 });
+  const boya = konturla(kaporta(new THREE.MeshStandardMaterial({ color: renk, metalness: .25, roughness: .28, envMapIntensity: 1.1 })), 2.2, 4, true);
+  const m2 = konturla(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .2, roughness: .32 }), 1.6, 4, true);
   const stop = new THREE.MeshStandardMaterial({ color: 0x660808, emissive: 0xff1a10, emissiveIntensity: .8 });
   const far = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2cc, emissiveIntensity: 1 });
   for (const [a, b] of [[G.govde, boya], [G.ek, m2], [G.far, far], [G.stop, stop]]) { const m = new THREE.Mesh(a, b); m.castShadow = true; kasa.add(m); }
   const nt = tuval(64, 64, c => { c.fillStyle = '#f6f2ea'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#1b1720'; c.font = '900 52px Arial'; c.textAlign = 'center'; c.fillText(no, 32, 51); });
   for (const y of [1, -1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(.58, .4), new THREE.MeshStandardMaterial({ map: nt, roughness: .5 })); p.position.set(.95 * y, .72, -.1); p.rotation.y = y * Math.PI / 2; kasa.add(p); }
   g.add(kasa);
-  const tm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75 }), tek = [];
+  const tm = konturla(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75 }), .5, 4), tek = [];
   for (const [x, z] of [[.84, 1.32], [-.84, 1.32], [.84, -1.28], [-.84, -1.28]]) { const h = new THREE.Group(), t = new THREE.Mesh(G.teker, tm); t.castShadow = true; h.position.set(x, .36, z); h.add(t); g.add(h); tek.push(h); }
   // nitro alevi
   const alev = new THREE.Mesh(new THREE.ConeGeometry(.14, 1.3, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -.65), new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -215,8 +215,9 @@ function dunyaKur(T, ciz) {
   for (const y of [-1, 1]) serit([[y * (w + 4.7), .45], [y * (w + 4.6), .62], [y * (w + 4.7), .85]], bm).castShadow = true;
 
   // Dekor yardımcıları
-  const vm = ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, envMapIntensity: .5 }), id === 'kapadokya' ? .55 : .4, id === 'kapadokya' ? 1.3 : .8, 5), o = new THREE.Object3D();
-  const canliMat = (leke, renk, mesafe, sarma, guc, ek) => gecirgen(ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, envMapIntensity: .5, ...ek }), leke, .8, 5), renk, mesafe, sarma, guc);
+  KONTUR.gKonGok.value.set(S.orta).lerp(renk(S.ust), .35).multiplyScalar(S.kontur[0]); KONTUR.gKonAlt.value.set(S.alt).multiplyScalar(S.kontur[0] * .8); KONTUR.gKonGun.value = S.kontur[1];
+  const vm = konturla(ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, envMapIntensity: .5 }), id === 'kapadokya' ? .55 : .4, id === 'kapadokya' ? 1.3 : .8, 5), .9, 3.6), o = new THREE.Object3D();
+  const canliMat = (leke, renk, mesafe, sarma, guc, ek) => konturla(gecirgen(ayrinti(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, envMapIntensity: .5, ...ek }), leke, .8, 5), renk, mesafe, sarma, guc), .8, 3.6);
   const cokla = (g, l, m = vm, golge = true) => { if (!l.length) return; const M = new THREE.InstancedMesh(g, m, l.length); l.forEach((q, i) => { o.position.set(q[0], q[1], q[2]); o.rotation.set(0, q[3] || 0, 0); const s = q[4] || 1; Array.isArray(s) ? o.scale.set(...s) : o.scale.setScalar(s); o.updateMatrix(); M.setMatrixAt(i, o.matrix); if (q[5]) M.setColorAt(i, gc.set(q[5])); }); M.castShadow = golge; M.receiveShadow = true; M.frustumCulled = false; sahne.add(M); return M; };
   const dolu = [], sac = (n, pay, maks, f, ara = 0) => { let d = 0; for (let q = 0; q < n * 12 && d < n; q++) { const x = orx + (R() * 2 - 1) * 470, z = orz + (R() * 2 - 1) * 470, y = yakin(x, z); if (y[0] < w + pay || y[0] > maks) continue; if (ara && dolu.some(u => Math.hypot(u[0] - x, u[1] - z) < ara + u[2])) continue; const h = zemin(x, z, y); if (S.deniz != null && h < S.deniz + 1.5) continue; if (su && golU(x, z) < 1.06) continue; if (ara) dolu.push([x, z, ara]); f(x, h, z, y); d++; } };
   const nok = (i, d, dy = 0) => { i = mod(i, T.n); return [T.x[i] - T.tz[i] * d, T.y[i] + dy, T.z[i] + T.tx[i] * d, Math.atan2(T.tx[i], T.tz[i])]; };
