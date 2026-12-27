@@ -6,7 +6,7 @@ function ortulmeKur(ciz) {
   const ortak = `varying vec2 u;uniform sampler2D der;uniform mat4 ters;uniform vec2 tam;
     vec3 konum(vec2 p){p=(floor(p/tam)+.5)*tam; // derinlik en yakın noktadan okunur; konum da o noktanınki olmalı
       vec4 q=ters*vec4(vec3(p,texture2D(der,p).r)*2.-1.,1.);return q.xyz/q.w;}`;
-  const U = { der: { value: null }, ters: { value: null }, iz: { value: null }, px: { value: new THREE.Vector2() }, tam: { value: new THREE.Vector2() }, son: { value: 160 }, renk: { value: null }, ao: { value: null }, guc: { value: 1 }, yalniz: { value: 0 }, sis: { value: null }, sisVar: { value: 0 } };
+  const U = { der: { value: null }, ters: { value: null }, iz: { value: null }, px: { value: new THREE.Vector2() }, tam: { value: new THREE.Vector2() }, son: { value: 160 }, renk: { value: null }, ao: { value: null }, guc: { value: 1 }, yalniz: { value: 0 }, sis: { value: null }, sisVar: { value: 0 }, par: { value: null }, parG: { value: 0 } };
   const hesap = new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false, fragmentShader: ortak + `uniform mat4 iz;uniform vec2 px;uniform float son;
     void main(){
       if(texture2D(der,u).r>=1.){gl_FragColor=vec4(1.);return;}
@@ -20,7 +20,7 @@ function ortulmeKur(ciz) {
         vec2 q=u+vec2(cos(w)*oran,sin(w))*r*sqrt(k)*k;if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)continue;
         vec3 v=konum(q)-P;float m=dot(v,v),f=max(0.,1.-m/(R*R));t+=f*f*max(0.,dot(v,N)-.035-z*.003)/sqrt(m+.004);}
       float o=clamp(1.-t/14.*5.5,0.,1.);gl_FragColor=vec4(vec3(mix(o,1.,smoothstep(son*.45,son,z))),1.);}` });
-  const birles = new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false, fragmentShader: ortak + `uniform sampler2D renk,ao,sis;uniform vec2 px;uniform float guc,yalniz,sisVar;
+  const birles = new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false, fragmentShader: ortak + `uniform sampler2D renk,ao,sis,par;uniform float parG;uniform vec2 px;uniform float guc,yalniz,sisVar;
     void main(){
       float d=texture2D(der,u).r,o=1.;vec4 s=vec4(0.);
       if(d<1.||sisVar>0.){float z=-konum(u).z,t=0.,w=0.;
@@ -31,9 +31,10 @@ function ortulmeKur(ciz) {
       o=mix(1.,o,guc*(1.-.75*smoothstep(.8,1.,l))); // ışık saçan yüzeyler kararmasın
       gl_FragColor=vec4(mix(c.rgb*mix(vec3(o),vec3(1.),vec3(.0,.02,.06)),vec3(o),yalniz),1.);
       if(sisVar>0.){vec3 e=1.-exp(-s.rgb*1.15);gl_FragColor.rgb=gl_FragColor.rgb*s.a+e*(1.-gl_FragColor.rgb*s.a*.6);} // parlak yerde patlamasın
+      if(parG>0.){vec3 e=1.-exp(-texture2D(par,u).rgb*parG);gl_FragColor.rgb+=e*(1.-gl_FragColor.rgb*.8);}
       gl_FragColor.rgb+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;
     }` });
-  const sisM = sisMalzeme(U, vs, ortak); let ana, yari, sisH;
+  const parla = parlamaKur(ciz), sisM = sisMalzeme(U, vs, ortak); let ana, yari, sisH;
   function hazirla() {
     ciz.getDrawingBufferSize(v2); const w = v2.x, h = v2.y; if (ana && ana.width === w && ana.height === h) return;
     if (ana) { ana.depthTexture.dispose(); ana.dispose(); yari.dispose(); sisH.dispose(); }
@@ -43,11 +44,11 @@ function ortulmeKur(ciz) {
   }
   return { U,
     // aoVar: örtülme hesaplansın mı; sisKur: sahne çizildikten sonra sis değerlerini hazırlayan işlev (yoksa sis yok)
-    ciz(s, k, son, aoVar = true, sisKur = null) {
+    ciz(s, k, son, aoVar = true, sisKur = null, parG = 0) {
       hazirla(); ciz.setRenderTarget(ana);
       const sr = s.fog.color, asil = sr.clone(); sr.convertLinearToSRGB(); ciz.render(s, k); sr.copy(asil); // r160 sisi sRGB'de karıştırır ama hedefe çizerken rengini çevirmez
       U.der.value = ana.depthTexture; U.renk.value = ana.texture; U.ao.value = yari.texture; U.ters.value = k.projectionMatrixInverse; U.iz.value = k.projectionMatrix; U.son.value = son;
-      U.guc.value = aoVar ? 1 : 0; U.sis.value = null; U.sisVar.value = 0;
+      U.guc.value = aoVar ? 1 : 0; U.sis.value = null; U.sisVar.value = 0; U.par.value = parG ? parla(ana) : null; U.parG.value = parG;
       if (aoVar) { yuz.material = hesap; ciz.setRenderTarget(yari); ciz.render(sahne, kam); }
       if (sisKur && sisKur(U)) { yuz.material = sisM; ciz.setRenderTarget(sisH); ciz.render(sahne, kam); U.sis.value = sisH.texture; U.sisVar.value = 1; }
       yuz.material = birles; ciz.setRenderTarget(null); ciz.render(sahne, kam);

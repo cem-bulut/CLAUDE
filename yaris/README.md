@@ -12,6 +12,7 @@ Tarayıcıda çalışan 3B arcade yarış oyunu. `index.html` dosyasını çift 
 | `kontur.js` | Fresnel kontur ışığı |
 | `ayna.js` | Islak yol için düzlemsel yansıma |
 | `kostik.js` | Su kostiği, göl ve dere yüzeyi |
+| `parlama.js` | Işıyan yüzeylerin parlaması (bloom) |
 | `sis.js` | Hacimsel sis, güneş huzmeleri, lamba ve far ışığı |
 | `ortulme.js` | Ekran uzayı ortam örtülmesi (SSAO) ve son görüntü birleştirme |
 | `ses.js` | WebAudio ile sentezlenen motor, efekt ve 9/8'lik müzik |
