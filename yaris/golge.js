@@ -75,6 +75,7 @@ function gunesKur(sahne, S, yon, mx, mz) {
   yakin.golgeKur = a => { golgeYumusak = a; yakin.shadow.radius = a ? S.gunesCap : 0; }; yakin.golgeKur(golgeYumusak);
   // Araçlar eklenmeden önce uzak haritayı bir kez çiz
   yakin.uzakCiz = ciz => { uzak.shadow.needsUpdate = true; const rt = new THREE.WebGLRenderTarget(4, 4), k = new THREE.PerspectiveCamera(1, 1, .1, 1); k.position.set(mx, 900, mz); k.lookAt(mx, 2000, mz); const e = ciz.getRenderTarget(); ciz.setRenderTarget(rt); ciz.render(sahne, k); ciz.setRenderTarget(e); rt.dispose(); };
+  yakin.uzak = uzak;
   yakin.sil = () => [yakin, uzak].forEach(g => g.shadow.map && g.shadow.map.dispose());
   return yakin;
 }

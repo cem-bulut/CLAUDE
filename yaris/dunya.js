@@ -1,11 +1,11 @@
 // Sahne: gökyüzü, arazi, yol, dekor ve araç modelleri (THREE r160, genel değişken)
 const TEMALAR = {
   kapadokya: { ust: 0x3f78b8, orta: 0xf3b58f, alt: 0xffd9b0, gunes: 0xffd2a0, gunesYon: [-.55, .34, -.5], gunesG: 4.3, gunesCap: .035, hemi: [0xffd9c4, 0x9a5f48, .55], sis: [0xf6c6a2, 140, 820],
-    toprak: [0xd99b72, 0xeec39c, 0xc47a58], kaya: 0xe6b48d, yamac: 34, bulut: .55, yildiz: 0, poz: 1.0, kontur: [.75, .3] },
+    toprak: [0xd99b72, 0xeec39c, 0xc47a58], kaya: 0xe6b48d, yamac: 34, bulut: .55, yildiz: 0, poz: 1.0, kontur: [.75, .3], hacim: [.0085, 7, 1.5, 0, .55] },
   yayla: { ust: 0x5b93b8, orta: 0xbcd6d6, alt: 0xe6eee6, gunes: 0xfff3d8, gunesYon: [.45, .62, .3], gunesG: 3.9, gunesCap: .06, hemi: [0xe2f0f2, 0x4a6a38, .6], sis: [0xd3e2dc, 70, 560],
-    toprak: [0x5d9440, 0x86b04c, 0x41702f], kaya: 0x8a8f86, yamac: 52, bulut: .9, yildiz: 0, poz: .95, kontur: [.6, .25] },
+    toprak: [0x5d9440, 0x86b04c, 0x41702f], kaya: 0x8a8f86, yamac: 52, bulut: .9, yildiz: 0, poz: .95, kontur: [.6, .25], hacim: [.0068, 9, 1, 0, 1.4] },
   istanbul: { ust: 0x0a1238, orta: 0x3a2d68, alt: 0xc2587a, gunes: 0xa9b8ff, gunesYon: [.5, .55, -.35], gunesG: 2.6, gunesCap: .045, hemi: [0x9aa2ec, 0x57405c, 1.5], sis: [0x573867, 150, 950],
-    toprak: [0x3f4a52, 0x4d5a5a, 0x353c4a], kaya: 0x555, yamac: 14, bulut: .35, yildiz: 1, poz: 1.3, kontur: [1.3, .5], deniz: -3 },
+    toprak: [0x3f4a52, 0x4d5a5a, 0x353c4a], kaya: 0x555, yamac: 14, bulut: .35, yildiz: 1, poz: 1.3, kontur: [1.3, .5], hacim: [.0075, 8, .5, 120, .7], deniz: -3 },
 };
 
 const GUR = gurultuKur(34), fbm = GUR.fbm, karma = (x, y) => { let h = Math.imul(Math.round(x * 16), 374761393) + Math.imul(Math.round(y * 16), 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
@@ -194,7 +194,7 @@ function dunyaKur(T, ciz) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); if (C) g.setAttribute('color', new THREE.BufferAttribute(C, 3));
     g.setIndex(I); g.computeVertexNormals(); const M = new THREE.Mesh(g, mat); M.receiveShadow = true; sahne.add(M); return M;
   };
-  const aynasiz = []; // yansımada çizilmeyenler (yol ve üstündeki ince katmanlar)
+  const lambalar = [], aynasiz = []; // yansımada çizilmeyenler (yol ve üstündeki ince katmanlar)
   const cift = THREE.DoubleSide, gece = id === 'istanbul';
   const yolDoku = tuval(512, 512, (c, a) => {
     c.fillStyle = gece ? '#3a3b48' : '#5a5659'; c.fillRect(0, 0, a, a);
@@ -305,7 +305,7 @@ function dunyaKur(T, ciz) {
     const ig = new THREE.BufferGeometry(); ig.setAttribute('position', new THREE.Float32BufferAttribute(isk.flat(), 3)); const im = new THREE.PointsMaterial({ color: 0xff6a8a, size: 5, sizeAttenuation: true, fog: false, transparent: true, map: isikDoku(), depthWrite: false, blending: THREE.AdditiveBlending }); kg.add(new THREE.Points(ig, im));
     kg.position.set(orx + 60, 0, -330); kg.rotation.y = 1.25; sahne.add(kg); canli.push(z => im.color.setHSL(.93 + .1 * Math.sin(z * .25), 1, .68));
     // Sokak lambaları ve yola düşen ışık
-    const L = [], H = [], P = []; for (let i = 0, y = 1; i < T.n; i += 9, y = -y) { const n = nok(i, y * (w + 5.3)); if (y > 0) n[3] += Math.PI; L.push(n); const h = nok(i, y * (w + 2.3)); H.push(h[0], h[1] + 7.5, h[2]); const p = nok(i, y * (w * .45), .1); P.push(p); }
+    const L = [], H = [], P = []; for (let i = 0, y = 1; i < T.n; i += 9, y = -y) { const n = nok(i, y * (w + 5.3)); if (y < 0) n[3] += Math.PI; L.push(n); const h = nok(i, y * (w + 2.3)); H.push(h[0], h[1] + 7.5, h[2]); lambalar.push(new THREE.Vector3(h[0], h[1] + 7.5, h[2])); const p = nok(i, y * (w * .45), .1); P.push(p); }
     cokla(birlestir([parca(sil(.09, .15, 7.8, 7), 0x3a3d50, 0, 3.7, 0), parca(kutu(3.2, .1, .1), 0x3a3d50, 1.5, 7.6, 0), parca(kutu(1, .12, .35), 0xffe0a8, 3, 7.55, 0)]), L);
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(H, 3)); sahne.add(new THREE.Points(hg, new THREE.PointsMaterial({ color: 0xffc478, size: 5.5, map: isikDoku(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
     const havuz = cokla(new THREE.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), P, new THREE.MeshBasicMaterial({ map: isikDoku(), color: 0xc08a4c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), false); havuz.receiveShadow = false; aynasiz.push(havuz);
@@ -313,8 +313,9 @@ function dunyaKur(T, ciz) {
   }
   gunes.uzakCiz(ciz);
   aynasiz.push(yol); if (!su) { KOSTIK.gGol.value.y = KOSTIK.gGec.value.y = -999; }
-  return { su, aynasiz, sahne, gunes, gyon, S, gece, guncelle: (t, kam) => canli.forEach(f => f(t, kam)),
-    yokEt() { sahne.traverse(q => { if (q.geometry && !Object.values(aracGeo || {}).includes(q.geometry)) q.geometry.dispose(); if (q.material) [].concat(q.material).forEach(m => { m.map && m.map !== _isik && m.map !== _temas && m.map.dispose(); m._nm && m._nm.dispose(); m._rm && m._rm.dispose(); m.dispose(); }); }); sahne.environment && sahne.environment.dispose(); gunes.sil(); } };
+  const sisYer = sisZemini(T, zemin, S.deniz ?? -1e3);
+  return { su, sisYer, lambalar, aynasiz, sahne, gunes, gyon, S, gece, guncelle: (t, kam) => canli.forEach(f => f(t, kam)),
+    yokEt() { sahne.traverse(q => { if (q.geometry && !Object.values(aracGeo || {}).includes(q.geometry)) q.geometry.dispose(); if (q.material) [].concat(q.material).forEach(m => { m.map && m.map !== _isik && m.map !== _temas && m.map.dispose(); m._nm && m._nm.dispose(); m._rm && m._rm.dispose(); m.dispose(); }); }); sahne.environment && sahne.environment.dispose(); sisYer.doku.dispose(); gunes.sil(); } };
 }
 let _temas; function temasDoku() { return _temas ||= tuval(96, 160, (c, w, h) => { const d = c.getImageData(0, 0, w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const dx = Math.max(0, Math.abs(x / w - .5) * 3.1 - .55), dz = Math.max(0, Math.abs(y / h - .5) * 5.6 - 1.75), u = Math.max(0, 1 - Math.hypot(dx, dz) / .95); d.data[(y * w + x) * 4 + 3] = 255 * u * u * (3 - 2 * u); } c.putImageData(d, 0, 0); }); }
 let _isik; function isikDoku() { return _isik ||= tuval(64, 64, c => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }); }
