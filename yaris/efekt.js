@@ -7,9 +7,10 @@ function efektKur(N = 700) {
   let canli = 0; const P = new Float32Array(N * 3), C = new Float32Array(N * 4), B = new Float32Array(N), h = [], g = new THREE.BufferGeometry(); let s = 0;
   for (let i = 0; i < N; i++) h.push({ o: 0 });
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('renk', new THREE.BufferAttribute(C, 4)); g.setAttribute('boy', new THREE.BufferAttribute(B, 1));
-  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { olc: { value: 600 } }, vertexShader: 'attribute vec4 renk;attribute float boy;varying vec4 r;uniform float olc;void main(){r=renk;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=min(boy*olc/-p.z,260.);gl_Position=projectionMatrix*p;}',
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { olc: { value: 600 } }, vertexShader: 'attribute vec4 renk;attribute float boy;varying vec4 r;uniform float olc;void main(){r=renk;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=min(boy*olc/-p.z,260.);gl_Position=projectionMatrix*p;vec4 y=projectionMatrix*vec4(p.xy,p.z+min(boy*2.8,-p.z*.4),1.);gl_Position.z=y.z/y.w*gl_Position.w;}', // derinlik kameraya çekilir: duman yolla kesişip düz kenar yapmaz
+   
     fragmentShader: 'varying vec4 r;void main(){float d=length(gl_PointCoord-.5)*2.;float a=r.a*(1.-smoothstep(.25,1.,d));if(a<.01)discard;gl_FragColor=vec4(r.rgb,a);\n#include <colorspace_fragment>\n}' });
-  const nokta = new THREE.Points(g, m); nokta.frustumCulled = false; const k = new THREE.Color();
+  const nokta = new THREE.Points(g, m); nokta.frustumCulled = false; nokta.renderOrder = 5; const k = new THREE.Color();
   const Q = 900, ip = new Float32Array(Q * 18), ig = new THREE.BufferGeometry(); let iz = 0; ig.setAttribute('position', new THREE.BufferAttribute(ip, 3));
   const izler = new THREE.Mesh(ig, new THREE.MeshBasicMaterial({ color: 0x0c0a0c, transparent: true, opacity: .42, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 })); izler.frustumCulled = false;
   return { nokta, izler, m,

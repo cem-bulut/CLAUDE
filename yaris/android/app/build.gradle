@@ -136,7 +136,7 @@ def webKopyala = tasks.register('webKopyala', WebKopyala) {
     description = 'Oyunun web dosyalarını assets/oyun altına kopyalar.'
     kaynak.from(fileTree(oyunKlasoru) {
         exclude 'android/**', 'magaza/**', 'sinama/**', 'araclar/**', '**/node_modules/**'
-        exclude '**/*.md', 'sinama.js', 'surum.json', 'package*.json', '**/*.map', '**/.*', '**/.*/**'
+        exclude '**/*.md', 'sinama.js', '_*', 'surum.json', 'package*.json', '**/*.map', '**/.*', '**/.*/**'
     })
 }
 

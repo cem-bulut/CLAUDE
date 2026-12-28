@@ -48,7 +48,7 @@ Hedef: Google Play'de yayımlanacak, çevrimdışı çalışan, 81 il pistli arc
 `id`: küçük harf, Türkçe karaktersiz (`sanliurfa`, `kahramanmaras`, `agri`). `bolge`: marmara, ege, akdeniz, icanadolu, karadeniz, doguanadolu, guneydogu.
 `biyom`: kapadokya, bozkir, yayla, orman, ege, akdeniz, sehir, kar, mezopotamya, kanyon, gol, ova.
 `vakit`: safak, gunduz, aksam, gece. `hava`: acik, bulutlu, sis, yagmur, kar.
-`PISTVERI[id] = [[x, z, y], ...]`: `pistKur` için kapalı Catmull-Rom kontrol noktaları (tam sayı). Başlangıç noktası [0,0,·], ilk parça +x yönünde düz.
+`PISTVERI[id] = [[x, z, y], ...]`: `pistKur` için kapalı Catmull-Rom kontrol noktaları (x ve z tam sayı, y tek ondalık). Başlangıç noktası [0,0,·], ilk parça +x yönünde düz.
 Var olan üç pist korunur: nevsehir = eski kapadokya, rize = eski yayla (dere .52), istanbul = eski istanbul.
 
 ## Simge (`simgelerN.js`)
@@ -62,12 +62,13 @@ Uzaktan bir bakışta tanınmalı; oranlar ve renk doğru, ayrıntı köşe reng
 
 `DEKORLAR[biyom] = [{ ad, kur(R) -> BufferGeometry, n: adet (kalite 1.0 için), pay: yola en az uzaklık (yol kenarından m), maks: en çok uzaklık, ara: aralık (0 = serbest),
   olcek: [enaz, ençok], kume: 1 (kümedeki adet), yayil: küme yarıçapı, tip: 'canli' | 'kati' | 'isikli', sss: 0xrenk (canli), yonlu: false (true ise yola döner), gece: false (true ise yalnız gece), golge: true, renkler: [0x..] (isteğe bağlı örnek rengi, geometri beyazken) }]`
-Geometri kuralı simgelerle aynı; en çok 260 üçgen (ev vb. seyrek nesneler 700). `ek`: `DEKORLAR.ortak` = her biyomda kullanılabilen tabela, seyirci, balya vb.
+Geometri kuralı simgelerle aynı; en çok 260 üçgen (ev vb. seyrek nesneler 700). İsteğe bağlı: `kiyi: true` (yalnız deniz/göl kıyısına dizilir), geometride `isik` (vec3 öznitelik: gece yanan pencere rengi).
+`ek`: `DEKORLAR.ortak` = her biyomda kullanılabilen tabela, seyirci, balya vb.
 
 ## Garaj (`garaj.js`)
 
-`Garaj.ARACLAR = [{ id, ad, sinif: 'C'|'B'|'A'|'S', aciklama, fiyat, hiz, ivme, tutus, nitro (hepsi 0..1), renkler: [0x..x6] }]` (10 özgün araç; ilki ücretsiz)
-`Garaj.geometri(id, ayrinti)` → `{ govde, ek, far, stop, teker, cam?, on: ön dingil z, arka: arka dingil z, iz: yarım iz genişliği, yari: teker yarıçapı, egzoz: [x,y,z] }`; `ayrinti` 0 (<=900 üçgen toplam) | 1 (<=5000).
+`Garaj.ARACLAR = [{ id, ad, sinif: 'C'|'B'|'A'|'S', aciklama, fiyat, hiz, ivme, tutus, nitro (hepsi 0..1), renkler: [0x..x6] }]` (10 özgün araç; ilki ücretsiz; `ses`: kucuk, klasik, dizel, v8, yaris, elektrik)
+`Garaj.geometri(id, ayrinti)` → `{ govde, ek, far, stop, teker, cam?, on: ön dingil z, arka: arka dingil z, iz: yarım iz genişliği, yari: teker yarıçapı, egzoz: [x,y,z], no: [x,y,z] | null (kapı numarası levhası) }`; `ayrinti` 0 (<=900 üçgen toplam) | 1 (<=5000).
 `govde` beyaz köşe rengi (boya rengi malzemeden), `ek` renkli sabit parçalar. Boyutlar: uzunluk 4.0-4.7, genişlik 1.8-2.0, +z ön, y=0 zemin.
 `Garaj.fizik(id, seviyeler)` → `{ vmax: 54..70, ivme: .85...1.3, tutus: .9..1.2, nitro: .8..1.4 }`; `seviyeler = { motor, lastik, nitro }` 0..5.
 
@@ -81,6 +82,10 @@ Oyun.vitrin({ plaka?, arac, renk, seviyeler })  // menü ve garaj arkasında dö
 Oyun.kaydir(x, y)       // vitrin görüntüsünü ekranda ortala: -0.5..0.5 (panel yer kaplarken)
 Oyun.duraklat(true|false); Oyun.birak(); Oyun.kamera(); Oyun.yolaDon();
 Oyun.gosterge           // her kare güncellenen TEK nesne: { durum:'vitrin'|'sayim'|'yaris'|'bitti', geri, sira, arac: 6, tur, turlar, sure, tur_sure, enTur, hiz (km/sa), nitro 0..1, nos, drift, driftPuan, ters, dura, kare (fps), ilerleme 0..1, fark (öndekiyle sn), araclar:[{x,z,ben,renk}] }
+Oyun.gosterge ayrıca    // kalan (drift: kalan sn), eleme (eleme çizgisine m), driftCarpan 1..5
+Oyun.hedefler(plaka, mod, zorluk) // zaman: [altın, gümüş, bronz] sn; drift: puan; öbür kiplerde null. 'bitti'.sira 1..3 = madalya, 4 = yok
+Oyun.kameraSec(0..2), Oyun.azHareket(true) // azHareket: tanıtım uçuşu ve sarsıntı kapalı
+Oyun.uyu(true|false)    // tuval görünmezken çizimi durdurur
 Oyun.pist               // { x:[], z:[], n } küçük harita için
 Oyun.ses olayları kendisi çalar.
 Oyun.dinle(ad, f)       // 'yukleme' {oran, yazi}, 'bitti' sonuç, 'not' {yazi, tur:'iyi'|'bilgi'|'uyari'}, 'tur' {no, sure, rekor}, 'duraklat' {acik}, 'carp' {guc}, 'nitro', 'sayim' {n}
@@ -89,13 +94,27 @@ Girdi.dokun(ad, 0|1), Girdi.eksen(-1..1), Girdi.ayar({ kontrol: 'dugme'|'egim'|'
 Kalite.kademe 0..4, Kalite.secim 'oto'|0..4, Kalite.sec(v), Kalite.ADLAR = ['Çok düşük','Düşük','Orta','Yüksek','Ultra'], Kalite.kareSiniri(30|60|90|120)
 ```
 
-`mod`: `yaris` (6 araç, tur), `eleme` (her tur sonunda sonuncu elenir), `zaman` (tek başına, hayalete karşı), `drift` (tek başına, süre içinde puan).
+`mod`: `yaris` (6 araç, tur), `eleme` (öndeki araç her yarım turu geçtiğinde sonuncu elenir), `zaman` (tek başına, hayalete karşı), `drift` (tek başına, süre içinde puan).
 
 ## Android köprüsü
 
 `window.Kopru` (yalnız uygulamada vardır): `titre(ms, guc 0..255)`, `cik()`, `surum()`, `cihaz()` → JSON `{ram, cekirdek, api, hz}`, `yildizla()`, `paylas(yazi)`.
-Uygulama web tarafına `window.dispatchEvent(new Event('geri'))` (geri tuşu; arayüz `preventDefault` etmezse uygulama arka plana gider), `'uygulama-durdu'`, `'uygulama-surdu'` olaylarını yollar.
+Uygulama web tarafına `window.dispatchEvent(new Event('geri', { cancelable: true }))` (geri tuşu; arayüz `preventDefault` etmezse uygulama arka plana gider), `'uygulama-durdu'`, `'uygulama-surdu'` olaylarını yollar.
 
 ## Kayıt
 
 `localStorage['ralli-kayit']` = `{ surum: N, ... }`; `Kariyer` sürüm yükseltme (göç) işlevlerini sırayla uygular, bozuk kayıtta yedeğe (`ralli-kayit-yedek`) döner.
+
+Kalite düzeltmesi `localStorage['ralli-kalite-duzelt']` içindedir (cihaza özel, kayda girmez).
+
+## Motor
+
+- **Kademe** (`kalite.js`): 0-1 Lambert, 2 fiziksel malzeme, 3 HDR + parlama + uzak gölge, 4 hepsi (SSAO, hacimsel sis, düzlemsel yansıma, PCSS).
+  `Kalite.tahmin()` ekran kartı adından başlangıç kademesini seçer; bilinmeyen kart orta-alt sayılır. Yarışta `Kalite.ayarci` yalnız
+  çözünürlüğü ve ekran geçişlerini oynatır; tabanda da yetişmezse kademe kalıcı olarak bir düşer ve sonraki pistte geçerli olur.
+  Android kabuğu çizim süreci çökünce sayfayı `?kurtarma` ile açar, kademe yine bir düşer.
+- **Tema** (`temalar.js`): vakit + biyom + hava birleşir; ile özel fark `TEMA_OZEL[id]` içine yazılır.
+- **Dünya** (`dunya.js`): `dunyaUret` bir üreteçtir, her `yield` yükleme çubuğunu ilerletir ve kareyi bırakır. Dekor örneklenir ve hücre hücre elenir (`serpme.js`).
+  Dünya bırakılınca `kalici` işaretli olmayan her doku ve geometri silinir; yeni paylaşılan doku `dokuBellek` ile alınır.
+- **Denge** (`pist.js` sonu): `rakipAyar`, `ZOR`, `YARDIM`. Değiştirince `node sinama/denge.js` çalıştırın.
+- **Adres ekleri**: `?kademe=0..4`, `?oto` (aracı yapay zekâ sürer, `window.__o` sınama kancası), `?oto=tam` (sonuç ekranı da açılır).

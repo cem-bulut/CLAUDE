@@ -9,7 +9,7 @@ Anadolu Rallisi, telefonda hızlıca oynanan bir arcade yarış oyunu. Kapadokya
 
 DÖRT YARIŞ BİÇİMİ
 • Yarış: altı araçlık turlu mücadele
-• Eleme: her turun sonunda son sıradaki elenir
+• Eleme: her yarım turda son sıradaki elenir
 • Zamana karşı: kendi hayaletinizle yarışın
 • Drift: süre bitmeden en yüksek puanı toplayın
 
@@ -17,6 +17,7 @@ ARAÇLAR VE KARİYER
 • On özgün araç, farklı sınıflar ve renkler
 • Motor, lastik ve nitro geliştirmeleri
 • Oyun parası yalnızca yarışarak kazanılır
+• Memleketinizi seçin, aracınızın kapısında onun plakası yazsın
 • Bölgeleri açın, yıldız toplayın, rekorlarınızı kırın
 
 TELEFONUNUZA UYAR

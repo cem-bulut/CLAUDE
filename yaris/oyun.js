@@ -201,6 +201,8 @@ function kamera(dt) {
     if (!azHareket) { const w = sarsinti * .35 + (c.nos ? .025 : 0) + (c.disari ? v * .0009 : 0); camP.x += rk(w); camP.y += rk(w); }
   }
   if (kam.aspect < .8) fov += 12; sarsinti *= Math.exp(-dt * 5); const yf = camIlk ? fov : kam.fov + (fov - kam.fov) * Math.min(1, dt * 4); if (Math.abs(yf - kam.fov) > .01 || camIlk) { kam.fov = yf; kam.updateProjectionMatrix(); } kam.position.copy(camP); kam.lookAt(camB); kam.updateMatrixWorld(); camIlk = false;
+  // kamerayla aracımızın arasına giren rakip görüşü kapatmasın
+  for (const o of A) if (o !== c && !o.elendi) { const dx = o.x - camP.x, dz = o.z - camP.z; o.m.g.visible = !(kamNo !== 2 && durum === 'yaris' && dx * dx + dz * dz < 24); }
   c.m.g.visible = !(kamNo === 2 && (durum === 'yaris' || durum === 'sayim'));
   const s = Math.sin(c.h), k = Math.cos(c.h);
   if (Kalite.k.golge) { const g = dunya.gunes, f = durum === 'vitrin' ? 0 : 32, sx = c.x + Math.sin(camYon) * f, sz = c.z + Math.cos(camYon) * f; g.target.position.set(Math.round(sx * 4) / 4, Math.round(c.gy), Math.round(sz * 4) / 4); g.position.copy(g.target.position).addScaledVector(dunya.gyon, 160); }

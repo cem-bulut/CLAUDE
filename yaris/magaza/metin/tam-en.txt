@@ -9,7 +9,7 @@ Anadolu Rally is an arcade racing game made for quick sessions on your phone. Ta
 
 FOUR WAYS TO RACE
 • Race: laps against five rivals
-• Elimination: the last car drops out at the end of each lap
+• Elimination: the last car drops out every half lap
 • Time trial: chase your own ghost
 • Drift: score as many points as you can before time runs out
 
@@ -17,6 +17,7 @@ CARS AND CAREER
 • Ten original cars in different classes and colours
 • Engine, tyre and nitro upgrades
 • In-game money is earned only by racing
+• Pick your home province and carry its plate number on your door
 • Unlock regions, collect stars and beat your records
 
 FITS YOUR PHONE

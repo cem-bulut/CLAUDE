@@ -1,23 +1,37 @@
 # Anadolu Rallisi
 
-Tarayıcıda çalışan 3B arcade yarış oyunu. `index.html` dosyasını çift tıklayarak açın; derleme ya da sunucu gerekmez.
+81 ilin her birinde ayrı pist, manzara ve simge bulunan çevrimdışı 3B arcade yarış oyunu. `index.html` çift tıklanınca tarayıcıda
+açılır; derleme ya da sunucu gerekmez. Aynı dosyalar `android/` kabuğuyla Google Play paketine girer.
 
-| Dosya | İçerik |
+- Dört kip: yarış, eleme, zamana karşı (kendi hayaletinle), drift. Üç zorluk.
+- On araç, üç parçada beşer yükseltme, yedi bölgeli kariyer, 30 başarım, günlük yarış. Reklam, satın alma ve ağ erişimi yok.
+- Beş görüntü kademesi: oyun cihaza göre seçer, yarış sırasında çözünürlüğü kare hızına göre ayarlar.
+
+| Belge | İçerik |
 |---|---|
-| `pist.js` | Pist verisi, araç fiziği, çarpışma, yapay zekâ (grafikten bağımsız) |
-| `dunya.js` | Gökyüzü, arazi, yol, dekor, araç modeli, parçacıklar |
-| `gurultu.js` | Tohumlu Perlin, fBm, sırtlı gürültü, alan bükme ve dikişsiz doku |
-| `kabartma.js` | Normal, pürüzlülük ve oyuk örtülmesi haritası üretimi; asfalt, bariyer, bordür, bina, kaporta |
-| `golge.js` | Yumuşak güneş gölgesi (PCSS), yakın ve uzak kademe; yüzey altı saçılması |
-| `kontur.js` | Fresnel kontur ışığı |
-| `ayna.js` | Islak yol için düzlemsel yansıma |
-| `kostik.js` | Su kostiği, göl ve dere yüzeyi |
-| `parlama.js` | Işıyan yüzeylerin parlaması (bloom) |
-| `sis.js` | Hacimsel sis, güneş huzmeleri, lamba ve far ışığı |
-| `ortulme.js` | Ekran uzayı ortam örtülmesi (SSAO), HDR birleştirme ve ACES ton eşleme |
-| `ses.js` | WebAudio ile sentezlenen motor, efekt ve 9/8'lik müzik |
-| `oyun.js` | Oyun döngüsü, girdiler, kamera, gösterge, menü |
-| `sinama.js` | `node sinama.js`: pist geometrisi, yarış akışı, gürültü ve normal haritası sınaması |
+| [MIMARI.md](MIMARI.md) | Dosyalar, veri biçimleri, Oyun-Arayüz sözleşmesi, motor |
+| [magaza/YAYINLAMA.md](magaza/YAYINLAMA.md) | Google Play'de yayımlama ve güncelleme adımları |
+| [magaza/FORMLAR.md](magaza/FORMLAR.md) | Play Console form yanıtları |
 
-Yeni pist için `pist.js` içindeki `PISTLER` listesine kontrol noktaları, `dunya.js` içindeki `TEMALAR` nesnesine
-aynı kimlikle bir tema ekleyin ve sınamayı çalıştırın. `index.html?oto` adresinde aracı yapay zekâ sürer (sınama için).
+## İçerik eklemek
+
+- **Pist değiştirmek:** `araclar/pist-uret.js` içindeki il satırına `tohum` yazıp üreticiyi çalıştırın ya da `pistveri.js` noktalarını elle düzenleyin; sonra `node sinama/iller.js`.
+- **İlin havası, vakti, bilgisi:** `iller.js` satırı. Yalnız o ile özgü renk ya da sis: `temalar.js` içinde `TEMA_OZEL`.
+- **Simge ya da dekor:** `simgeler1.js` / `simgeler2.js` / `dekorlar.js`; biçim MIMARI.md'de.
+- **Araç:** `garaj.js` içindeki `ARACLAR` satırı ve geometri işlevi; fiyatı değişirse `node sinama/kariyer.js`.
+- **Zorluk:** `pist.js` sonundaki `ZOR` ve `rakipAyar`; sonra `node sinama/denge.js`.
+- **Kayıt biçimi:** `kariyer.js` içinde sürümü artırıp göç adımı ekleyin; eski kayıtlar bozulmaz.
+
+## Sınamalar
+
+| Komut | Denetlediği |
+|---|---|
+| `node sinama.js` | Fizik, gürültü, normal haritası |
+| `node sinama/iller.js` | 81 il ve pist: şema, geometri, 162 benzetimli yarış |
+| `node sinama/motor.js` | Kalite seçimi, kare süresi denetçisi, veri uyumu |
+| `node sinama/denge.js` | Acemi, orta ve usta sürücü benzetimiyle zorluk |
+| `node sinama/kariyer.js` | Para, yıldız, kilit, kayıt ve göç |
+| `node sinama/arayuz.js "" 640` | Bütün ekranlar, sahte motorla (Playwright gerekir; genişlik: 640, 844, 1280, 390, 960) |
+| `node sinama/uctan.js` | Gerçek motorla ilk açılıştan sonuca (Playwright gerekir; `KIPLER=1` dört kip) |
+
+Playwright başka yerdeyse `NODE_PATH` ile gösterin.

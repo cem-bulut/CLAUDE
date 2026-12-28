@@ -26,17 +26,38 @@ jobs:
       - name: Sınamalar
         working-directory: yaris
         run: |
-          shopt -s nullglob
           hata=0
-          for f in sinama.js sinama/*.js; do
+          for f in sinama.js sinama/iller.js sinama/motor.js sinama/denge.js sinama/kariyer.js; do
             echo "::group::$f"
             node "$f" || { hata=1; echo "::error file=yaris/$f::Sınama başarısız"; }
             echo "::endgroup::"
           done
           exit $hata
 
+  tarayici:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null && npm install playwright@1 && npx playwright install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+      - name: Arayüz, sahte motorla
+        working-directory: yaris
+        run: node sinama/arayuz.js
+      - name: Uçtan uca, gerçek motorla
+        working-directory: yaris
+        env:
+          KIPLER: '1'
+        run: node sinama/uctan.js
+
   android:
-    needs: sinama
+    needs: [sinama, tarayici]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
