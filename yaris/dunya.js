@@ -5,6 +5,7 @@ const TEPE = { // arazi biçimleri: f 0..1 bükülmüş gürültü, S tema
   dalga: (f, S) => (f - .25) * S.yamac,
   teras: (f, S) => Math.floor(f * 7) / 7 * S.yamac * .55 + f * S.yamac * .6 - 4,
 };
+const KULELI = ['istanbul', 'ankara', 'izmir', 'kocaeli']; // gökdelen yalnız bu şehirlerde
 function* dunyaUret(T, il, ciz) {
   const k = Kalite.k, S = temaKur(il), R = rastgele(il.plaka * 77 + 5), sahne = new THREE.Scene(), canli = [], w = T.w, gece = S.gece, pbr = k.pbr;
   const gyon = new THREE.Vector3(...S.gunesYon).normalize(), renk = h => new THREE.Color(h), gc = new THREE.Color(), atik = [];
@@ -70,7 +71,7 @@ function* dunyaUret(T, il, ciz) {
   const zemin0 = (x, z, y) => { const [D, i] = y, ry = T.y[i], e = yumusak(w + 9, w + 75, D); if (D < w + 6) return ry - .9; let h = (ry - .25) * (1 - e) + Math.max(tepe(x, z), ry * .3 - 20) * e;
     for (const t of tabanlar) { const u = Math.hypot(x - t.x, z - t.z); if (u < t.r * 1.7) h += (t.y - h) * yumusak(t.r * 1.7, t.r * 1.02, u) * yumusak(w + 6, w + 12, D); } return h; };
   const zemin = (x, z, y = yakin(x, z)) => { const h = zemin0(x, z, y); if (!su || !su.gol) return h; const u = golU(x, z); if (u > 2) return h; const dip = u < 1 ? su.y - 2.5 * (1 - u * u) ** .8 - .02 : su.y + (u - 1) * 3; return h + (dip - h) * yumusak(1.9, .95, u) * yumusak(w + 8, w + 14, y[0]); };
-  if (simge) { const q = yakin(simge.x, simge.z), t = tabanlar.pop(), h = zemin0(simge.x, simge.z, q); t.y = simge.yer === 'ufuk' ? h - 2 : kiyi ? Math.max(h, deniz + 1.6) : h; if (t.yer !== 'ufuk') tabanlar.push(t); }
+  if (simge) { const q = yakin(simge.x, simge.z), t = tabanlar.pop(), h = zemin0(simge.x, simge.z, q); t.y = kiyi ? Math.max(h, deniz + 1.6) : h; if (simge.yer === 'ufuk') t.y = Math.min(h, T.y[q[1]] + 6); if (simge.sulu) t.y = deniz; else tabanlar.push(t); }
   const [c1, c2, c3] = S.toprak.map(renk), kr = renk(S.kaya), kat = S.katman && S.katman.map(renk), kum = renk(gece ? 0x6a6478 : S.kar ? 0xdfe6ec : 0xdcc89c);
   const zrenk = (q, x, z, y, dik) => { const f = GUR.bukulu(x / 34, z / 34, .7, 4); q.copy(c1).lerp(c2, yumusak(.42, .66, f)).lerp(c3, yumusak(.5, .3, f) * .8).lerp(kr, dik);
     if (kat) q.lerp(kat[Math.floor(y / 2.6) & 1], (.28 + dik * .4) * (gece ? .4 : 1)); if (kiyi && y < deniz + 2.4) q.lerp(kum, yumusak(deniz + 2.4, deniz + .9, y)); return q.multiplyScalar(.93 + karma(x, z) * .12); };
@@ -103,7 +104,7 @@ function* dunyaUret(T, il, ciz) {
     g.setIndex(I); g.computeVertexNormals(); const M = new THREE.Mesh(g, mat); M.receiveShadow = true; sahne.add(M); return M;
   };
   const lambalar = [], aynasiz = [], cift = THREE.DoubleSide, dk = k.doku, karli = !!S.kar || S.yagis === 'kar', islak = S.islak; // aynasiz: yansımada çizilmeyenler
-  const yolDoku = dokuBellek('yol' + dk + (gece ? 'g' : karli ? 'k' : islak ? 'i' : 'd'), () => { const t = tuval(dk, dk, (c, a) => {
+  const yolDoku = dokuBellek('yol' + dk + (gece ? 'g' : '') + (karli ? 'k' : islak ? 'i' : 'd'), () => { const t = tuval(dk, dk, (c, a) => {
     const R = rastgele(3); c.fillStyle = gece ? '#3a3b48' : karli ? '#6d7078' : islak ? '#45464e' : '#5a5659'; c.fillRect(0, 0, a, a);
     for (let i = 0; i < a * a / 29; i++) { const v = R(); c.fillStyle = v > .5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.09)'; c.fillRect(R() * a, R() * a, 1 + R() * 2, 1 + R() * 3); }
     for (const x of [.27, .4, .6, .73]) { const g = c.createLinearGradient((x - .06) * a, 0, (x + .06) * a, 0); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(.5, karli ? 'rgba(20,24,34,.34)' : 'rgba(0,0,0,.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, a, a); }
@@ -130,7 +131,7 @@ function* dunyaUret(T, il, ciz) {
   const vm = konturla(ayrinti(malzeme({ vertexColors: true, roughness: .9, envMapIntensity: .5 }), kat ? .55 : .4, kat ? 1.3 : .8, 5), .9, 3.6), isikMat = (g, t) => isikli(konturla(ayrinti(malzeme({ vertexColors: true, roughness: .8, envMapIntensity: .6 }), .3, .6, 5), .9, 3.6), g, t), isikM = isikMat(gece ? 1.25 : S.gunesG < 3 ? .6 : il.vakit === 'aksam' ? .35 : 0, 0);
   const canliMat = (leke, rk, mesafe, sarma, guc, ek) => { const m = ayrinti(malzeme({ vertexColors: true, roughness: .85, envMapIntensity: .5, ...ek }), leke, .8, 5); return m.isMeshStandardMaterial ? konturla(gecirgen(m, rk, mesafe, sarma, guc), .8, 3.6) : m; };
   const cokla = (g, l, m = vm, golge = true, uzak) => kapsar.ekle(g, m, l, { golge, uzak });
-  const dolu = tabanlar.map(t => [t.x, t.z, t.r]), sac = (n, pay, maks, f, ara = 0) => { let d = 0; for (let q = 0; q < n * 10 && d < n; q++) {
+  const dolu = tabanlar.map(t => [t.x, t.z, t.r * (il.biyom === 'sehir' ? 1.35 : 1.08) + 3]), sac = (n, pay, maks, f, ara = 0) => { let d = 0; for (let q = 0; q < n * 10 && d < n; q++) {
     // çoğu örnek yola yakın düşsün: rastgele bir pist noktasından yana doğru
     let x, z; if (R() < .75) { const i = R() * T.n | 0, u = (R() < .5 ? -1 : 1) * (w + pay + R() * R() * (maks - w - pay)); x = T.x[i] - T.tz[i] * u + (R() - .5) * 12; z = T.z[i] + T.tx[i] * u + (R() - .5) * 12; } else { x = orx + (R() * 2 - 1) * 560; z = orz + (R() * 2 - 1) * 560; }
     const y = yakin(x, z); if (y[0] < w + pay || y[0] > maks) continue; if (ara) { let c = false; for (const u of dolu) if (Math.hypot(u[0] - x, u[1] - z) < ara + u[2]) { c = true; break; } if (c) continue; } else if (tabanlar.some(t => Math.hypot(t.x - x, t.z - z) < t.r)) continue;
@@ -158,7 +159,7 @@ function* dunyaUret(T, il, ciz) {
     canli.push(z => { t.offset.y = -z * 1.4 % 1; }); }
 
   // Biyomun dekoru (dekorlar.js)
-  const turler = [...(DEKORLAR[il.biyom] || []), ...(DEKORLAR.ortak || [])].filter(d => (!d.gece || gece) && (!d.kiyi || kiyi || su && su.gol)), canliMlz = {};
+  const turler = [...(DEKORLAR[il.biyom] || []), ...(DEKORLAR.ortak || [])].filter(d => (!d.gece || gece) && (!d.kiyi || kiyi || su && su.gol) && !(d.ad.includes('iş kulesi') && !KULELI.includes(il.id))), canliMlz = {};
   for (let t = 0; t < turler.length; t++) {
     const d = turler[t], geo = d.kur(rastgele(t * 31 + 7)), l = [], kume = d.kume || 1, [oa, ob] = d.olcek || [1, 1], rk = d.renkler, ek = (x, h, z, q) => { const y = q[1], a = d.yonlu ? Math.atan2(T.x[y] - x, T.z[y] - z) : R() * 6.283; l.push([x, h - .05, z, a, oa + R() * (ob - oa), rk ? rk[R() * rk.length | 0] : null]); };
     if (d.kiyi && kiyi) { // tekne, iskele, saz: kıyı çizgisi boyunca, denize dönük
@@ -170,7 +171,9 @@ function* dunyaUret(T, il, ciz) {
   }
   /* İlin simgesi */
   if (simge) {
-    const g = simge.s.kur(), m = gece ? isikMat(1.25, .22) : vm, M = new THREE.Mesh(g, m); M.position.set(simge.x, simge.y, simge.z); M.rotation.y = simge.a; M.castShadow = simge.yer !== 'ufuk'; M.receiveShadow = simge.yer !== 'ufuk'; sahne.add(M);
+    const g = simge.s.kur(); if (simge.yer === 'ufuk' && !simge.sulu) { // dağ eteği arazinin rengine karışsın
+      const p = g.attributes.position, c = g.attributes.color, q = new THREE.Color(), e = new THREE.Color(), H = simge.s.h; for (let i = 0; i < p.count; i++) { const y = p.getY(i), u = Math.max(yumusak(H * .3, H * .05, y), yumusak(simge.r * .8, simge.r, Math.hypot(p.getX(i), p.getZ(i)))) * (S.kar ? 1 : .85); if (u <= 0) continue; e.fromBufferAttribute(c, i).lerp(zrenk(q, simge.x + p.getX(i), simge.z + p.getZ(i), y, 0), u); c.setXYZ(i, e.r, e.g, e.b); } }
+    const m = gece ? isikMat(1.25, .22) : vm, M = new THREE.Mesh(g, m); M.position.set(simge.x, simge.y, simge.z); M.rotation.y = simge.a; M.castShadow = simge.yer !== 'ufuk'; M.receiveShadow = simge.yer !== 'ufuk'; sahne.add(M);
     if (simge.s.isik && (gece || il.vakit === 'aksam')) { const ig = new THREE.BufferGeometry(), c = []; simge.s.isik.forEach(q => gc.set(q[3]).toArray(c, c.length)); ig.setAttribute('position', new THREE.Float32BufferAttribute(simge.s.isik.flatMap(q => q.slice(0, 3)), 3)); ig.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); M.add(new THREE.Points(ig, isiyan(new THREE.PointsMaterial({ size: kis(simge.r * .16, 1.4, 6), map: isikDoku(), vertexColors: true, transparent: true, depthWrite: false, opacity: gece ? 1 : .6 })))); }
   }
   yield .88;
@@ -211,16 +214,17 @@ function enYakinKur(T, orx, orz, yar) {
     for (let q = 0; q < a.length; q++) { const t = a[q], dx = T.x[t] - x, dz = T.z[t] - z, d = dx * dx + dz * dz; if (d < b) { b = d; k = t; } } return [Math.sqrt(b), k];
   };
 }
+const DENIZDE = ['yalova', 'giresun', 'mersin']; // simgesi suyun içinde duran iller
 // Simge için yer: yola çarpmayan, pistin en çok noktasından karşıda görünen konum
 function simgeYeri(T, il, yakin, w, orx, orz, su, kiyiZ, S) {
-  const s = SIMGELER1[il.id] || SIMGELER2[il.id]; if (!s) return null; let en = null; const ufuk = s.yer === 'ufuk', r = s.r;
+  const s = SIMGELER1[il.id] || SIMGELER2[il.id]; if (!s) return null; let en = null; const ufuk = s.yer === 'ufuk', r = s.r, sulu = kiyiZ && DENIZDE.includes(il.id);
   const dene = (x, z) => {
-    const D = yakin(x, z); if (D[0] < r + w + (ufuk ? 40 : 7)) return; if (!ufuk && kiyiZ && z - r < kiyiZ(x) + 18) return; if (su && Math.hypot(su.x - x, su.z - z) < r + 46) return; let p = 0;
+    const D = yakin(x, z); if (D[0] < r + w + (ufuk ? 40 : 7)) return; if (kiyiZ && (sulu ? z + r * .7 > kiyiZ(x) - 12 : z - r * (ufuk ? .5 : 1) < kiyiZ(x) + 18)) return; if (su && Math.hypot(su.x - x, su.z - z) < r + 46) return; let p = 0;
     for (let j = 0; j < T.n; j += 3) { const dx = x - T.x[j], dz = z - T.z[j], u = Math.hypot(dx, dz); if (u < r + 12 || u > (ufuk ? 900 : 300)) continue; const c = (dx * T.tx[j] + dz * T.tz[j]) / u; if (c > .82) p += (c - .8) * (ufuk ? 1 : 1.4 - u / 300) * (j < T.n * .08 || j > T.n * .95 ? 3 : 1); }
     p -= Math.max(0, D[0] - r - w - 30) * .004; if (!en || p > en.p) en = { p, x, z, i: D[1] }; };
-  if (ufuk) for (let a = 0; a < 6.28; a += .13) for (const u of [330, 400, 470]) dene(orx + Math.cos(a) * u, orz + Math.sin(a) * u);
+  if (sulu) for (let i = 0; i < T.n; i += 3) for (const u of [30, 60, 100, 160]) dene(T.x[i], kiyiZ(T.x[i]) - r * .7 - u); else if (ufuk) for (let a = 0; a < 6.28; a += .13) for (const u of [330, 400, 470]) dene(orx + Math.cos(a) * u, orz + Math.sin(a) * u);
   else for (const pay of [8, 16, 30]) for (let i = 0; i < T.n; i += 4) for (const y of [-1, 1]) { const d = y * (w + r + pay); dene(T.x[i] - T.tz[i] * d, T.z[i] + T.tx[i] * d); }
-  if (!en) return null; return { s, x: en.x, z: en.z, y: 0, r, yer: s.yer, a: Math.atan2(T.x[en.i] - en.x, T.z[en.i] - en.z) };
+  if (!en) return null; return { s, x: en.x, z: en.z, y: 0, r, yer: s.yer, sulu, a: Math.atan2(T.x[en.i] - en.x, T.z[en.i] - en.z) };
 }
 // Tek bir ile özgü hareketli ya da büyük öğeler
 const OZEL = {

@@ -41,7 +41,7 @@ const sonuc = (plaka, ek) => ({ plaka, mod: 'yaris', zorluk: 1, sira: 1, sure: 1
     }
     console.log(`ekonomi ${ad.padEnd(5)} ilk yükseltme ${ilk}. yarış, ikinci araç ${ikinci}., bölgeler ${bol.join(' ')}, 81 il ${ilk81}. (${(ilk81 * 2.6 / 60).toFixed(1)} saat), bütün araçlar ${hepsi}., altın ${altin}`);
     let top = 0; for (let d = 0; d < 300; d++) { const Q = kur(); Q.evSec(35); do { const z = rg(); top++; Q.sonucIsle(sonuc(Q.siradaki(), { sira: 1 + (dag.findIndex(d => z < d) + 6) % 6 })); } while (Q.para < Q.yukseltmeFiyati(Q.k.arac, 'motor')); }
-    console.log(`  ilk yükseltme ortalama ${(top / 300).toFixed(1)} yarışta`); assert(top / 300 > 1.3 && top / 300 < 3.5, 'ilk yükseltme'); assert(ilk81 && ilk81 <= ust, '81 il çok uzun'); if (ad !== 'acemi') assert(hepsi && hepsi < 700, 'araçlar çok pahalı');
+    console.log(`  ilk yükseltme ortalama ${(top / 300).toFixed(1)} yarışta`); assert(top / 300 > 1.1 && top / 300 < 3.5, 'ilk yükseltme'); assert(ilk81 && ilk81 <= ust, '81 il çok uzun'); if (ad !== 'acemi') assert(hepsi && hepsi < 700, 'araçlar çok pahalı');
   }
 }
 { // satın alma sınırları

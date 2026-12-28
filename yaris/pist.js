@@ -183,4 +183,9 @@ function surucu(c, T, A, dt) {
   if (c.nitro > .8 && vt > 85) c.nosAc = true; if (c.nitro < .1 || vt < 62) c.nosAc = false;
   return { gaz: v < vt, fren: v > vt + 3, don: kis(-er * 3, -1, 1), drift: false, nitro: c.nosAc };
 }
-if (typeof module !== 'undefined') module.exports = { PISTLER, pistKur, aracYap, aracAdim, carpismalar, surucu, kis, sar, mod };
+// Rakip hızları: il zorluğu (1-5), oyuncunun seçtiği zorluk (0-2) ve rakip sırası. sinama/denge.js bu sayıları benzetimle dener.
+const ZOR = [.88, .925, .975];
+function rakipAyar(ilZor, zorluk, i) { const z = ZOR[zorluk], v = (54 + ilZor * 2.1) * (z + .045 - i * .02); return { vmaxT: v, vmax: v, beceri: z + .03 - i * .02, tutus: .95 + ilZor * .03, ivme: .88 + ilZor * .035 + zorluk * .02, evSerit: (i - 2) * 1.5, nitro: .2 + i * .1 }; }
+function rakipDenge(c, fark, zorluk) { c.vmax = c.vmaxT * (1 + kis(fark / 1100, -.075, [.02, .035, .05][zorluk])); }
+const YARDIM = [.9, .55, .3]; // sürüş yardımı
+if (typeof module !== 'undefined') module.exports = { rakipAyar, rakipDenge, YARDIM, PISTLER, pistKur, aracYap, aracAdim, carpismalar, surucu, kis, sar, mod };

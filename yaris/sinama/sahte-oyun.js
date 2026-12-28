@@ -1,0 +1,18 @@
+// Arayüz sınaması için sahte Oyun: çizim yerine düz renk, yarış yerine __sahte.bitir(...) (bkz. sinama/arayuz.js)
+const Oyun = (() => {
+  const dinleyen = {}, bildir = (a, v) => (dinleyen[a] || []).forEach(f => f(v)), bekle = ms => new Promise(r => setTimeout(r, ms));
+  const g = { durum: 'bos', geri: 0, sira: 3, arac: 6, tur: 2, turlar: 3, sure: 0, tur_sure: 0, enTur: 31.42, hiz: 187, nitro: .62, nos: false, drift: 0, driftPuan: 3250, driftCarpan: 2, kalan: 48.3, eleme: 240, ters: false, dura: false, kare: 60, ilerleme: .4, fark: 1.24, araclar: [] };
+  const pist = { x: [], z: [], n: 0 }, kayit = []; let ist = null, kx = 0, ky = 0;
+  function ciz() {
+    const c = document.getElementById('c'), W = c.width = innerWidth, H = c.height = innerHeight, x = c.getContext('2d'), u = H * .46; const s = x.createLinearGradient(0, 0, 0, u); s.addColorStop(0, '#5fa4d8'); s.addColorStop(1, '#f3d9a8'); x.fillStyle = s; x.fillRect(0, 0, W, H); x.fillStyle = '#a99b62'; x.fillRect(0, u, W, H);
+    x.fillStyle = '#4c4f58'; x.beginPath(); x.moveTo(W * .46, u); x.lineTo(W * .54, u); x.lineTo(W * .95, H); x.lineTo(W * .05, H); x.fill(); const m = W * (.5 + (g.durum === 'vitrin' ? kx : 0)), y = H * (.62 + (g.durum === 'vitrin' ? ky : .06)), b = Math.min(W, H) * .2; x.fillStyle = ist ? '#' + (ist.renk || 0).toString(16).padStart(6, '0') : '#f00'; x.fillRect(m - b, y - b * .45, b * 2, b * .7); x.fillRect(m - b * .6, y - b * .9, b * 1.2, b * .5); x.fillStyle = '#111'; x.fillRect(m - b * .9, y + b * .2, b * .4, b * .3); x.fillRect(m + b * .5, y + b * .2, b * .4, b * .3);
+  }
+  function yolKur(p) { const T = pistKur({ k: PISTVERI[ILLER.find(i => i.plaka === p).id], w: 9 }); pist.x = T.x; pist.z = T.z; pist.n = T.n; g.araclar = [0, 1, 2, 3, 4, 5].map(i => ({ x: T.x[20 + i * 9], z: T.z[20 + i * 9], ben: i === 3, renk: ['#12a7b5', '#f0b01e', '#2a52cf', '#ef4a32', '#f1ede2', '#7b2a63'][i] })); }
+  setInterval(() => { if (g.dura) return; if (g.durum === 'sayim') { g.geri -= .1; if (g.geri <= 0) { g.durum = 'yaris'; g.sure = 0; } } else if (g.durum === 'yaris') { g.sure += .1; g.tur_sure = g.sure; } }, 100);
+  addEventListener('resize', ciz);
+  const O = { gosterge: g, pist, kaydir(x, y) { kx = x; ky = y; ciz(); }, dinle(a, f) { (dinleyen[a] = dinleyen[a] || []).push(f); }, async vitrin(o) { kayit.push(['vitrin', o]); await bekle(20); ist = { ...ist, ...o }; g.durum = 'vitrin'; ciz(); return true; },
+    async basla(o) { kayit.push(['basla', o]); ist = o; for (let i = 0; i <= 5; i++) { bildir('yukleme', { oran: i / 5, yazi: 'x' }); await bekle(__sahte.yavas ? 300 : 30); } yolKur(o.plaka); Object.assign(g, { durum: 'sayim', geri: 3, sure: 0, dura: false, arac: o.mod === 'zaman' || o.mod === 'drift' ? 1 : 6 }); ciz(); return true; },
+    duraklat(a) { if (g.dura === a) return; g.dura = a; bildir('duraklat', { acik: a }); }, birak() { g.durum = 'bitti'; g.dura = false; }, kamera() { kayit.push(['kamera']); }, yolaDon() { kayit.push(['yolaDon']); }, azHareket() {}, hedefler: (p, m) => m === 'zaman' ? [30.2, 32.01, 34.4] : m === 'drift' ? [9400, 6100, 3800] : null };
+  window.__sahte = { g, kayit, bildir, bitir(ek = {}) { g.durum = 'bitti'; const s = ek.sira || 1, l = ['Poyraz', 'Tilki', 'Şimşek', 'Karaca', 'Lodos'].map((ad, i) => ({ ad, renk: '#12a7b5', sure: 98 + i, ben: false })); l.splice(s - 1, 0, { ad: 'Sen', renk: '#ef4a32', sure: 97.4 + s, ben: true }); bildir('bitti', { plaka: ist.plaka, mod: ist.mod, zorluk: ist.zorluk, sira: 1, sure: 97.42, enTur: 31.42, carpma: 0, driftPuan: 7200, enHiz: 243, nitroSure: 9, temiz: true, siralama: l, hayalet: null, ...ek }); } };
+  return O;
+})();

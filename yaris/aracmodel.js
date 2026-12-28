@@ -10,10 +10,10 @@ const _plaka = {}; function plakaDoku(no) { return _plaka[no] || (_plaka[no] = O
 function aracModeli(id, renk, no, { ayr = 1, ortam = null, golge = true, hayalet = false } = {}) {
   const G = aracGeosu(id, ayr), g = new THREE.Group(), kasa = new THREE.Group(), pbr = Kalite.k.pbr; g.rotation.order = 'YXZ';
   const ucuz = (p, y) => new THREE.MeshLambertMaterial({ ...p, envMap: ortam, reflectivity: ortam ? y : 0, combine: THREE.MixOperation }), say = hayalet ? { transparent: true, opacity: .38, depthWrite: false } : {};
-  const boya = pbr ? konturla(kaporta(new THREE.MeshStandardMaterial({ color: renk, metalness: .25, roughness: .28, envMapIntensity: 1.1, ...say })), 2.2, 4, true) : ucuz({ color: renk, ...say }, .16);
+  const boya = pbr ? konturla(kaporta(new THREE.MeshStandardMaterial({ color: renk, metalness: .25, roughness: .28, envMapIntensity: 1.1, ...say })), 2.2, 4, true) : ucuz({ color: renk, ...say }, .07);
   if (!boya._kir) boya._kir = { value: 0 };
-  const m2 = pbr ? konturla(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .2, roughness: .32, ...say }), 1.6, 4, true) : ucuz({ vertexColors: true, ...say }, .1);
-  const cam = pbr ? new THREE.MeshStandardMaterial({ color: 0x0c131c, metalness: .35, roughness: .07, envMapIntensity: 1.6, ...say }) : ucuz({ color: 0x0c131c, ...say }, .32);
+  const m2 = pbr ? konturla(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .2, roughness: .32, ...say }), 1.6, 4, true) : ucuz({ vertexColors: true, ...say }, .05);
+  const cam = pbr ? new THREE.MeshStandardMaterial({ color: 0x0c131c, metalness: .35, roughness: .07, envMapIntensity: 1.6, ...say }) : ucuz({ color: 0x0c131c, ...say }, .2);
   const stop = malzeme({ color: 0x660808, emissive: 0xff0804, emissiveIntensity: .8, ...say }), far = malzeme({ color: 0xffffff, emissive: 0xfff2cc, emissiveIntensity: 1, ...say });
   const mlz = [boya, m2, cam, stop, far];
   for (const [a, b] of [[G.govde, boya], [G.ek, m2], [G.cam, cam], [G.far, far], [G.stop, stop]]) if (a) { const m = new THREE.Mesh(a, b); m.castShadow = golge && a !== G.far && a !== G.stop; kasa.add(m); }

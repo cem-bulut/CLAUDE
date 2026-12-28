@@ -28,6 +28,7 @@ const Kalite = (() => {
     if (cekirdek && cekirdek <= 4 && dokunmatik) k = Math.min(k, 1);
     return k;
   }
+  let tavan = null;
   const D = { ADLAR, K, tahmin, secim: 'oto', kademe: 2, sinir: 60, bilgi: '', hdrVar: true, degisti: null,
     get k() { return K[D.kademe]; },
     belirle(gl) {
@@ -35,8 +36,10 @@ const Kalite = (() => {
       let c = {}; try { c = window.Kopru ? JSON.parse(window.Kopru.cihaz()) : {}; } catch (e) { c = {}; }
       const oto = tahmin(D.bilgi, c.ram || navigator.deviceMemory || 0, c.cekirdek || navigator.hardwareConcurrency || 0, matchMedia('(pointer:coarse)').matches);
       let duz = 0; try { duz = +localStorage.getItem('ralli-kalite-duzelt') || 0; } catch (e) { duz = 0; }
+      // Android kabuğu çizim süreci çökünce sayfayı ?kurtarma ile açar: kademe kalıcı olarak bir düşer, elle seçim de tavanı aşamaz
+      if (tavan === null && new URLSearchParams(location.search).has('kurtarma')) { duz = kis(oto + duz - 1, 0, 4) - oto; tavan = oto + duz; D.duzelt(duz); }
       const zorla = new URLSearchParams(location.search).get('kademe');
-      D.kademe = zorla !== null ? +zorla : D.secim === 'oto' ? kis(oto + duz, 0, 4) : D.secim; if (!D.hdrVar) D.kademe = Math.min(D.kademe, 2); D.oto = oto; return D.kademe;
+      D.kademe = zorla !== null ? +zorla : D.secim === 'oto' ? kis(oto + duz, 0, 4) : D.secim; if (tavan !== null && zorla === null) D.kademe = Math.min(D.kademe, tavan); if (!D.hdrVar) D.kademe = Math.min(D.kademe, 2); D.oto = oto; return D.kademe;
     },
     sec(v) { const e = D.kademe; D.secim = v === 'oto' ? 'oto' : kis(+v | 0, 0, 4); if (v === 'oto') D.duzelt(0); D.belirle(); if (e !== D.kademe && D.degisti) D.degisti(); },
     kareSiniri(n) { D.sinir = n; Ayarci.sifirla(); },

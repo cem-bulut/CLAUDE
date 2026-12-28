@@ -354,6 +354,7 @@ const Ses = (() => {
     yogunluk(y) { y = sinir(y); if (Math.abs(y - yog) < .01) return; yog = y; if (c) duzey(muzD, efkD); },
     degistir() { acik = !acik; try { localStorage.setItem('ralli-ses', acik ? '1' : '0'); } catch (e) { /* gizli sekme */ } if (c) durumla(); else bas(); return acik; },
     durdur() { dur = true; durumla(); }, surdur() { dur = false; durumla(); },
+    tik() { osil(1250, 0, .045, .05, 'sine'); },
     bip(s) { osil(s ? 880 : 440, 0, s ? .6 : .24, .22); osil(s ? 1760 : 880, 0, s ? .4 : .16, .07, 'sine'); if (s) efk('davul', .5); },
     carp(v) { if (!c || c.currentTime - carpT < .07) return; carpT = c.currentTime; const g = Math.min(1, Math.abs(+v || 0) / 16), h = .92 + rs() * .16; if (g < .04) return; efk('gum', .25 + g * .65, h); if (g > .15) efk('ezik', g * .7, h * (1.15 - g * .25)); if (g > .6) efk('cam', g * .3, h, .03); },
     su(g = 1) { if (!c || c.currentTime - suT < .25) return; suT = c.currentTime; efk('sicra', .2 + .4 * sinir(g), 1.15 - .25 * sinir(g)); },
