@@ -32,7 +32,7 @@ function sisMalzeme(U, vs, ortak) {
       // sokak lambaları: ışın boyunca 1/r² saçılmanın kapalı çözümü, aşağı bakan külahla
       float ort=top/max(D,1.);
       for(int i=0;i<${SIS_LAMBA};i++){if(i>=lSay)break;vec3 v=lamba[i]-o;float tc=dot(v,d);vec3 n=o+d*clamp(tc,0.,D)-lamba[i];float e=length(n),h=sqrt(max(0.,dot(v,v)-tc*tc)+.12);
-        float kul=.05+smoothstep(.72,.93,-n.y/max(e,.01));S+=vec3(1.,.66,.3)*sisA.w*kul*(atan((D-tc)/h)+atan(tc/h))/h*max(ort,sisA.x*.3)*exp(-e*.09)*exp(-max(tc,0.)*.008);}
+        float kul=.05+smoothstep(.72,.93,-n.y/max(e,.01));S+=vec3(1.,.5,.18)*sisA.w*kul*(atan((D-tc)/h)+atan(tc/h))/h*max(ort,sisA.x*.3)*exp(-e*.09)*exp(-max(tc,0.)*.008);}
       gl_FragColor=vec4(S,T);}` });
 }
 // Zemin yüksekliği dokusu: sis tabakası araziyi izler, çukurlarda birikir
@@ -46,7 +46,7 @@ function sisZemini(T, zemin, taban) {
 function sisGuncelle(U, dunya, kam, zaman, araclar) {
   const S = dunya.S, g = dunya.gunes, z = dunya.sisYer; if (!g.shadow.map || !g.uzak.shadow.map) return false;
   U.gm0.value = g.shadow.map.texture; U.gm1.value = g.uzak.shadow.map.texture; U.gM0.value = g.shadow.matrix; U.gM1.value = g.uzak.shadow.matrix; U.dunyaM.value = kam.matrixWorld; U.gYon.value.copy(dunya.gyon);
-  U.gRenk.value.set(S.gunes).convertLinearToSRGB(); U.oRenk.value.set(S.sis[0]).convertLinearToSRGB().multiplyScalar(S.hacim[4]); U.sisA.value.fromArray(S.hacim); U.yer.value = z.doku; U.yerA.value = z.a; U.gur.value = gurultuDoku(); U.sz.value = zaman;
+  U.gRenk.value.set(S.gunes); U.oRenk.value.set(S.sis[0]).multiplyScalar(S.hacim[4]); U.sisA.value.fromArray(S.hacim); U.yer.value = z.doku; U.yerA.value = z.a; U.gur.value = gurultuDoku(); U.sz.value = zaman;
   const p = kam.position, l = dunya.lambalar.map(q => [q, q.distanceToSquared(p)]).filter(q => q[1] < 170 * 170).sort((a, b) => a[1] - b[1]).slice(0, SIS_LAMBA); l.forEach((q, i) => U.lamba.value[i].copy(q[0])); U.lSay.value = l.length;
   let n = 0; if (dunya.gece) for (const a of araclar) { if (n >= SIS_FAR) break; const m = a.m.kasa.matrixWorld; U.farP.value[n].set(0, .74, 2.1).applyMatrix4(m); U.farY.value[n++].set(0, -.05, 1).transformDirection(m); } U.fSay.value = n;
   return true;

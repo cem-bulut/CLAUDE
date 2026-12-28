@@ -14,7 +14,7 @@ function parlamaKur(ciz) {
   const U = { t: { value: null }, alt: { value: null }, px: { value: new THREE.Vector2() } }, KAT = 6, bas = 'varying vec2 u;uniform sampler2D t,alt;uniform vec2 px;';
   const mal = (fs, ek) => new THREE.ShaderMaterial({ uniforms: U, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: bas + fs, depthTest: false, depthWrite: false, toneMapped: false, ...ek });
   // 1) ışıyanları ayır: renk tonu görüntüden, şiddet maskeden
-  const sec = mal(`vec4 o(vec2 p){vec4 c=texture2D(t,p);float m=1.-c.a,L=min(m/(1.02-m),5.);vec3 k=c.rgb*c.rgb;return vec4(k/max(max(k.r,max(k.g,k.b)),.05)*L,1.);}
+  const sec = mal(`vec4 o(vec2 p){vec4 c=texture2D(t,p);float m=1.-c.a,L=min(m/(1.02-m),5.);vec3 k=clamp(c.rgb,0.,64.);return vec4(k/max(max(k.r,max(k.g,k.b)),.02)*L,1.);}
     void main(){vec2 h=px*.5;gl_FragColor=(o(u+h)+o(u-h)+o(u+vec2(h.x,-h.y))+o(u+vec2(-h.x,h.y)))*.25;}`);
   // 2) küçülterek bulanıklaştır, 3) büyütürken katları topla
   const kucult = mal('void main(){vec4 s=texture2D(t,u)*4.;for(int i=0;i<4;i++){vec2 k=vec2(i<2?-1.:1.,i==0||i==2?-1.:1.);s+=texture2D(t,u+k*px)*3.;}gl_FragColor=s/16.;}');

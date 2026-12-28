@@ -14,7 +14,7 @@ Tarayıcıda çalışan 3B arcade yarış oyunu. `index.html` dosyasını çift 
 | `kostik.js` | Su kostiği, göl ve dere yüzeyi |
 | `parlama.js` | Işıyan yüzeylerin parlaması (bloom) |
 | `sis.js` | Hacimsel sis, güneş huzmeleri, lamba ve far ışığı |
-| `ortulme.js` | Ekran uzayı ortam örtülmesi (SSAO) ve son görüntü birleştirme |
+| `ortulme.js` | Ekran uzayı ortam örtülmesi (SSAO), HDR birleştirme ve ACES ton eşleme |
 | `ses.js` | WebAudio ile sentezlenen motor, efekt ve 9/8'lik müzik |
 | `oyun.js` | Oyun döngüsü, girdiler, kamera, gösterge, menü |
 | `sinama.js` | `node sinama.js`: pist geometrisi, yarış akışı, gürültü ve normal haritası sınaması |
