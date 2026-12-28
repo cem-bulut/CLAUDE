@@ -41,6 +41,7 @@ function yumusakNormal(g) {
 }
 // yum: geometri yumNormal taşıyor. Malzemenin önceki yaması korunur; önbellek anahtarı ayrılmazsa three farklı yamaları aynı sanır
 function konturla(m, guc, us = 3, yum = false) {
+  if (!m.isMeshStandardMaterial) return m;
   const eski = m.onBeforeCompile, anahtar = eski.toString() + '|kontur'; m._kon = 1; if (yum) m.defines.KONTUR_YUM = '';
   m.onBeforeCompile = (s, r) => { eski.call(m, s, r); Object.assign(s.uniforms, KONTUR, { gKon: { value: new THREE.Vector2(guc, us) } });
     if (yum) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n#ifdef KONTUR\nattribute vec4 yumNormal;varying vec4 gKN;\n#endif').replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef KONTUR\ngKN=vec4(normalMatrix*yumNormal.xyz,yumNormal.w);\n#endif'); };

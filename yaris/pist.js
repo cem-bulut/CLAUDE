@@ -84,7 +84,7 @@ function yerBul(T, c) {
 function aracYap(T, geri, d, ek) {
   const s = mod(-geri, T.L), i = Math.floor(s / T.ds) % T.n;
   const c = { x: T.x[i] - T.tz[i] * d, z: T.z[i] + T.tx[i] * d, h: Math.atan2(T.tx[i], T.tz[i]), sp: 0, i, f: 0, d, s: 0, toplam: 0,
-    don: 0, drift: 0, nitro: .35, nos: false, itis: 0, cekis: 0, vmax: 62, carp: 0, kayma: 0, serit: 0, bitis: 0, ...ek };
+    don: 0, drift: 0, nitro: .35, nos: false, itis: 0, cekis: 0, vmax: 62, ivme: 1, tutus: 1, nitroK: 1, yardim: 0, carp: 0, kayma: 0, serit: 0, bitis: 0, ...ek };
   c.yon = c.h; yerBul(T, c); c.toplam = c.s > T.L / 2 ? c.s - T.L : c.s;
   return c;
 }
@@ -97,22 +97,25 @@ function aracAdim(c, g, dt, T) {
   if (g.drift && !c.drift && v > 18 && Math.abs(c.don) > .22) c.drift = Math.sign(c.don);
   if (c.drift && (!g.drift || v < 13)) c.drift = 0;
   c.nos = !!g.nitro && c.nitro > .01 && v > 3;
-  if (c.nos) c.nitro -= dt * .3;
+  if (c.nos) c.nitro -= dt * .3 / c.nitroK;
   c.itis = Math.max(0, c.itis - dt);
   const hizli = c.nos || c.itis > 0;
   const vm = c.vmax * (hizli ? 1.27 : 1) * (1 + c.cekis * .07) * (disari ? .5 : 1);
   let a;
   if (g.fren) a = c.sp > .5 ? -44 : c.sp > -13 ? -14 : 0;
   else if (c.sp > vm) a = -(c.sp - vm) * (disari ? 2.2 : 1.3);
-  else if (g.gaz) a = (hizli ? 46 : 27) * (1 - Math.max(0, c.sp / vm) ** 2) + (c.sp < 0 ? 25 : 0);
+  else if (g.gaz) a = (hizli ? 46 : 27) * c.ivme * (1 - Math.max(0, c.sp / vm) ** 2) + (c.sp < 0 ? 25 : 0);
   else a = -c.sp * .45;
   if (v > 4) a -= c.egim * 7 * Math.sign((Math.sin(c.h) * c.tx + Math.cos(c.h) * c.tz));
   c.sp += a * dt;
-  let r = 2 * Math.min(1, v / 11) * (1 - .4 * Math.min(1, v / 70)), y = c.don;
+  const tut = c.tutus * (T.tutus || 1);
+  let r = 2 * Math.min(1, v / 11) * (1 - .4 * Math.min(1, v / 70)) * Math.sqrt(tut), y = c.don;
   if (c.drift) { y = c.drift * .72 + c.don * .55; r *= 1.16; }
   c.h -= y * r * dt * (c.sp < 0 ? -1 : 1);
   const kay = sar(c.h - c.yon);
-  c.yon += kay * (1 - Math.exp(-(c.drift ? 2.7 : disari ? 5 : 9) * dt));
+  c.yon += kay * (1 - Math.exp(-(c.drift ? 2.7 : disari ? 5 : 9) * tut * dt));
+  if (c.yardim && !c.drift && v > 6) { // sürüş yardımı: direksiyon boşken aracı yol yönüne yumuşakça çevirir
+    const er = sar(Math.atan2(c.tx, c.tz) - c.h); if (Math.abs(er) < 1) c.h += er * c.yardim * (1 - Math.min(1, Math.abs(g.don) * 1.4)) * 1.5 * dt; }
   c.kayma = sar(c.h - c.yon);
   c.sp -= c.sp * Math.sin(c.kayma) ** 2 * .24 * dt;
   if (c.drift) c.nitro = Math.min(1, c.nitro + Math.abs(c.kayma) * .32 * dt);
@@ -167,7 +170,7 @@ function carpismalar(A, dt) {
 
 function surucu(c, T, A, dt) {
   const v = Math.max(0, c.sp), at = u => mod(Math.round((c.s + u) / T.ds), T.n);
-  let vt = 999; const lat = 50 * (c.beceri || 1);
+  let vt = 999; const lat = 50 * (c.beceri || 1) * (T.tutus || 1);
   for (let u = 0; u < 20 + v * 1.4; u += T.ds * 2) { const k = Math.abs(T.k[at(u)]); if (k > .004) vt = Math.min(vt, Math.sqrt(lat / k + 2 * 24 * u)); }
   const la = 9 + v * .36, j = at(la); let km = 0; for (let q = -3; q <= 5; q++) km += T.k[mod(j + q * 2, T.n)] / 9;
   let hedef = c.evSerit || 0; // önünde yavaş araç varsa yana geç

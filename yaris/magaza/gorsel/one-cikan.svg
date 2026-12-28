@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+<title>Anadolu Rallisi öne çıkan görsel</title>
+<rect width="1024" height="500" fill="#173a94"/>
+<circle cx="760" cy="196" r="118" fill="#ef4a32"/>
+<path d="M236,420 L520,190 L590,240 L700,150 L800,235 L905,140 L1024,235 L1024,500 L236,500 Z" fill="#1f56b4"/>
+<path d="M300,500 L560,262 L640,318 L770,205 L880,300 L960,250 L1024,300 L1024,500 Z" fill="#25c2cf"/>
+<path d="M770,205 L716,252 L752,246 L772,268 L800,244 L828,255 Z" fill="#fbf6ea"/>
+<!-- ova -->
+<path d="M0,420 C200,372 420,392 600,362 C760,336 900,350 1024,330 L1024,500 L0,500 Z" fill="#0d2360"/>
+<!-- yol -->
+<path d="M470,500 C560,452 800,448 806,410 C810,384 690,384 694,362 C697,350 764,356 782,346 L796,345 C790,360 730,354 728,364 C730,378 890,376 890,414 C890,454 800,470 790,500 Z" fill="#fbf6ea"/>
+<path d="M640,500 C690,464 842,452 848,412 C850,390 760,384 728,376" fill="none" stroke="#ef4a32" stroke-width="6" stroke-dasharray="26 18"/>
+<!-- özgün ralli aracı, arkadan -->
+<g transform="translate(676 372) rotate(-5) scale(1.12)">
+<ellipse cx="60" cy="96" rx="78" ry="9" fill="#0d2360" opacity=".45"/>
+<rect x="2" y="70" width="24" height="27" rx="6" fill="#101a35"/><rect x="94" y="70" width="24" height="27" rx="6" fill="#101a35"/>
+<path d="M22,34 L34,6 Q36,1 42,1 L78,1 Q84,1 86,6 L98,34 Z" fill="#c93622"/>
+<path d="M31,32 L40,10 Q41,8 44,8 L76,8 Q79,8 80,10 L89,32 Z" fill="#0d2360"/>
+<path d="M40,30 L49,9 L58,9 L50,30 Z" fill="#25c2cf" opacity=".6"/>
+<path d="M-2,46 Q-2,33 12,32 L108,32 Q122,33 122,46 L122,76 Q122,82 116,82 L4,82 Q-2,82 -2,76 Z" fill="#ef4a32"/>
+<rect x="48" y="32" width="9" height="50" fill="#fbf6ea"/><rect x="63" y="32" width="9" height="50" fill="#fbf6ea"/>
+<rect x="-6" y="20" width="132" height="7" rx="2" fill="#fbf6ea"/><rect x="16" y="26" width="6" height="8" fill="#101a35"/><rect x="98" y="26" width="6" height="8" fill="#101a35"/>
+<rect x="5" y="44" width="28" height="10" rx="3" fill="#ffd9c4"/><rect x="87" y="44" width="28" height="10" rx="3" fill="#ffd9c4"/>
+<rect x="8" y="72" width="104" height="10" rx="3" fill="#101a35"/>
+</g>
+<g fill="#fbf6ea" font-family="'Oyun Dar'" font-weight="900">
+<text x="64" y="204" font-size="136" letter-spacing="-1">Anadolu</text>
+<text x="64" y="318" font-size="136" letter-spacing="-1">Rallisi</text></g>
+<path d="M66,92 h150" stroke="#25c2cf" stroke-width="10"/>
+</svg>

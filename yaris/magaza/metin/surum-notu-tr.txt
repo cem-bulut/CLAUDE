@@ -1,0 +1,5 @@
+İlk sürüm!
+• 81 ilin tamamında yarış
+• Yarış, eleme, zamana karşı ve drift
+• On araç ve geliştirmeler
+• Tamamen çevrimdışı

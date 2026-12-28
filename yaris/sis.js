@@ -44,7 +44,7 @@ function sisZemini(T, zemin, taban) {
 }
 // Her karede: gölge haritaları, en yakın lambalar, araç farları
 function sisGuncelle(U, dunya, kam, zaman, araclar) {
-  const S = dunya.S, g = dunya.gunes, z = dunya.sisYer; if (!g.shadow.map || !g.uzak.shadow.map) return false;
+  const S = dunya.S, g = dunya.gunes, z = dunya.sisYer; if (!g.shadow.map || !g.uzak || !g.uzak.shadow.map) return false;
   U.gm0.value = g.shadow.map.texture; U.gm1.value = g.uzak.shadow.map.texture; U.gM0.value = g.shadow.matrix; U.gM1.value = g.uzak.shadow.matrix; U.dunyaM.value = kam.matrixWorld; U.gYon.value.copy(dunya.gyon);
   U.gRenk.value.set(S.gunes); U.oRenk.value.set(S.sis[0]).multiplyScalar(S.hacim[4]); U.sisA.value.fromArray(S.hacim); U.yer.value = z.doku; U.yerA.value = z.a; U.gur.value = gurultuDoku(); U.sz.value = zaman;
   const p = kam.position, l = dunya.lambalar.map(q => [q, q.distanceToSquared(p)]).filter(q => q[1] < 170 * 170).sort((a, b) => a[1] - b[1]).slice(0, SIS_LAMBA); l.forEach((q, i) => U.lamba.value[i].copy(q[0])); U.lSay.value = l.length;

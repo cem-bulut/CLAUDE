@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.iml
+# İmza anahtarı ve parolası depoya girmez.
+keystore.properties
+*.jks
+*.keystore
+*.p12

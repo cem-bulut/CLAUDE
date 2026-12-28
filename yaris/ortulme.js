@@ -29,11 +29,11 @@ function ortulmeKur(ciz) {
       return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*c,0.,1.);}
     uniform vec2 px;uniform float guc,yalniz,sisVar;
     void main(){
-      float d=texture2D(der,u).r,o=1.;vec4 s=vec4(0.);
-      if(d<1.||sisVar>0.){float z=-konum(u).z,t=0.,w=0.;
+      float d=1.,o=1.;if(guc>0.||sisVar>0.)d=texture2D(der,u).r;vec4 s=vec4(0.);
+      if(guc>0.&&d<1.||sisVar>0.){float z=-konum(u).z,t=0.,w=0.;
         for(int i=0;i<4;i++)for(int j=0;j<4;j++){vec2 q=(floor(u/px-.5)+vec2(float(i),float(j))-.5)*px; // tam 4x4 karo: desen birebir sadeleşir
           float k=max(0.,1.-abs(-konum(q).z-z)/(.12+z*.03))+.0001;t+=texture2D(ao,q).r*k;if(sisVar>0.)s+=texture2D(sis,q)*k;w+=k;}
-        o=d<1.?t/w:1.;s/=w;}
+        o=d<1.&&guc>0.?t/w:1.;s/=w;}
       vec4 c=texture2D(renk,u);c.rgb=clamp(c.rgb,0.,64.);
       o=mix(1.,o*o,guc*clamp(c.a,0.,1.)); // ışık saçan yüzeyler (a<1) kararmasın
       vec3 r=c.rgb*mix(vec3(o),vec3(1.),vec3(.0,.02,.06));
@@ -44,16 +44,17 @@ function ortulmeKur(ciz) {
       gl_FragColor=vec4(mix(r,vec3(o),yalniz)+(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.,1.);
     }` });
   const parla = parlamaKur(ciz), sisM = sisMalzeme(U, vs, ortak); let ana, yari, sisH;
-  function hazirla() {
-    ciz.getDrawingBufferSize(v2); const w = v2.x, h = v2.y; if (ana && ana.width === w && ana.height === h) return;
-    if (ana) { ana.depthTexture.dispose(); ana.dispose(); yari.dispose(); sisH.dispose(); }
-    ana = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
+  function hazirla(derin) {
+    ciz.getDrawingBufferSize(v2); const w = v2.x, h = v2.y; if (ana && ana.width === w && ana.height === h && ana._d === derin) return;
+    birak();
+    ana = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType, depthTexture: derin ? new THREE.DepthTexture(w, h, THREE.UnsignedIntType) : null }); ana._d = derin;
     yari = new THREE.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { depthBuffer: false }); sisH = new THREE.WebGLRenderTarget(yari.width, yari.height, { depthBuffer: false, type: THREE.HalfFloatType }); U.px.value.set(1 / yari.width, 1 / yari.height); U.tam.value.set(1 / w, 1 / h);
   }
-  return { U,
+  function birak() { if (!ana) return; if (ana.depthTexture) ana.depthTexture.dispose(); ana.dispose(); yari.dispose(); sisH.dispose(); ana = null; }
+  return { U, birak,
     // aoVar: örtülme hesaplansın mı; sisKur: sahne çizildikten sonra sis değerlerini hazırlayan işlev (yoksa sis yok)
     ciz(s, k, son, aoVar = true, sisKur = null, parG = 0) {
-      hazirla(); ciz.setRenderTarget(ana);
+      hazirla(!!(aoVar || sisKur)); ciz.setRenderTarget(ana);
       ciz.render(s, k); U.poz.value = ciz.toneMappingExposure; // three hedefe çizerken ton eşlemez: içerik doğrusal HDR
       U.der.value = ana.depthTexture; U.renk.value = ana.texture; U.ao.value = yari.texture; U.ters.value = k.projectionMatrixInverse; U.iz.value = k.projectionMatrix; U.son.value = son;
       U.guc.value = aoVar ? 1 : 0; U.sis.value = null; U.sisVar.value = 0; U.par.value = parG ? parla(ana) : null; U.parG.value = parG;

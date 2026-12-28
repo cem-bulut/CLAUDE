@@ -1,0 +1,152 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application'
+}
+
+// Oyunun kendisi yaris/ klasöründe durur; bu proje onu yalnızca paketler.
+def oyunKlasoru = rootProject.file('..')
+def surum = new JsonSlurper().parseText(
+        providers.fileContents(layout.projectDirectory.file('../../surum.json')).asText.get())
+
+// İmza bilgisi: önce ortam değişkeni, yoksa android/keystore.properties. İkisi de yoksa paket imzasız çıkar.
+def imza = new Properties()
+def imzaMetni = providers.fileContents(layout.projectDirectory.file('../keystore.properties')).asText.orNull
+if (imzaMetni) imza.load(new StringReader(imzaMetni))
+def imzaDegeri = { String ortam, String anahtar ->
+    providers.environmentVariable(ortam).orNull ?: imza.getProperty(anahtar)
+}
+def anahtarDeposu = imzaDegeri('YARIS_KEYSTORE', 'storeFile')
+
+android {
+    namespace = 'com.anadolurallisi.oyun'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+
+    defaultConfig {
+        applicationId = 'com.anadolurallisi.oyun'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = surum.kod as int
+        versionName = surum.ad as String
+    }
+
+    signingConfigs {
+        if (anahtarDeposu) {
+            yayin {
+                storeFile = rootProject.file(anahtarDeposu)
+                storePassword = imzaDegeri('YARIS_KEYSTORE_PASSWORD', 'storePassword')
+                keyAlias = imzaDegeri('YARIS_KEY_ALIAS', 'keyAlias')
+                keyPassword = imzaDegeri('YARIS_KEY_PASSWORD', 'keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Mağazadan kurulan sürümle yan yana durabilsin.
+            applicationIdSuffix = '.deneme'
+            versionNameSuffix = '-deneme'
+        }
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig = signingConfigs.findByName('yayin')
+            vcsInfo.include = false
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        localeFilters += ['tr']
+    }
+
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/*.version', 'META-INF/com/android/**', 'META-INF/**/LICENSE*', 'META-INF/*.kotlin_module',
+                         'kotlin/**', 'DebugProbesKt.bin', 'kotlin-tooling-metadata.json']
+        }
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        // Sürümler bilerek sabittir; yükseltme YAYINLAMA.md'deki takvimle yapılır.
+        disable += ['GradleDependency', 'NewerVersionAvailable', 'AndroidGradlePluginVersion', 'OldTargetApi']
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity:1.13.1'
+    implementation 'androidx.core:core-splashscreen:1.2.0'
+    implementation 'androidx.webkit:webkit:1.18.0'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+abstract class WebKopyala extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getKaynak()
+
+    @OutputDirectory
+    abstract DirectoryProperty getHedef()
+
+    @Inject
+    abstract FileSystemOperations getDosya()
+
+    @TaskAction
+    void kopyala() {
+        def agac = kaynak.asFileTree
+        dosya.sync {
+            from(agac)
+            into(hedef.dir('oyun'))
+        }
+        def kok = hedef.dir('oyun').get().asFile
+        def sayfa = new File(kok, 'index.html')
+        if (!sayfa.exists()) throw new GradleException('yaris/index.html bulunamadı')
+        // Eksik betik uygulamada boş ekran demektir. Oyun geliştirilirken derlemeyi durdurmamak için yalnız uyarır.
+        (sayfa.getText('UTF-8') =~ /(?:src|href)\s*=\s*["']([^"'#?]+)/).each { tum, yol ->
+            if (yol ==~ /(?i)(https?:)?\/\/.*/) logger.warn("UYARI: index.html dış adres kullanıyor: $yol")
+            else if (!(yol ==~ /(?i)(data|mailto):.*/) && !new File(kok, yol).exists()) logger.warn("UYARI: index.html içindeki dosya yok: $yol")
+        }
+    }
+}
+
+def webKopyala = tasks.register('webKopyala', WebKopyala) {
+    description = 'Oyunun web dosyalarını assets/oyun altına kopyalar.'
+    kaynak.from(fileTree(oyunKlasoru) {
+        exclude 'android/**', 'magaza/**', 'sinama/**', 'araclar/**', '**/node_modules/**'
+        exclude '**/*.md', 'sinama.js', 'surum.json', 'package*.json', '**/*.map', '**/.*', '**/.*/**'
+    })
+}
+
+// Profil yükleyici kaldırıldığından ART profili de paketlenmez.
+tasks.configureEach { t ->
+    if (t.name.contains('ArtProfile')) t.enabled = false
+}
+
+androidComponents {
+    onVariants(selector().all()) { v ->
+        v.sources.assets.addGeneratedSourceDirectory(webKopyala, { it.hedef })
+    }
+}

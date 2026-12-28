@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- İnternet izni bilerek yoktur: oyun bütünüyle çevrimdışıdır. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- androidx.core'un eklediği iç izin; dinamik alıcı kullanılmadığı için gereksiz. -->
+    <uses-permission
+        android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
+    <permission
+        android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
+
+    <!-- WebGL2, OpenGL ES 3.0 ister. -->
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:appCategory="game"
+        android:dataExtractionRules="@xml/veri_aktarma"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/yedekleme"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/simge"
+        android:label="@string/uygulama_adi"
+        android:supportsRtl="false"
+        android:theme="@style/Tema.Acilis"
+        android:usesCleartextTraffic="false"
+        tools:ignore="UnusedAttribute">
+
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+
+        <!-- androidx profil yükleyicisi: paketlenen birkaç KB'lık Java kodu için gereksiz açık alıcı ve açılış işi. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+
+        <!-- resizeableActivity: Play'in Ağustos 2027 katlanabilir ekran koşulu uyumluluk kipini istemiyor.
+             Ekran değişince etkinlik yeniden kurulmaz; yarış yarıda kalmasın. -->
+        <activity
+            android:name=".AnaEtkinlik"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|touchscreen|colorMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:screenOrientation="sensorLandscape"
+            tools:ignore="DiscouragedApi">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

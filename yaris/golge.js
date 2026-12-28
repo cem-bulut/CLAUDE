@@ -5,6 +5,15 @@ const GOLGE = { yakin: 60, yakinDer: 319, uzak: 460, uzakDer: 1399 };
 {
   const C = THREE.ShaderChunk, fl = v => v.toFixed(1);
   C.shadowmap_pars_fragment += `
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS == 1
+  // Düşük ve orta kademe: tek harita, dört okuma, kenarda sönerek biter
+  float gunesGolgesi(){
+    vec3 a=vDirectionalShadowCoord[0].xyz/vDirectionalShadowCoord[0].w;vec2 k=abs(a.xy-.5)*2.;float w=1.-smoothstep(.75,.96,max(k.x,k.y));
+    if(w<=0.||a.z<0.||a.z>1.)return 1.;
+    vec2 boy=directionalLightShadows[0].shadowMapSize,h=a.xy*boy-.5,f=fract(h),q=(floor(h)+.5)/boy,p=1./boy;float z=a.z+directionalLightShadows[0].shadowBias;
+    #define G_B(x,y) step(z,unpackRGBAToDepth(texture2D(directionalShadowMap[0],q+vec2(x,y)*p)))
+    return mix(1.,mix(mix(G_B(0.,0.),G_B(1.,0.),f.x),mix(G_B(0.,1.),G_B(1.,1.),f.x),f.y),w);}
+  #endif
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 1
   float gGurultu(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2832;}
   vec2 gDisk(float i,float n,float don){float a=i*2.39996+don;return vec2(cos(a),sin(a))*sqrt((i+.5)/n);}
@@ -53,29 +62,31 @@ const GOLGE = { yakin: 60, yakinDer: 319, uzak: 460, uzakDer: 1399 };
   const kod = C.lights_fragment_begin, bas = kod.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   if (bas < 0) throw new Error('three gölge kodu beklenen biçimde değil');
   C.lights_fragment_begin = kod.slice(0, bas) + `
-  #if defined(RE_Direct) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 1
+  #if defined(RE_Direct) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
   {DirectionalLight g0=directionalLights[0];getDirectionalLightInfo(g0,directLight);
   #ifdef KOSTIK
   directLight.color*=kostik(g0.direction);
   #endif
-  #ifdef SSS
+  #if defined(SSS) && NUM_DIR_LIGHT_SHADOWS > 1
   reflectedLight.directDiffuse+=yuzeyAlti(g0.color,g0.direction,geometryNormal,geometryViewDir)*BRDF_Lambert(material.diffuseColor);
   #endif
   if(receiveShadow)directLight.color*=gunesGolgesi();
   RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);}
   #elif ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )` + kod.slice(bas + '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'.length);
 }
-let golgeYumusak = true;
-function gunesKur(sahne, S, yon, mx, mz) {
-  const isik = (guc, boy, yar, der) => { const g = new THREE.DirectionalLight(S.gunes, guc), c = g.shadow.camera; g.castShadow = true; g.shadow.mapSize.set(boy, boy); Object.assign(c, { left: -yar, right: yar, top: yar, bottom: -yar, near: 1, far: 1 + der }); c.updateProjectionMatrix(); sahne.add(g, g.target); return g; };
-  const yakin = isik(S.gunesG, 2048, GOLGE.yakin, GOLGE.yakinDer), kucuk = matchMedia('(pointer:coarse)').matches;
+// k: kalite kademesi (kalite.js). golge 0 ise hiç harita yoktur; uzakG 0 ise yalnız aracı izleyen kademe vardır.
+function gunesKur(sahne, S, yon, mx, mz, k) {
+  const isik = (guc, boy, yar, der) => { const g = new THREE.DirectionalLight(S.gunes, guc); if (boy) { const c = g.shadow.camera; g.castShadow = true; g.shadow.mapSize.set(boy, boy); Object.assign(c, { left: -yar, right: yar, top: yar, bottom: -yar, near: 1, far: 1 + der }); c.updateProjectionMatrix(); } sahne.add(g, g.target); return g; };
+  const yakin = isik(S.gunesG * (k.golge ? 1 : .8), k.golge, GOLGE.yakin, GOLGE.yakinDer); let uzak = null;
   yakin.shadow.bias = -.0004; yakin.shadow.normalBias = .04;
-  const uzak = isik(0, kucuk ? 2048 : 4096, GOLGE.uzak, GOLGE.uzakDer); uzak.shadow.bias = -.0006; uzak.shadow.normalBias = .35;
-  uzak.target.position.set(mx, 0, mz); uzak.position.copy(uzak.target.position).addScaledVector(yon, 700); uzak.shadow.autoUpdate = false;
-  yakin.golgeKur = a => { golgeYumusak = a; yakin.shadow.radius = a ? S.gunesCap : 0; }; yakin.golgeKur(golgeYumusak);
+  if (k.uzakG) {
+    uzak = isik(0, k.uzakG, GOLGE.uzak, GOLGE.uzakDer); uzak.shadow.bias = -.0006; uzak.shadow.normalBias = .35;
+    uzak.target.position.set(mx, 0, mz); uzak.position.copy(uzak.target.position).addScaledVector(yon, 700); uzak.shadow.autoUpdate = false;
+  }
+  yakin.golgeKur = a => { yakin.shadow.radius = a ? S.gunesCap : 0; }; yakin.golgeKur(k.pcss);
   // Araçlar eklenmeden önce uzak haritayı bir kez çiz
-  yakin.uzakCiz = ciz => { uzak.shadow.needsUpdate = true; const rt = new THREE.WebGLRenderTarget(4, 4), k = new THREE.PerspectiveCamera(1, 1, .1, 1); k.position.set(mx, 900, mz); k.lookAt(mx, 2000, mz); const e = ciz.getRenderTarget(); ciz.setRenderTarget(rt); ciz.render(sahne, k); ciz.setRenderTarget(e); rt.dispose(); };
+  yakin.uzakCiz = ciz => { if (!uzak) return; uzak.shadow.needsUpdate = true; const rt = new THREE.WebGLRenderTarget(4, 4), k = new THREE.PerspectiveCamera(1, 1, .1, 1); k.position.set(mx, 900, mz); k.lookAt(mx, 2000, mz); const e = ciz.getRenderTarget(); ciz.setRenderTarget(rt); ciz.render(sahne, k); ciz.setRenderTarget(e); rt.dispose(); };
   yakin.uzak = uzak;
-  yakin.sil = () => [yakin, uzak].forEach(g => g.shadow.map && g.shadow.map.dispose());
+  yakin.sil = () => [yakin, uzak].forEach(g => g && g.shadow.map && g.shadow.map.dispose());
   return yakin;
 }

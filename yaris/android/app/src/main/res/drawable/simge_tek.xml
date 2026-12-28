@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kaynak: yaris/magaza/gorsel/simge.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M36,43 L6,82 L6,108 L8,108 L43.5,50.5 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M58,27 L8,108 L108,108 Z M34,108 C40,96 59,91 59,81 C59,72 46,69 46,60 C46,51 56,49 57,39 L59.5,39 C60,50 53,54 53,60 C53,67 73,69 73,81 C73,93 64,99 64,108 Z" />
+</vector>

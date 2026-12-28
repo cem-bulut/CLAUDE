@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="uygulama_adi">Anadolu Rallisi</string>
+    <string name="uyari_eski_baslik">Android System WebView güncellenmeli</string>
+    <string name="uyari_eski">Oyun, telefonunuzdaki Android System WebView bileşeniyle çizilir ve bu bileşenin sürümü çok eski. Play Store\'dan Android System WebView\'u (Android 7, 8 ve 9\'da Google Chrome\'u) güncelleyip oyunu yeniden açın.</string>
+    <string name="uyari_yok_baslik">Android System WebView açılamadı</string>
+    <string name="uyari_yok">Oyunun çalışması için gereken Android System WebView kapalı, eksik ya da şu anda güncelleniyor. Birkaç dakika sonra yeniden deneyin; sorun sürerse Play Store\'dan yükleyin veya etkinleştirin.</string>
+    <string name="uyari_grafik_baslik">Grafik desteği yetersiz</string>
+    <string name="uyari_grafik">Oyun WebGL 2 (OpenGL ES 3.0) kullanır. Bu cihaz ya da yüklü Android System WebView sürümü bunu sunmuyor. Android System WebView\'u güncellemek çoğu cihazda sorunu giderir.</string>
+    <string name="uyari_cokme_baslik">Oyun beklenmedik biçimde durdu</string>
+    <string name="uyari_cokme">Telefonun belleği yetmemiş olabilir. Arka plandaki uygulamaları kapatıp yeniden deneyin. Kayıtlı ilerlemeniz telefonda duruyor.</string>
+    <string name="dugme_guncelle">Play Store\'da aç</string>
+    <string name="dugme_yeniden">Yeniden dene</string>
+    <string name="paylas_baslik">Paylaş</string>
+</resources>
