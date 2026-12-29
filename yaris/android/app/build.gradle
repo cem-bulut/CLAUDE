@@ -19,12 +19,12 @@ def imzaDegeri = { String ortam, String anahtar ->
 def anahtarDeposu = imzaDegeri('YARIS_KEYSTORE', 'storeFile')
 
 android {
-    namespace = 'com.anadolurallisi.oyun'
+    namespace = 'com.yelme.anadolurallisi'
     compileSdk = 36
     buildToolsVersion = '36.0.0'
 
     defaultConfig {
-        applicationId = 'com.anadolurallisi.oyun'
+        applicationId = 'com.yelme.anadolurallisi'
         minSdk = 24
         targetSdk = 36
         versionCode = surum.kod as int

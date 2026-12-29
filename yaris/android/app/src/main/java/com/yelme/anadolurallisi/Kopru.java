@@ -1,4 +1,4 @@
-package com.anadolurallisi.oyun;
+package com.yelme.anadolurallisi;
 
 import android.app.ActivityManager;
 import android.content.Context;

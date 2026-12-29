@@ -1,4 +1,4 @@
-package com.anadolurallisi.oyun;
+package com.yelme.anadolurallisi;
 
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;

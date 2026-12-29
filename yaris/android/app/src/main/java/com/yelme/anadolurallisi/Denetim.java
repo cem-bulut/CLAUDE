@@ -1,4 +1,4 @@
-package com.anadolurallisi.oyun;
+package com.yelme.anadolurallisi;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;

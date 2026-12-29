@@ -17,9 +17,7 @@ işlemden önce bağlantıdaki sayfaya bakın.
 1. [Play Console](https://play.google.com/console/signup) üzerinden kaydolun. [Bir kez 25 ABD doları](https://support.google.com/googleplay/android-developer/answer/6112435)
    ödenir, ön ödemeli kart geçmez. Ad, kimlik belgesindekiyle aynı olmalı.
 2. Kimlik doğrulamasını bitirin. Yeni kişisel hesaplarda ayrıca Play Console mobil uygulamasıyla bir Android telefona erişiminiz olduğu doğrulanır.
-3. Paket adı `com.anadolurallisi.oyun` ilk yüklemeden sonra **değiştirilemez**. Farklı bir ad istiyorsanız ilk yüklemeden önce
-   `android/app/build.gradle` içindeki `applicationId` değerini değiştirin.
-
+3. Paket adı `com.yelme.anadolurallisi`. İlk yüklemeden sonra **değiştirilemez**.
 4. Geliştirici adı: **Yelme**. Geliştirici sayfası simgesi `gorsel/yelme-512.png`. Marka sorgusu (TÜRKPATENT, sınıf 9, 41, 42) yapılmadan kesinleştirmeyin. Logo kuralları ve benzerlik taraması: [LOGO.md](LOGO.md).
 
 ## 2. Yükleme anahtarı

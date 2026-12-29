@@ -1,4 +1,4 @@
-package com.anadolurallisi.oyun;
+package com.yelme.anadolurallisi;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
