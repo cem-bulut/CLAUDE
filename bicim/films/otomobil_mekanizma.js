@@ -382,28 +382,73 @@ const SCENES = [
       cyl.push({ s: 0.2 - row * 0.12 + (left ? 0.02 : -0.02), ang: left ? -45 : 45, fire: order.indexOf(n) * 90 });
     }
     const CC = [1.45, 0, 0.62];
-    const E = K.engine({ c: CC, ax: [-1, 0, 0], up: 'z', cyl, r: 0.042, l: 0.16, bore: 0.046 });
+    const E = K.engine({ c: CC, ax: [-1, 0, 0], up: 'z', cyl, r: 0.042, l: 0.16, bore: 0.046, head: null, plug: false });
+    // boyalı dökme blok rengi, saten alüminyum, krom: koyu stüdyoda tam metal siyah görünür, bu yüzden metal < 1
+    const PAINT = { color: '#9c3b26', metal: 0.25, rough: 0.38, clearcoat: 0.7, clearcoatRough: 0.25 };
+    const ALU = { color: '#b9c0c8', metal: 0.55, rough: 0.3, clearcoat: 0.4 };
+    const CHROME = { color: '#dfe5ec', metal: 0.6, rough: 0.24, clearcoat: 0.5, clearcoatRough: 0.22 };
+    const xs = E.cyl.map(k => k.O.x), x0 = Math.min(...xs) - 0.07, x1 = Math.max(...xs) + 0.07, xm = (x0 + x1) / 2, XL = x1 - x0;
     K.bar([1.12, 0, 0.62], [1.78, 0, 0.62], 0.02, 'steel');
-    const pul = K.spinner([1.82, 0, 0.62], 'x'); K.cyl(0.09, 0.04, 'dark', { parent: pul }); K.box(0.16, 0.02, 0.042, 'bright', { parent: pul });
-    // karbüratör + hava filtresi, emme manifoldu
-    const carb = [1.45, 0, 1.02];
-    K.box(0.12, 0.12, 0.1, 'brass', { p: carb });
-    K.cyl(0.2, 0.06, 'bright', { p: [carb[0], 0, carb[2] + 0.08] });
-    K.cyl(0.21, 0.012, 'bright', { p: [carb[0], 0, carb[2] + 0.115] });
+    // titreşim sönümleyici + iki oluklu kasnak; sarı işaret çentiği dönüşü gösterir
+    const pul = K.spinner([1.79, 0, 0.62], 'x'), PM = { color: '#c4cad1', metal: 0.5, rough: 0.3 };
+    K.cyl(0.075, 0.03, PM, { parent: pul });
+    K.cyl(0.06, 0.012, 'black', { parent: pul, p: [0, 0, 0.022] });
+    for (const z of [0.038, 0.058]) { K.cyl(0.062, 0.006, PM, { parent: pul, p: [0, 0, z] }); K.cyl(0.05, 0.012, 'dark', { parent: pul, p: [0, 0, z + 0.008] }); }
+    K.box(0.012, 0.02, 0.032, { color: '#ffd35a', emissive: '#ffd35a', emissiveStrength: 0.4 }, { parent: pul, p: [0.064, 0, 0] });
+    const HX = 0.262;                                   // kapak merkezinin krank ekseninden uzaklığı (D boyunca)
+    const ports = { 1: [], [-1]: [] };
+    for (const ang of [-45, 45]) {
+      const side = Math.sign(Math.sin(ang * D2R)), D = [0, Math.sin(ang * D2R), Math.cos(ang * D2R)], n = [0, -D[1], D[2]];
+      const at = (h, w = 0, x = xm) => [x, CC[1] + D[1] * h + n[1] * w, CC[2] + D[2] * h + n[2] * w];
+      const rot = [-ang, 0, 0];
+      K.box(XL, 0.13, 0.045, PAINT, { p: at(HX), rot });                                // silindir kapağı
+      K.box(XL - 0.02, 0.1, 0.03, CHROME, { p: at(HX + 0.037), rot });                   // külbütör kapağı
+      for (let k = 0; k < 6; k++) K.box(XL - 0.06, 0.006, 0.006, ALU, { p: at(HX + 0.054, -0.035 + k * 0.014), rot });   // kaburgalar
+      K.cyl(0.012, 0.03, 'black', { p: at(HX + 0.065, 0.02, x0 + 0.06), rot });          // yağ kapağı
+      K.box(XL + 0.02, 0.012, 0.05, PAINT, { p: at(HX - 0.012, -0.068), rot });          // blok eteği / conta
+      for (const k of E.cyl.filter(k => Math.sign(k.D.y) === side)) {
+        // buji dışa yatık, kablo dağıtıcıya
+        const sp = at(HX - 0.005, -0.075, k.O.x), tip = at(HX + 0.01, -0.11, k.O.x);
+        K.bar(sp, tip, 0.006, 'bright'); K.cyl(0.009, 0.02, 'black', { p: tip, axis: [0, n[1], n[2]] });
+        K.tube([tip, [k.O.x, tip[1] * 1.15, tip[2] + 0.05], [x0 - 0.02, side * 0.07, 0.93], [x0 - 0.05, side * 0.02, 0.9]], 0.004, { color: '#1c1c1f', rough: 0.6, specular: 0.3 });
+        ports[side].push({ x: k.O.x, in: at(HX - 0.01, 0.07, k.O.x), out: at(HX - 0.01, -0.072, k.O.x) });
+      }
+    }
+    // dağıtıcı (motorun arkasında, V aralığında)
+    K.cyl(0.03, 0.06, 'black', { p: [x0 - 0.05, 0, 0.88] }); K.cyl(0.035, 0.02, 'dark', { p: [x0 - 0.05, 0, 0.915] });
+    // ön kapak, devirdaim pompası, kasnaklar
+    K.box(0.03, 0.22, 0.2, PAINT, { p: [x1 + 0.02, 0, 0.66] });
+    K.cyl(0.04, 0.12, PAINT, { p: [x1 + 0.09, 0, 0.74], axis: 'x' });
+    const fan = K.spinner([x1 + 0.16, 0, 0.74], 'x');
+    for (let k = 0; k < 3; k++) K.box(0.17, 0.035, 0.004, { color: '#6b7178', metal: 0.4, rough: 0.4 }, { parent: fan, rot: [0, 0, k * 60] });
+    K.cyl(0.025, 0.02, 'dark', { parent: fan });
+    // emme manifoldu (V aralığında), karbüratör, hava filtresi
+    const MZ = 0.79, carb = [xm, 0, 0.865];
+    K.box(XL - 0.06, 0.12, 0.05, ALU, { p: [xm, 0, MZ] });
+    K.box(0.09, 0.09, 0.03, ALU, { p: [xm, 0, MZ + 0.035] });
+    K.box(0.075, 0.075, 0.07, 'brass', { p: carb });
+    const AC = carb[2] + 0.05;
+    K.cyl(0.17, 0.008, CHROME, { p: [xm, 0, AC] });                                     // taban
+    const pleat = [];
+    for (let k = 0; k < 72; k++) { const a = k / 72 * Math.PI * 2; pleat.push([new K.THREE.BoxGeometry(0.004, 0.022, 0.05).rotateZ(a + Math.PI / 2).translate(Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0), [xm, 0, AC + 0.029]]); }
+    K.merge(pleat, { color: '#d9c48a', rough: 0.85, specular: 0.2 });               // katlanmış kâğıt filtre
+    K.cyl(0.172, 0.012, CHROME, { p: [xm, 0, AC + 0.06], r2: 0.16 });               // kapak
+    K.cyl(0.11, 0.004, { color: '#2a3442', metal: 0.3, rough: 0.4, clearcoat: 1 }, { p: [xm, 0, AC + 0.067] });
+    K.cyl(0.018, 0.012, 'brass', { p: [xm, 0, AC + 0.075] });                         // kelebek somun
+    K.box(0.06, 0.01, 0.012, 'brass', { p: [xm, 0, AC + 0.075] });
     const intakes = [], exh = [];
-    for (const k of E.cyl) {
-      const hd = k.O.clone().add(k.D.clone().multiplyScalar(0.16 + 0.042 + 0.032 + 0.03));
-      const inner = [hd.x, hd.y * 0.55, hd.z + 0.03];
-      const P = [[carb[0], 0, carb[2] - 0.05], [lerp(carb[0], hd.x, 0.5), hd.y * 0.25, carb[2] - 0.08], inner];
-      K.tube(P, 0.012, { color: '#7d8590', metal: 0.8, rough: 0.35 });
-      intakes.push(K.flow(P, { n: 6, r: 0.011, color: '#4aa3ff', strength: 2 }));
-      const side = Math.sign(hd.y), outer = [hd.x, hd.y + side * 0.06, hd.z - 0.05];
-      exh.push(outer);
+    for (const side of [1, -1]) for (const pt of ports[side]) {
+      const P = [[xm, 0, AC + 0.03], [xm, 0, carb[2]], [lerp(xm, pt.x, 0.6), side * 0.03, MZ], pt.in];
+      K.tube([[lerp(xm, pt.x, 0.7), side * 0.04, MZ], pt.in], 0.016, ALU);           // kısa emme kanalı
+      intakes.push(K.flow(P, { n: 7, r: 0.01, color: '#4aa3ff', strength: 2 }));
+      exh.push(pt.out);
     }
     for (const side of [1, -1]) {
       const pts = exh.filter(p => Math.sign(p[1]) === side).sort((a, b) => b[0] - a[0]);
-      const P = [...pts, [1.0, side * 0.34, 0.42], [0.2, side * 0.3, 0.28], [-1.8, side * 0.32, 0.28], [-2.6, side * 0.4, 0.3]];
-      K.tube(P, 0.02, { color: '#6a4c3c', metal: 0.7, rough: 0.5 });
+      for (const p of pts) K.tube([p, [p[0], p[1] + side * 0.03, p[2] - 0.05]], 0.014, { color: '#5b4338', metal: 0.6, rough: 0.55 });
+      const lg = pts.map(p => [p[0], p[1] + side * 0.03, p[2] - 0.06]);
+      const P = [...lg, [x1 - 0.02, side * 0.34, 0.5], [0.6, side * 0.32, 0.36], [0.2, side * 0.3, 0.28], [-1.8, side * 0.32, 0.28], [-2.6, side * 0.4, 0.3]];
+      K.tube(P, 0.02, { color: '#6a4c3c', metal: 0.6, rough: 0.5 });
       exh.push(K.flow(P, { n: 40, r: 0.016, color: '#ff9a5a', strength: 1.1 }));
     }
     const exFlows = exh.filter(e => e.update);
@@ -416,8 +461,8 @@ const SCENES = [
     label([1.55, 0.2, 0.84], 'Sağ sıra', cs('sıra'), { dx: 0.1, dy: -0.06, end: cs('her') });
     label([1.3, 0, 0.62], 'Krank mili', cs('krank'), { dx: 0.08, dy: 0.12, end: cs('her') + 0.4 });
     label([1.45, -0.14, 0.8], 'Ağır çekim: her 90°de bir ateşleme', cs('her'), { dx: -0.12, dy: -0.12, end: cs('güç') + 0.6 });
-    label([carb[0], -0.18, carb[2] + 0.1], 'Karbüratör', cs('karbüratör'), { dx: -0.1, dy: -0.1 });
-    label([1.6, 0.18, 0.95], 'Emme manifoldu', cs('manifold'), { dx: 0.1, dy: -0.1 });
+    label([carb[0], -0.1, carb[2] + 0.02], 'Karbüratör', cs('karbüratör'), { dx: -0.1, dy: -0.1 });
+    label([1.35, 0.05, 0.81], 'Emme manifoldu', cs('manifold'), { dx: 0.1, dy: -0.1 });
     label([0.2, -0.3, 0.28], 'Egzoz', cs('homurtu'), { dx: -0.08, dy: 0.1, end: cs('karbüratör') });
     const om = c.S.om;
     shot([
@@ -431,7 +476,7 @@ const SCENES = [
     return f => {
       const t = tn(f), th = om(t);
       E.update(th / D2R, { glow: 1 });
-      pul.spin(th); shaft.spin(th / 3); crown.spin(-th / 3 * 11 / 40);
+      pul.spin(th); fan.spin(th); shaft.spin(th / 3); crown.spin(-th / 3 * 11 / 40);
       wheels(-th / 3 * 11 / 40);
       const fl = sm(t, cs('karbüratör') - 0.2, cs('karbüratör') + 0.6);
       intakes.forEach((F, k) => F.update(t * 0.35 + k * 0.03, { scale: fl }));

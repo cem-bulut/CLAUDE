@@ -233,7 +233,7 @@ export function kit(api, root) {
         const O = C.clone().add(Aa.clone().multiplyScalar(cd.s));
         const lo = l - r - pl * 0.5 - 0.004, len = xh - lo;
         const sl = K.cyl(bore * 1.06, len, sleeve, { axis: D, p: O.clone().add(D.clone().multiplyScalar(lo + len / 2)), parent, seg: 28 });
-        const hd = K.cyl(bore * 1.25, bore * 0.5, head, { axis: D, p: O.clone().add(D.clone().multiplyScalar(xh + bore * 0.25)), parent });
+        const hd = head && K.cyl(bore * 1.25, bore * 0.5, head, { axis: D, p: O.clone().add(D.clone().multiplyScalar(xh + bore * 0.25)), parent });
         const sp = plug ? K.cyl(bore * 0.18, bore * 0.6, 'bright', { axis: D, p: O.clone().add(D.clone().multiplyScalar(xh + bore * 0.75)), parent }) : null;
         const pis = K.cyl(bore * 0.98, pl, 'bright', { axis: D, parent });
         const rod = K.rod(bore * 0.16, 'steel', { parent }), web = K.rod(bore * 0.22, 'dark', { parent });
