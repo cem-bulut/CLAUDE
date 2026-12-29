@@ -120,3 +120,4 @@ Kalite düzeltmesi `localStorage['ralli-kalite-duzelt']` içindedir (cihaza öze
   Dünya bırakılınca `kalici` işaretli olmayan her doku ve geometri silinir; yeni paylaşılan doku `dokuBellek` ile alınır.
 - **Denge** (`pist.js` sonu): `rakipAyar`, `ZOR`, `YARDIM`. Değiştirince `node sinama/denge.js` çalıştırın.
 - **Adres ekleri**: `?kademe=0..4`, `?oto` (aracı yapay zekâ sürer, `window.__o` sınama kancası), `?oto=tam` (sonuç ekranı da açılır).
+- **Açılış afişi**: `gorsel/acilis.jpg` oyunun motorundan çekildi. En az 3,2 sn görünür, dokununca ya da tuşa basınca geçilir (`arayuz.js` `basla`). Firma adı `index.html` `.studyo` ile Hakkında metnindedir.

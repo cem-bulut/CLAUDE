@@ -65,11 +65,22 @@ svg{display:block}
 .defter .yildiz{color:var(--mercan)}
 
 /* Açılış */
-#acilis{position:fixed;left:0;top:0;right:0;bottom:0;background:var(--mavi);display:grid;align-content:center;justify-content:start;padding:2rem 3rem;z-index:20;overflow:hidden}
-.acilis-ad{font:italic 900 5.6rem/.82 var(--dar)}
-#acilis-yazi{margin-top:1rem;font-weight:600;color:var(--soluk);max-width:26rem}
-#acilis:after,.serit{content:"";position:absolute;top:-10%;bottom:-10%;width:3.6rem;background:linear-gradient(90deg,var(--mercan) 0 45%,transparent 45% 58%,var(--ak) 58% 74%,transparent 74% 87%,var(--cini) 87%);transform:skewX(-14deg)}
-#acilis:after{right:16%}
+#acilis{position:fixed;left:0;top:0;right:0;bottom:0;background:var(--mavi);z-index:20;overflow:hidden;transition:opacity .45s}
+#acilis.git{opacity:0;pointer-events:none}
+#acilis img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:72% 62%;transform-origin:76% 66%;animation:yaklas 7s cubic-bezier(.2,.6,.3,1) both}
+#acilis:before{content:"";position:absolute;z-index:1;left:0;top:0;bottom:0;width:74%;background:linear-gradient(90deg,rgba(9,26,74,.9),rgba(13,35,96,.62) 42%,rgba(13,35,96,0))}
+.acilis-ic{position:absolute;z-index:2;left:calc(2.6rem + var(--ss));top:calc(2.2rem + var(--us))}
+.acilis-ad{font:italic 900 8rem/.8 var(--dar);font-size:min(13vw,29vh);animation:gir .55s cubic-bezier(.2,.8,.2,1) both}
+#acilis-yazi{margin-top:1.3rem;font:600 1.5rem/1.3 "Saira Semi Condensed","Arial Narrow",Arial,sans-serif;max-width:26rem;animation:gir .55s .12s cubic-bezier(.2,.8,.2,1) both}
+.studyo{position:absolute;z-index:2;left:calc(2.6rem + var(--ss));bottom:calc(1.6rem + var(--as));display:grid;grid-auto-flow:column;grid-column-gap:.8rem;align-items:center;font:800 1.45rem/.92 var(--dar)}
+.topac{width:2.7rem;height:3.05rem;overflow:visible}.topac g{transform-origin:32px 71px;animation:topac 2.2s ease-in-out infinite}
+@keyframes yaklas{from{transform:scale(1.09)}to{transform:none}}
+@keyframes gir{from{opacity:0;transform:translateX(-2.4rem)}to{opacity:1;transform:none}}
+@keyframes topac{0%,100%{transform:rotate(-9deg)}50%{transform:rotate(9deg)}}
+@media (prefers-reduced-motion:reduce){#acilis img,.acilis-ad,#acilis-yazi,.topac g{animation:none}}
+@media (orientation:portrait){#acilis:before{width:auto;right:0;bottom:44%;background:linear-gradient(180deg,rgba(9,26,74,.9),rgba(13,35,96,0))}#acilis img{object-position:86% 50%}.acilis-ad{font-size:26vw}}
+@media (orientation:landscape) and (max-height:480px){#acilis-yazi{margin-top:.8rem;font-size:1.25rem}.acilis-ic{top:calc(1.5rem + var(--us))}.studyo{bottom:calc(1rem + var(--as))}}
+.serit{content:"";position:absolute;top:-10%;bottom:-10%;width:3.6rem;background:linear-gradient(90deg,var(--mercan) 0 45%,transparent 45% 58%,var(--ak) 58% 74%,transparent 74% 87%,var(--cini) 87%);transform:skewX(-14deg)}
 
 /* Ana ekran */
 #e-ana .pano{position:absolute;left:0;top:0;bottom:0;width:calc(50% + var(--ss));padding:calc(1rem + var(--us)) 4.4rem calc(1rem + var(--as)) calc(1.4rem + var(--ss));display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:.6rem;z-index:1}
@@ -346,7 +357,7 @@ textarea{width:100%;height:6.4rem;background:var(--gece);padding:.6rem;font-size
   .ay{grid-template-columns:none}
   #e-sonuc{grid-template-columns:none;grid-template-rows:auto minmax(0,1fr) auto}#e-sonuc .sayfa{min-height:15rem}
   #e-sonuc footer{grid-template-columns:repeat(3,minmax(0,1fr))}#e-sonuc footer .ana{grid-column:1/-1;grid-row:1;width:100%}#e-sonuc footer .dug{padding:0 .3rem}
-  #e-yuk .icy{max-width:none}#e-yuk .serit{right:-1.4rem}#e-yuk{padding-right:calc(4rem + var(--sg))}#e-yuk .plaka{font-size:3rem}#e-yuk h2{font-size:3.6rem}#e-yuk h2.uzun{font-size:2.5rem}#acilis:after{right:2%}
+  #e-yuk .icy{max-width:none}#e-yuk .serit{right:-1.4rem}#e-yuk{padding-right:calc(4rem + var(--sg))}#e-yuk .plaka{font-size:3rem}#e-yuk h2{font-size:3.6rem}#e-yuk h2.uzun{font-size:2.5rem}
   #g-zaman{left:auto;margin:0;right:calc(4.4rem + var(--sg));width:9rem;text-align:right}#g-fps{left:auto;right:calc(.8rem + var(--sg));top:calc(12rem + var(--us))}
   .dokunur #g-hiz{bottom:calc(12.4rem + var(--as))}
   #g-ped{width:10.4rem}#g-kay{width:10.4rem}#d-drift{width:5.6rem;height:5.6rem}#d-nitro{right:calc(1.3rem + var(--sg));bottom:calc(7.2rem + var(--as))}#d-fren{right:calc(7rem + var(--sg));bottom:calc(1rem + var(--as))}

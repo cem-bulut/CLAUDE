@@ -24,7 +24,7 @@ if (cikis) fs.mkdirSync(cikis, { recursive: true });
           return [...new Set(h)]; });
         r.forEach(q => hata.push(`${et} ${isim}: ${q}`));
       }
-      await s.goto('file://' + gecici); await bekle(300);
+      await s.goto('file://' + gecici); await bekle(300); if (await s.$('#acilis')) { await s.mouse.click(5, 5); await s.waitForFunction(() => !document.getElementById('acilis'), null, { timeout: 5000 }); } // afiş dokununca kapanır
       // ilk açılış: memleket seçimi
       assert.equal(await ad(), 'harita'); await denet('memleket'); await bas('[data-is=ara]'); await denet('arama'); await s.fill('#ara input', 'şanlı'); assert.equal(await s.locator('.liste button').count(), 1); await s.fill('#ara input', '61'); await bas('.liste button'); await bekle(450); await denet('memleket-kart'); await bas('[data-is="evsec:61"]'); assert.equal(await ad(), 'ana'); await bekle(200); await denet('ana');
       // harita, il kartı, kilitli il
