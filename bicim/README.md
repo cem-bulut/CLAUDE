@@ -71,6 +71,15 @@ gülme, iç çekme ve onay. İfadeler `films/lib/mimik.js` ile zamanlanır: hız
 asimetri, otomatik kırpma, göz-baş eşgüdümü, nefes. Dişler, ifade kırışıklıkları ve Kajiya-Kay saç
 gölgelendirmesi içerir. İşlenmiş hâli: `films/ani.mp4`.
 
+## Örnek film: Otomobilin Hikâyesi (belgesel, 5 dk)
+
+`films/otomobil.js` + `films/otomobil_mekanizma.js`: 1769 buharlı arabadan 2030 otonom araca on otomobil.
+Her araç dönem yolunda sürülür, ardından karanlık stüdyoda röntgen gövdeyle **nasıl çalıştığı** gösterilir
+(buhar kazanı, dört zamanlı motor, planet vites, hidrolik fren, V8, diferansiyel, ABS, hibrit güç bölüşümü,
+elektrik motoru, lidar). Türkçe seslendirme, sözcüğe bağlı 3B etiketler ve krank açısından türetilen motor sesleri
+içerir. Araçlar `tools/araba/` ile SDF'den üretilir; kurgu `films/otomobil_kurgu.js`, ses `films/otomobil_ses.mjs`,
+birleştirme `tools/ses/kurgu.mjs`. İşlenmiş hâli: `films/otomobil.mp4` (1080p30), kontak sayfası `films/otomobil_kontak.jpg`.
+
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)
