@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
-<title>Anadolu Rallisi simgesi</title>
-<defs><clipPath id="k"><rect x="18" y="18" width="72" height="72" rx="0"/></clipPath></defs>
-<g clip-path="url(#k)"><rect x="18" y="18" width="72" height="72" fill="#173a94"/>
-<path d="M36,43 L6,82 L6,108 L70,108 Z" fill="#25c2cf"/><path d="M58,27 L8,108 L108,108 Z" fill="#fbf6ea"/><path d="M34,108 C40,96 59,91 59,81 C59,72 46,69 46,60 C46,51 56,49 57,39 L59.5,39 C60,50 53,54 53,60 C53,67 73,69 73,81 C73,93 64,99 64,108 Z" fill="#ef4a32"/>
-<path d="M49,108 C51,99 66,92 66,81 C66,71 49.5,68 49.5,60" fill="none" stroke="#fbf6ea" stroke-width="1.5" stroke-dasharray="6 5"/></g></svg>
