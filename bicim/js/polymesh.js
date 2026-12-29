@@ -533,3 +533,266 @@ export function insetFaces(pm, sel, amount = 0.2) {
   }
   return out;
 }
+
+/* ---------- Halka (ring) ve döngü (loop) işlemleri ---------- */
+const ekey = (a, b) => (a < b ? a * 1048576 + b : b * 1048576 + a);
+/** Yönlü kenar → yüz indeksi */
+function directedFaces(pm) {
+  const m = new Map();
+  pm.faces.forEach((f, fi) => { for (let i = 0; i < f.length; i++) m.set(f[i] + '_' + f[(i + 1) % f.length], fi); });
+  return m;
+}
+/** Dörtgende (u,v) kenarının karşısı, yön korunarak: u'nün komşusu u', v'nin komşusu v' */
+function opposite(f, u, v) {
+  const i = f.indexOf(u), j = f.indexOf(v);
+  if (f.length !== 4 || i < 0 || j < 0) return null;
+  const nb = (k, not) => { const a = f[(k + 1) % 4], b = f[(k + 3) % 4]; return a === not ? b : a; };
+  return [nb(i, v), nb(j, u)];
+}
+/**
+ * Kenar halkası: (a,b) kenarından başlayıp dörtgenler boyunca karşı kenarlara yürür.
+ * { edges: [[u,v],...] (tutarlı yönde), faces: [{fi, e1, e2}], closed }
+ */
+export function edgeRing(pm, a, b) {
+  const df = directedFaces(pm);
+  const facesOf = (u, v) => [df.get(u + '_' + v), df.get(v + '_' + u)].filter(x => x != null);
+  const walk = (u, v, fromFace) => {
+    const edges = [], faces = [], seenF = new Set([fromFace]);
+    let cur = [u, v], prev = fromFace;
+    for (let guard = 0; guard < 100000; guard++) {
+      const nf = facesOf(cur[0], cur[1]).find(fi => fi !== prev && !seenF.has(fi));
+      if (nf == null) return { edges, faces, closed: false };
+      const op = opposite(pm.faces[nf], cur[0], cur[1]);
+      if (!op) return { edges, faces, closed: false };
+      seenF.add(nf);
+      faces.push(nf);
+      if (ekey(op[0], op[1]) === ekey(a, b)) return { edges, faces, closed: true };
+      edges.push(op); prev = nf; cur = op;
+    }
+    return { edges, faces, closed: false };
+  };
+  const fs = facesOf(a, b);
+  if (!fs.length) return null;
+  const A = walk(a, b, -1);
+  if (A.closed) {
+    const edges = [[a, b], ...A.edges], faces = A.faces.map((fi, k) => ({ fi, e1: k, e2: (k + 1) % edges.length }));
+    return { edges, faces, closed: true };
+  }
+  const first = A.faces[0];
+  const B = walk(a, b, first ?? -1);
+  // B ters yönde: kenarları ters sırada başa ekle
+  const edges = [...B.edges.slice().reverse(), [a, b], ...A.edges];
+  const nb = B.edges.length, faces = [];
+  B.faces.forEach((fi, k) => faces.push({ fi, e1: nb - 1 - k, e2: nb - k }));
+  A.faces.forEach((fi, k) => faces.push({ fi, e1: nb + k, e2: nb + k + 1 }));
+  // B tarafındaki yüzlerin kenar sırası e1 < e2 olacak şekilde
+  return { edges, faces: faces.filter(x => x.e1 >= 0 && x.e2 < edges.length), closed: false };
+}
+
+/** Kenar döngüsü (Alt+tık): dört değerlikli köşelerden düz geçerek ilerler */
+export function edgeLoop(pm, a, b) {
+  const df = directedFaces(pm);
+  const adj = new Map();
+  for (const [x, y] of pm.edges()) { (adj.get(x) || adj.set(x, []).get(x)).push(y); (adj.get(y) || adj.set(y, []).get(y)).push(x); }
+  const share = (u, v, w) => { // (u,v) ile (v,w) aynı yüzde mi
+    for (const k of [u + '_' + v, v + '_' + u]) { const fi = df.get(k); if (fi != null && pm.faces[fi].includes(w)) return true; }
+    return false;
+  };
+  const out = new Set([a, b]);
+  const step = (u, v) => {
+    for (let guard = 0; guard < 100000; guard++) {
+      const nbs = adj.get(v) || [];
+      let nx;
+      if (nbs.length === 4) nx = nbs.filter(w => w !== u && !share(u, v, w));
+      else if (nbs.length === 3) {
+        // sınır kenarı ya da n-gen kenarı boyunca devam et (silindir kapağı, ızgara kenarı)
+        const bnd = (x, y) => (df.get(x + '_' + y) == null) !== (df.get(y + '_' + x) == null);
+        const ngon = (x, y, w) => [x + '_' + y, y + '_' + x].some(k => { const fi = df.get(k); return fi != null && pm.faces[fi].length !== 4 && pm.faces[fi].includes(w); });
+        nx = bnd(u, v) ? nbs.filter(w => w !== u && bnd(v, w)) : nbs.filter(w => w !== u && ngon(u, v, w));
+      } else return;
+      if (nx.length !== 1 || out.has(nx[0])) return;
+      out.add(nx[0]); u = v; v = nx[0];
+    }
+  };
+  step(a, b); step(b, a);
+  return out;
+}
+
+/**
+ * Halka kesim: halkadaki her kenara n yeni köşe ekler, geçilen dörtgenleri n+1 şeride böler.
+ * slide ∈ (-1,1): kesimleri halka yönünde kaydırır. Yeni köşeleri (seçim için) döndürür.
+ */
+export function loopCut(pm, ring, n = 1, slide = 0) {
+  const cuts = new Map(), out = new Set();
+  for (const [u, v] of ring.edges) {
+    const ids = [];
+    for (let k = 1; k <= n; k++) {
+      let t = (k + slide) / (n + 1);
+      t = Math.min(0.98, Math.max(0.02, t));
+      ids.push(pm.verts.length); out.add(pm.verts.length);
+      pm.verts.push(pm.verts[u].clone().lerp(pm.verts[v], t));
+    }
+    cuts.set(u + '_' + v, ids);
+  }
+  const cutOf = (a, b) => cuts.get(a + '_' + b) || (cuts.has(b + '_' + a) ? cuts.get(b + '_' + a).slice().reverse() : null);
+  const crossed = new Map(ring.faces.map(x => [x.fi, x]));
+  const faces = [];
+  pm.faces.forEach((f, fi) => {
+    const c = crossed.get(fi);
+    if (c) {
+      const [u, v] = ring.edges[c.e1], [u2, v2] = ring.edges[c.e2];
+      const L = [u, ...cuts.get(u + '_' + v), v], R = [u2, ...cuts.get(u2 + '_' + v2), v2];
+      const fwd = f[(f.indexOf(u) + 1) % 4] === v;
+      for (let j = 0; j <= n; j++) {
+        const q = [L[j], L[j + 1], R[j + 1], R[j]];
+        faces.push(fwd ? q : q.reverse());
+      }
+      return;
+    }
+    // komşu yüzler: kesik kenarlara yeni köşeleri ekle (T-bağlantı olmasın)
+    const nf = [];
+    for (let i = 0; i < f.length; i++) { nf.push(f[i]); const c2 = cutOf(f[i], f[(i + 1) % f.length]); if (c2) nf.push(...c2); }
+    faces.push(nf);
+  });
+  pm.faces = faces;
+  return out;
+}
+
+/* ---------- Pah (bevel) ---------- */
+/**
+ * Seçili (iki yüzlü) kenarlara pah kırar. width: kenardan uzaklık, segments: yuvarlatma bölümü.
+ * Her yüz köşesi, bitişik seçili kenarların ofset doğrularının kesişimine taşınır; seçili kenar yerine bir şerit,
+ * üç ve daha çok seçili kenarın buluştuğu köşeye bir kapak çokgeni gelir. Yeni seçimi döndürür (ya da null).
+ */
+export function bevelEdges(pm, sel, width = 0.1, segments = 1) {
+  const V = pm.verts, F = pm.faces;
+  const cnt = new Map();
+  for (const f of F) for (let i = 0; i < f.length; i++) { const k = ekey(f[i], f[(i + 1) % f.length]); cnt.set(k, (cnt.get(k) || 0) + 1); }
+  const selE = new Set();
+  for (const [k, c] of cnt) { const a = Math.floor(k / 1048576), b = k % 1048576; if (c === 2 && sel.has(a) && sel.has(b)) selE.add(k); }
+  if (!selE.size) return null;
+  const vHas = new Set(); for (const k of selE) { vHas.add(Math.floor(k / 1048576)); vHas.add(k % 1048576); }
+  const nOrig = V.length;
+  // örtüşmeyi sınırla: genişlik, pahlanan köşelere bağlı en kısa kenarın yarısını geçmesin
+  let minL = Infinity;
+  for (const k of cnt.keys()) { const a = Math.floor(k / 1048576), b = k % 1048576; if (vHas.has(a) || vHas.has(b)) minL = Math.min(minL, V[a].distanceTo(V[b]) * (vHas.has(a) && vHas.has(b) ? 0.48 : 0.9)); }
+  width = Math.min(width, minL);
+  const dir = (v, x) => V[x].clone().sub(V[v]).normalize();
+  const add = p => { V.push(p); return V.length - 1; };
+  // 1) seçilmemiş kenarlar boyunca kayma mesafeleri (iki yüzden gelen istek ortalanır)
+  const req = new Map();
+  F.forEach(f => f.forEach((v, i) => {
+    if (!vHas.has(v)) return;
+    const p = f[(i + f.length - 1) % f.length], n = f[(i + 1) % f.length];
+    const sIn = selE.has(ekey(p, v)), sOut = selE.has(ekey(v, n));
+    if (sIn === sOut) return;
+    const s = dir(v, p).cross(dir(v, n)).length(), other = sIn ? n : p, k = v + '_' + other;
+    const r = req.get(k) || { sum: 0, n: 0 }; r.sum += width / Math.max(s, 0.25); r.n++; req.set(k, r);
+  }));
+  const Pid = new Map();
+  const P = (v, x) => {
+    const k = v + '_' + x;
+    if (!Pid.has(k)) {
+      const r = req.get(k), L = V[x].distanceTo(V[v]);
+      const d = Math.min(r ? r.sum / r.n : width, L * (vHas.has(x) ? 0.45 : 0.9));
+      Pid.set(k, add(V[v].clone().addScaledVector(dir(v, x), d)));
+    }
+    return Pid.get(k);
+  };
+  const nrm = new THREE.Vector3();
+  // 2) yüz köşeleri
+  const one = new Map();
+  const corners = F.map((f, fi) => f.map((v, i) => {
+    if (!vHas.has(v)) return [v];
+    const p = f[(i + f.length - 1) % f.length], n = f[(i + 1) % f.length];
+    const sIn = selE.has(ekey(p, v)), sOut = selE.has(ekey(v, n));
+    let id;
+    if (sIn && sOut) {
+      const a = dir(v, p), b = dir(v, n), s = a.clone().cross(b).length();
+      let q;
+      if (s < 0.15) { pm.faceNormal(f, nrm).normalize(); q = V[v].clone().addScaledVector(nrm.clone().cross(b).normalize(), width); }
+      else q = V[v].clone().addScaledVector(a.add(b), width / s);
+      id = add(q);
+    } else if (sIn) id = P(v, n);
+    else if (sOut) id = P(v, p);
+    else return [P(v, p), P(v, n)];
+    one.set(fi + '_' + v, id);
+    return [id];
+  }));
+  // 3) şeritler ve yuvarlatma profilleri
+  const df = directedFaces(pm);
+  const arcs = new Map();
+  const arc = (c1, c2, eu, ev) => {
+    if (segments < 2 || c1 === c2) return [];
+    const k = c1 + '_' + c2;
+    if (arcs.has(k)) return arcs.get(k);
+    if (arcs.has(c2 + '_' + c1)) return arcs.get(c2 + '_' + c1).slice().reverse();
+    const A = V[c1].clone(), B = V[c2].clone(), ids = [];
+    // yuvarlak profil: ikinci dereceden Bezier; denetim noktası, uçların ortasının özgün kenar çizgisine izdüşümü
+    // (iki teğet düzlemin kesiştiği yer). Köşe noktasını kullanmak profili köşeye çeker ve kırışık yapar.
+    const M = A.clone().add(B).multiplyScalar(0.5), E0 = V[eu], Ed = V[ev].clone().sub(E0).normalize();
+    const Cm = E0.clone().addScaledVector(Ed, M.clone().sub(E0).dot(Ed));
+    for (let j = 1; j < segments; j++) {
+      const t = j / segments, s = 1 - t;
+      ids.push(add(A.clone().multiplyScalar(s * s).addScaledVector(Cm, 2 * s * t).addScaledVector(B, t * t)));
+    }
+    arcs.set(k, ids);
+    return ids;
+  };
+  const strips = [];
+  for (const k of selE) {
+    const a = Math.floor(k / 1048576), b = k % 1048576;
+    let f1 = df.get(a + '_' + b), f2 = df.get(b + '_' + a), u = a, v = b;
+    if (f1 == null || f2 == null) continue;
+    const c1u = one.get(f1 + '_' + u), c1v = one.get(f1 + '_' + v), c2u = one.get(f2 + '_' + u), c2v = one.get(f2 + '_' + v);
+    const Lu = [c1u, ...arc(c1u, c2u, u, v), c2u], Lv = [c1v, ...arc(c1v, c2v, v, u), c2v];
+    for (let j = 0; j < Lu.length - 1; j++) strips.push([Lv[j], Lu[j], Lu[j + 1], Lv[j + 1]]);
+  }
+  // 4) köşe kapakları
+  const holes = [];
+  for (const v of vHas) {
+    const start = F.findIndex(f => f.includes(v));
+    const list = [];
+    let fi = start, ok = true;
+    for (let guard = 0; guard < 64; guard++) {
+      const f = F[fi], i = f.indexOf(v), n = f[(i + 1) % f.length];
+      list.push(...corners[fi][i]);
+      const g = df.get(n + '_' + v);
+      if (g == null) { ok = false; break; }
+      fi = g; if (fi === start) break;
+    }
+    if (!ok) continue;
+    const poly = list.filter((x, j) => x !== list[(j + 1) % list.length]);
+    if (new Set(poly).size < 3) continue;
+    // yön: çevredeki yüzlerin normaliyle aynı olsun
+    const hp = new PolyMesh(V, [poly]), hn = hp.faceNormal(poly), avg = new THREE.Vector3();
+    F.forEach(f => { if (f.includes(v)) avg.add(pm.faceNormal(f, nrm).normalize()); });
+    holes.push({ v, poly: hn.dot(avg) < 0 ? poly.reverse() : poly });
+  }
+  const expand = poly => {
+    const out = [];
+    for (let j = 0; j < poly.length; j++) {
+      const a = poly[j], b = poly[(j + 1) % poly.length];
+      if (out[out.length - 1] !== a) out.push(a);
+      const m = arcs.get(a + '_' + b) || (arcs.has(b + '_' + a) ? arcs.get(b + '_' + a).slice().reverse() : null);
+      if (m) out.push(...m);
+    }
+    if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
+    return out;
+  };
+  const faces = corners.map(c => expand(c.flat()));
+  // yuvarlatılmış köşe kapağı: düzlemsel olmayan n-gen yerine, köşeye doğru şişen merkezden yelpaze
+  const caps = [];
+  for (const { v, poly } of holes) {
+    const e = expand(poly);
+    if (segments < 2 || e.length <= 4) { caps.push(e); continue; }
+    const c = new THREE.Vector3(); e.forEach(i => c.add(V[i])); c.divideScalar(e.length).lerp(V[v], 0.45);
+    const ci = add(c);
+    for (let j = 0; j < e.length; j++) caps.push([e[j], e[(j + 1) % e.length], ci]);
+  }
+  pm.faces = [...faces, ...strips, ...caps].filter(f => f.length >= 3);
+  const map = pm.removeUnusedVerts();
+  const out = new Set();
+  for (let i = nOrig; i < map.length; i++) if (map[i] >= 0) out.add(map[i]);
+  return out;
+}

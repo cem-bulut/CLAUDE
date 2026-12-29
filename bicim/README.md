@@ -21,7 +21,7 @@ Ardından tarayıcıda `http://localhost:8080` adresini açın. Çalışmanız t
 | Gölgeleme | Tel kafes, Katı (stüdyo ışığı), Malzeme önizleme (HDRI), Render önizleme (sahne ışıkları ve gölgeler), X-ışını |
 | Nesne modu | Tıkla/kutu seçimi, G/R/S modal dönüşümler (eksen kısıtı, sayısal giriş, Ctrl ile adım), Taşı/Döndür/Ölçekle gizmoları, çoğalt, sil, gizle/göster, birleştir (Ctrl+J), dönüşümleri uygula, orijini geometriye taşı, düz/yumuşak gölgeleme |
 | Ekle | Küp, düzlem, ızgara, daire, UV küre, ikoküre, silindir, koni, simit; nokta/güneş/spot ışık; kamera. “Son işlemi ayarla” paneliyle parametreler sonradan değişir |
-| Düzenleme modu | Köşe/kenar/yüz seçimi, görünürlük duyarlı seçim, kutu seçimi, G/R/S, ekstrüzyon (E), içe kaydırma (I), bölme, yüz oluşturma (F), merkezde birleştirme (M), silme, normalleri çevirme, bağlıları seçme |
+| Düzenleme modu | Köşe/kenar/yüz seçimi, görünürlük duyarlı seçim, kutu seçimi, G/R/S, ekstrüzyon (E), içe kaydırma (I), **halka kesim (Ctrl+R)**, **pah ve yuvarlatma (Ctrl+B)**, **kenar döngüsü / yüz halkası seçimi (Alt+tık)**, **oransal düzenleme (O)**, bölme, yüz oluşturma (F), merkezde birleştirme (M), silme, normalleri çevirme, bağlıları seçme |
 | Düzenleyiciler | Yüzey Bölümleme (Catmull-Clark), Ayna, Dizi, Kalınlaştır — sıralanabilir, açılıp kapatılabilir, kalıcı uygulanabilir |
 | Malzeme | İlkeli BSDF benzeri: temel renk, metalik, pürüzlülük, ışıma, opaklık; vernik, kumaş parlaklığı (sheen), cam/su geçirgenliği ve kırılma, deri altı saçılımı; hazır malzemeler (Cam, Cilt, Kadife, Araba boyası, Su…) |
 | Animasyon | Konum/dönüş/ölçek, malzeme rengi/ışıması/opaklığı, ışık rengi/gücü ve kamera lensi anahtar kareleri; geçiş türleri (Blender'daki gibi otomatik sınırlı Bezier, yumuşak, doğrusal, sabit, hızlanan, yavaşlayan, geri tepme, elastik, sekme); gürültü (Noise) düzenleyicisiyle el kamerası; yol boyunca hareket; ebeveyn–çocuk hiyerarşisi (Ctrl+P); zaman çizelgesi ve oynatma |
@@ -83,7 +83,8 @@ birleştirme `tools/ses/kurgu.mjs`. İşlenmiş hâli: `films/otomobil.mp4` (108
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)
-- `js/polymesh.js` — çokgen mesh veri yapısı, ilkel şekiller, düzenleyiciler ve düzenleme modu işlemleri
+- `js/polymesh.js` — çokgen mesh veri yapısı, ilkel şekiller, düzenleyiciler ve düzenleme modu işlemleri (halka, döngü, halka kesim, pah).
+  Birim testleri: `node --import ./tools/test/kanca.mjs tools/test/polymesh_test.mjs`
 - `js/viewport.js` — görünüm kamerası ve eksen gizmosu
 - `js/app.js` — sahne, seçim, dönüşümler, arayüz panelleri, animasyon, render, dosya işlemleri, betik API'si (`window.bicim.api`)
 - `js/pathtracer.js` — GPU yol izleyici ve À-Trous gürültü giderici (bkz. [ISIN.md](ISIN.md))

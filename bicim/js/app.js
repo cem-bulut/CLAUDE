@@ -24,7 +24,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 /* ======================= Durum ======================= */
 const S = {
   objects: [], selected: new Set(), active: null,
-  mode: 'object', selectMode: 'vert', editSel: new Set(), xray: false,
+  mode: 'object', selectMode: 'vert', editSel: new Set(), xray: false, prop: { on: false, radius: 1 },
   shading: 'solid', tool: 'select', propTab: 'object',
   frame: 1, start: 1, end: 120, fps: 24, playing: false,
   cursor: new THREE.Vector3(),
@@ -188,7 +188,9 @@ const editLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.L
 const editFaces = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
 const editPick = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
 editPts.renderOrder = 3; editLines.renderOrder = 2;
-editOverlay.add(editLines, editFaces, editPts, editPick);
+const previewLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd84a, depthTest: false, transparent: true }));
+previewLines.renderOrder = 10;
+editOverlay.add(editLines, editFaces, editPts, editPick, previewLines);
 setHelperLayer(editOverlay);
 
 // Gizmo ve özet nesnesi
@@ -921,7 +923,21 @@ function captureOriginals() {
     const o = S.active; o.updateMatrixWorld();
     const pm = o.userData.pm, verts = new Map();
     S.editSel.forEach(i => verts.set(i, pm.verts[i].clone()));
-    return { kind: 'edit', obj: o, verts, mw: o.matrixWorld.clone(), inv: o.matrixWorld.clone().invert() };
+    // oransal düzenleme: seçili olmayan köşelerin en yakın seçili köşeye dünya uzaklığı
+    let prop = null;
+    if (S.prop.on && S.editSel.size) {
+      const mw = o.matrixWorld, sw = [...S.editSel].map(i => pm.verts[i].clone().applyMatrix4(mw)), w = new THREE.Vector3();
+      const exact = sw.length * pm.verts.length < 3e7, piv = selectionPivot();
+      prop = [];
+      pm.verts.forEach((v, i) => {
+        if (S.editSel.has(i)) return;
+        w.copy(v).applyMatrix4(mw);
+        let d = Infinity;
+        if (exact) for (const q of sw) d = Math.min(d, w.distanceToSquared(q)); else d = w.distanceToSquared(piv);
+        prop.push({ i, v: v.clone(), d: Math.sqrt(d) });
+      });
+    }
+    return { kind: 'edit', obj: o, verts, prop, mw: o.matrixWorld.clone(), inv: o.matrixWorld.clone().invert() };
   }
   return { kind: 'object', items: topSelected().filter(o => o.visible).map(o => {
     o.parent.updateMatrixWorld(true);
@@ -930,7 +946,7 @@ function captureOriginals() {
   }) };
 }
 function restoreOriginals(orig) {
-  if (orig.kind === 'edit') { const pm = orig.obj.userData.pm; orig.verts.forEach((v, i) => pm.verts[i].copy(v)); rebuildMesh(orig.obj); }
+  if (orig.kind === 'edit') { const pm = orig.obj.userData.pm; orig.verts.forEach((v, i) => pm.verts[i].copy(v)); orig.prop?.forEach(p => pm.verts[p.i].copy(p.v)); rebuildMesh(orig.obj); }
   else orig.items.forEach(it => { it.o.position.copy(it.p); it.o.quaternion.copy(it.q); it.o.scale.copy(it.s); });
 }
 
@@ -1024,7 +1040,8 @@ function updateTransform() {
   const axisTxt = T.axisName ? { x: '  X ekseni', y: '  Y ekseni', z: '  Z ekseni', n: '  Normal' }[T.axisName] : '';
   const head = $('#op-header');
   head.hidden = false;
-  head.textContent = info + axisTxt + (T.num ? `   [${T.num}]` : '') + '\nX/Y/Z: eksen  •  sayı: değer  •  Ctrl: adım  •  Tık/Enter: onayla  •  Sağ tık/Esc: iptal';
+  const propTxt = T.orig.prop ? `   Oransal: r = ${S.prop.radius.toFixed(3)} m (tekerlek)` : '';
+  head.textContent = info + axisTxt + propTxt + (T.num ? `   [${T.num}]` : '') + '\nX/Y/Z: eksen  •  sayı: değer  •  Ctrl: adım  •  Tık/Enter: onayla  •  Sağ tık/Esc: iptal';
   changed();
 }
 
@@ -1033,6 +1050,16 @@ function applyDelta(orig, D, info) {
   if (orig.kind === 'edit') {
     const pm = orig.obj.userData.pm, M = new THREE.Matrix4().multiplyMatrices(orig.inv, D).multiply(orig.mw);
     orig.verts.forEach((v, i) => pm.verts[i].copy(v).applyMatrix4(M));
+    if (orig.prop) {
+      // yumuşak düşüş (Blender "Smooth"): w = 3t² − 2t³, t = 1 − d/r
+      const r = S.prop.radius, t = new THREE.Vector3();
+      for (const p of orig.prop) {
+        const x = 1 - p.d / r;
+        if (x <= 0) { pm.verts[p.i].copy(p.v); continue; }
+        const w = x * x * (3 - 2 * x);
+        pm.verts[p.i].copy(p.v).lerp(t.copy(p.v).applyMatrix4(M), w);
+      }
+    }
     rebuildMesh(orig.obj);
     return;
   }
@@ -1325,6 +1352,133 @@ function applyModifiersPermanently(o) {
   if (o.userData.kind !== 'mesh' || !o.userData.mods.length) return;
   o.userData.pm = evaluated(o); o.userData.mods = [];
   rebuildMesh(o); changed(); pushUndo('Düzenleyicileri uygula');
+}
+
+/* ---------- Kipli araçlar (halka kesim, pah): fare/tekerlek ile ayarla, tık onayla, Esc/sağ tık iptal ---------- */
+let MO = null;
+function moStart(m) { MO = m; tc.enabled = false; tcHelper.visible = false; m.move?.(lastMouse); moInfo(); }
+function moInfo() { changed(); }
+function moEnd(ok) {
+  const m = MO; MO = null;
+  setPreview([]);
+  if (ok) m.confirm?.(); else m.cancel?.();
+  changed();
+}
+function setPreview(pts) {
+  previewLines.geometry.dispose();
+  previewLines.geometry = new THREE.BufferGeometry();
+  previewLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+}
+/** Fareye en yakın görünür kenar (yerel köşe indeksleri) */
+function edgeUnderMouse(x, y, maxPx = 40) {
+  const o = S.active, pm = o.userData.pm, mw = o.matrixWorld;
+  syncEditOverlayMatrix(); editOverlay.updateMatrixWorld(true);
+  let best = maxPx, found = null;
+  const check = pm.verts.length < 20000;
+  for (const [a, b] of pm.edges()) {
+    const wa = pm.verts[a].clone().applyMatrix4(mw), wb = pm.verts[b].clone().applyMatrix4(mw);
+    const sa = toScreen(wa), sb = toScreen(wb);
+    if (sa.z > 1 || sb.z > 1) continue;
+    const dx = sb.x - sa.x, dy = sb.y - sa.y, L = dx * dx + dy * dy || 1;
+    const t = THREE.MathUtils.clamp(((x - sa.x) * dx + (y - sa.y) * dy) / L, 0, 1);
+    const d = Math.hypot(sa.x + t * dx - x, sa.y + t * dy - y);
+    if (d < best && (!check || vertVisible(wa.clone().lerp(wb, t)))) { best = d; found = [a, b]; }
+  }
+  return found;
+}
+/** Pikselden dünya birimine (seçim merkezinin derinliğinde) */
+function worldPerPixel(p) {
+  if (nav.ortho && !nav.lookThrough) { const c = nav.camera; return (c.top - c.bottom) / c.zoom / canvas.clientHeight; }
+  const cam = nav.camera, d = p.distanceTo(new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld));
+  return 2 * d * Math.tan((cam.fov * DEG) / 2) / canvas.clientHeight;
+}
+
+function editLoopCut() {
+  if (!needEdit()) return;
+  const o = S.active, pm = o.userData.pm;
+  let ring = null, edge = null, n = 1;
+  const draw = () => {
+    const pts = [];
+    if (ring) {
+      // her geçilen dörtgende kesim doğrularını çiz
+      for (const { e1, e2 } of ring.faces) {
+        const [u, v] = ring.edges[e1], [u2, v2] = ring.edges[e2];
+        for (let k = 1; k <= n; k++) {
+          const t = k / (n + 1), A = pm.verts[u].clone().lerp(pm.verts[v], t), B = pm.verts[u2].clone().lerp(pm.verts[v2], t);
+          pts.push(A.x, A.y, A.z, B.x, B.y, B.z);
+        }
+      }
+    }
+    setPreview(pts);
+  };
+  moStart({
+    info: () => ring ? `Halka kesim: ${n} kesim (tekerlek: sayı) — tık: uygula, Esc: iptal` : 'Halka kesim: bir kenarın üzerine gelin',
+    move: m => {
+      const e = edgeUnderMouse(m.x, m.y);
+      if (e && (!edge || e[0] !== edge[0] || e[1] !== edge[1])) { edge = e; ring = PM.edgeRing(pm, e[0], e[1]); if (ring && !ring.faces.length) ring = null; }
+      draw(); moInfo();
+    },
+    wheel: dy => { n = THREE.MathUtils.clamp(n + (dy < 0 ? 1 : -1), 1, 64); draw(); moInfo(); },
+    confirm: () => {
+      if (!ring) return;
+      lastOp = { kind: 'loopcut', title: 'Halka Kesim', base: pm.clone(), edge, params: { cuts: n, slide: 0 }, id: o.userData.id };
+      runLoopCut(); pushUndo('Halka kesim'); renderLastOp();
+    },
+  });
+}
+function runLoopCut() {
+  const o = S.active; o.userData.pm = lastOp.base.clone();
+  const pm = o.userData.pm, ring = PM.edgeRing(pm, lastOp.edge[0], lastOp.edge[1]);
+  if (!ring) return;
+  S.editSel = PM.loopCut(pm, ring, Math.max(1, Math.round(lastOp.params.cuts)), THREE.MathUtils.clamp(lastOp.params.slide, -0.95, 0.95));
+  rebuildMesh(o); changed();
+}
+
+function editBevel() {
+  if (!needEdit()) return;
+  const o = S.active, base = o.userData.pm.clone(), sel0 = new Set(S.editSel);
+  const test = base.clone();
+  if (!PM.bevelEdges(test, new Set(sel0), 0.01, 1)) return toast('Pah için iki yüzlü kenar seçin');
+  o.updateMatrixWorld();
+  const pivot = selectionPivot(), ps = toScreen(pivot), wpp = worldPerPixel(pivot);
+  const sc = new THREE.Vector3().setFromMatrixScale(o.matrixWorld), sAvg = (Math.abs(sc.x) + Math.abs(sc.y) + Math.abs(sc.z)) / 3 || 1;
+  const d0 = Math.max(20, Math.hypot(lastMouse.x - ps.x, lastMouse.y - ps.y));
+  // ilk genişlik: seçili kenarların ortalama uzunluğunun %10'u; fare uzaklığıyla orantılı değişir
+  const lens = PM.selectedEdges(base, sel0).map(([a, b]) => base.verts[a].distanceTo(base.verts[b]));
+  const w0 = (lens.reduce((x, y) => x + y, 0) / Math.max(1, lens.length)) * 0.1;
+  let width = w0, segs = 1;
+  const apply = () => { o.userData.pm = base.clone(); S.editSel = PM.bevelEdges(o.userData.pm, new Set(sel0), width, segs) || sel0; rebuildMesh(o); };
+  moStart({
+    info: () => `Pah: genişlik ${(width * sAvg).toFixed(4)} m, ${segs} segment (tekerlek) — tık: uygula, Esc: iptal`,
+    move: m => { const d = Math.hypot(m.x - ps.x, m.y - ps.y); width = Math.max(0, w0 + (d - d0) * wpp / sAvg); apply(); moInfo(); },
+    wheel: dy => { segs = THREE.MathUtils.clamp(segs + (dy < 0 ? 1 : -1), 1, 16); apply(); moInfo(); },
+    confirm: () => {
+      lastOp = { kind: 'bevel', title: 'Pah', base, sel: sel0, params: { width, segments: segs }, id: o.userData.id };
+      runBevel(); pushUndo('Pah'); renderLastOp();
+    },
+    cancel: () => { o.userData.pm = base; S.editSel = sel0; rebuildMesh(o); },
+  });
+}
+function runBevel() {
+  const o = S.active; o.userData.pm = lastOp.base.clone();
+  S.editSel = PM.bevelEdges(o.userData.pm, new Set(lastOp.sel), Math.max(0, lastOp.params.width), THREE.MathUtils.clamp(Math.round(lastOp.params.segments), 1, 32)) || new Set(lastOp.sel);
+  rebuildMesh(o); changed();
+}
+
+/** Alt+tık: köşe/kenar kipinde kenar döngüsü, yüz kipinde yüz halkası */
+function editLoopSelect(x, y, extend) {
+  const o = S.active, pm = o.userData.pm;
+  const e = edgeUnderMouse(x, y, 24);
+  if (!e) return;
+  let ids;
+  if (S.selectMode === 'face') {
+    const r = PM.edgeRing(pm, e[0], e[1]);
+    ids = new Set(); if (r) r.faces.forEach(({ fi }) => pm.faces[fi].forEach(i => ids.add(i)));
+  } else ids = PM.edgeLoop(pm, e[0], e[1]);
+  if (!extend) S.editSel.clear();
+  const all = [...ids].every(i => S.editSel.has(i));
+  ids.forEach(i => (extend && all ? S.editSel.delete(i) : S.editSel.add(i)));
+  rebuildEditOverlay(); changed(); pushUndo('Döngü seç');
 }
 
 /* ---------- Düzenleme modu işlemleri ---------- */
@@ -2093,6 +2247,8 @@ function menuItems(name) {
       { label: 'Ekstrüde', key: 'E', action: editExtrude, disabled: !edit },
       { label: 'Yüzleri İçe Kaydır', key: 'I', action: () => editInset(), disabled: !edit },
       { label: 'Böl', action: editSubdivide, disabled: !edit },
+      { label: 'Halka Kesim', key: 'Ctrl R', action: editLoopCut, disabled: !edit },
+      { label: 'Pah', key: 'Ctrl B', action: editBevel, disabled: !edit },
       { label: 'Yüz Oluştur', key: 'F', action: editFill, disabled: !edit },
       { label: 'Merkezde Birleştir', key: 'M', action: editMerge, disabled: !edit },
       { label: 'Çoğalt', key: 'Shift D', action: duplicateSelected, disabled: !edit },
@@ -2102,6 +2258,7 @@ function menuItems(name) {
       '-',
       { label: 'Normalleri Çevir', action: editFlip, disabled: !edit },
       { label: 'Bağlıları Seç', key: 'Ctrl L', action: editSelectLinked, disabled: !edit },
+      { label: (S.prop.on ? '✓ ' : '') + 'Oransal Düzenleme', key: 'O', action: toggleProp, disabled: !edit },
     ];
     case 'view': return [
       { label: 'Tümünü Çerçevele', key: 'Home', action: frameAll },
@@ -2164,6 +2321,8 @@ function contextMenu(x, y) {
       { label: 'Ekstrüde', key: 'E', action: editExtrude },
       { label: 'İçe Kaydır', key: 'I', action: () => editInset() },
       { label: 'Böl', action: editSubdivide },
+      { label: 'Halka Kesim', key: 'Ctrl R', action: editLoopCut },
+      { label: 'Pah', key: 'Ctrl B', action: editBevel },
       { label: 'Yüz Oluştur', key: 'F', action: editFill },
       { label: 'Merkezde Birleştir', key: 'M', action: editMerge },
       { label: 'Çoğalt', key: 'Shift D', action: duplicateSelected },
@@ -2631,6 +2790,12 @@ function renderLastOp() {
         int: isInt, min: isInt ? 1 : 0.001, step: isInt ? 1 : 0.02, live: rerunLastOp, commit: () => replaceUndoTop(),
       })));
     }
+  } else if (lastOp.kind === 'loopcut') {
+    b.append(row('Kesim sayısı', numField(() => lastOp.params.cuts, v => (lastOp.params.cuts = v), { int: true, min: 1, max: 64, step: 1, live: rerunLastOp, commit: () => replaceUndoTop() })));
+    b.append(row('Kaydırma', numField(() => lastOp.params.slide, v => (lastOp.params.slide = v), { min: -0.95, max: 0.95, step: 0.01, live: rerunLastOp, commit: () => replaceUndoTop() })));
+  } else if (lastOp.kind === 'bevel') {
+    b.append(row('Genişlik', numField(() => lastOp.params.width, v => (lastOp.params.width = v), { min: 0, step: 0.005, live: rerunLastOp, commit: () => replaceUndoTop() })));
+    b.append(row('Segment', numField(() => lastOp.params.segments, v => (lastOp.params.segments = v), { int: true, min: 1, max: 32, step: 1, live: rerunLastOp, commit: () => replaceUndoTop() })));
   } else if (lastOp.kind === 'inset') {
     b.append(row('Miktar', numField(() => lastOp.params.amount, v => (lastOp.params.amount = v), { min: 0, max: 1, step: 0.005, live: rerunLastOp, commit: () => replaceUndoTop() })));
   }
@@ -2641,6 +2806,8 @@ function rerunLastOp() {
   if (!o) { lastOp = null; renderLastOp(); return; }
   if (lastOp.kind === 'add') { o.userData.pm = PM.makePrimitive(lastOp.type, lastOp.params); rebuildMesh(o); changed(); }
   else if (lastOp.kind === 'inset') runInset();
+  else if (lastOp.kind === 'loopcut') runLoopCut();
+  else if (lastOp.kind === 'bevel') runBevel();
 }
 
 /* ======================= Zaman çizelgesi ======================= */
@@ -2761,9 +2928,12 @@ canvas.addEventListener('pointerdown', e => {
     else if (e.button === 2) cancelTransform();
     e.preventDefault(); return;
   }
+  if (MO) { if (e.button === 0) moEnd(true); else if (e.button === 2) moEnd(false); e.preventDefault(); return; }
   if (e.button === 1 || (e.button === 0 && e.altKey)) {
     e.preventDefault();
     navDrag = { kind: e.shiftKey ? 'pan' : e.ctrlKey ? 'zoom' : 'orbit', x: e.clientX, y: e.clientY };
+    // düzenleme modunda sürüklemeden bırakılan Alt+tık döngü seçimidir (Shift ile ekle)
+    if (e.button === 0 && S.mode === 'edit') navDrag.alt = { x: e.clientX, y: e.clientY, shift: e.shiftKey, moved: false };
     canvas.setPointerCapture(e.pointerId); return;
   }
   if (e.button === 2) {
@@ -2793,6 +2963,11 @@ canvas.addEventListener('pointermove', e => {
     }
   }
   if (T) { T.mouse = { x: e.clientX, y: e.clientY }; T.ctrl = e.ctrlKey; T.shift = e.shiftKey; updateTransform(); return; }
+  if (MO) { MO.move?.(lastMouse); return; }
+  if (navDrag?.alt && !navDrag.alt.moved) {
+    if (Math.hypot(e.clientX - navDrag.alt.x, e.clientY - navDrag.alt.y) < 4) return;
+    navDrag.alt.moved = true;
+  }
   if (navDrag && navDrag.kind !== 'touch') {
     const dx = e.clientX - navDrag.x, dy = e.clientY - navDrag.y;
     navDrag.x = e.clientX; navDrag.y = e.clientY;
@@ -2812,7 +2987,12 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerup', e => {
   touches.delete(e.pointerId);
-  if (navDrag) { if (navDrag.kind !== 'touch' || touches.size === 0) navDrag = null; return; }
+  if (navDrag) {
+    const a = navDrag.alt;
+    if (navDrag.kind !== 'touch' || touches.size === 0) navDrag = null;
+    if (a && !a.moved) editLoopSelect(e.clientX, e.clientY, a.shift);
+    return;
+  }
   if (!leftDown) return;
   const d = leftDown; leftDown = null;
   if (d.box) {
@@ -2834,7 +3014,8 @@ canvas.addEventListener('pointerup', e => {
 canvas.addEventListener('pointercancel', e => { touches.delete(e.pointerId); navDrag = null; leftDown = null; $('#boxsel').hidden = true; });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  if (T) return;
+  if (T) { if (T.orig.prop) { S.prop.radius = THREE.MathUtils.clamp(S.prop.radius * (e.deltaY > 0 ? 1 / 1.15 : 1.15), 1e-3, 1e4); updateTransform(); } return; }
+  if (MO) { MO.wheel?.(e.deltaY); return; }
   if (e.ctrlKey && !e.deltaMode && Math.abs(e.deltaY) < 50) nav.zoom(Math.pow(1.01, e.deltaY)); // dokunmatik yüzey kıstırma
   else if (e.shiftKey) nav.pan(-e.deltaY * 0.5, 0, canvas.clientHeight);
   else if (e.ctrlKey) nav.pan(0, -e.deltaY * 0.5, canvas.clientHeight);
@@ -2873,6 +3054,13 @@ window.addEventListener('keydown', e => {
   if (!$('#modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
   if (popup && e.key === 'Escape') { closePopup(); return; }
   if (T) { if (transformKey(e)) e.preventDefault(); return; }
+  if (MO) {
+    if (e.key === 'Escape') moEnd(false);
+    else if (e.key === 'Enter') moEnd(true);
+    else if (e.key === '+' || e.code === 'NumpadAdd' || e.key === 'PageUp') MO.wheel?.(-1);
+    else if (e.key === '-' || e.code === 'NumpadSubtract' || e.key === 'PageDown') MO.wheel?.(1);
+    e.preventDefault(); return;
+  }
   const k = e.key.toLowerCase(), code = e.code, ctrl = e.ctrlKey || e.metaKey, alt = e.altKey, shift = e.shiftKey;
   const edit = S.mode === 'edit';
   const handled = () => { e.preventDefault(); e.stopPropagation(); };
@@ -2908,6 +3096,8 @@ window.addEventListener('keydown', e => {
     if (k === 'a' && !edit) { applyTransforms(); return handled(); }
     if (k === 'i') { invertSelection(); return handled(); }
     if (k === 'l' && edit) { editSelectLinked(); return handled(); }
+    if (k === 'r' && edit) { editLoopCut(); return handled(); }
+    if (k === 'b' && edit) { editBevel(); return handled(); }
     return;
   }
   switch (k) {
@@ -2939,6 +3129,7 @@ window.addEventListener('keydown', e => {
   }
   if (k === 'i') { if (edit) editInset(); else if (alt) deleteKey(); else insertKey(); return handled(); }
   if (k === 'w') { setTool('select'); return handled(); }
+  if (k === 'o' && !alt) { toggleProp(); return handled(); }
   if (edit) {
     if (k === '1' || k === '2' || k === '3') { setSelectMode({ 1: 'vert', 2: 'edge', 3: 'face' }[k]); return handled(); }
     if (k === 'e') { editExtrude(); return handled(); }
@@ -2968,6 +3159,8 @@ document.querySelectorAll('[data-shade]').forEach(b => (b.onclick = () => setSha
 document.querySelectorAll('[data-sel]').forEach(b => (b.onclick = () => setSelectMode(b.dataset.sel)));
 $('#mode-select').onchange = e => setMode(e.target.value);
 $('#xray').onclick = () => { S.xray = !S.xray; applyShading(); };
+function toggleProp() { S.prop.on = !S.prop.on; $('#prop-edit').classList.toggle('on', S.prop.on); toast('Oransal düzenleme ' + (S.prop.on ? 'açık: G/R/S sırasında tekerlekle etki yarıçapı' : 'kapalı')); }
+$('#prop-edit').onclick = toggleProp;
 
 /* ======================= Modal, ipuçları, bildirim ======================= */
 function openModal(title, body) { $('#modal-title').textContent = title; const b = $('#modal-body'); b.innerHTML = ''; b.append(body); $('#modal').hidden = false; }
@@ -2988,7 +3181,7 @@ function showHelp() {
   const groups = [
     ['Görünüm', [['Orta tuş sürükle / Alt+Sol', 'Yörünge'], ['Shift+Orta tuş', 'Kaydır'], ['Tekerlek / Ctrl+Orta', 'Yakınlaştır'], ['Numpad 1 / 3 / 7', 'Ön / Sağ / Üst (Ctrl: ters)'], ['Numpad 5', 'Perspektif ↔ Ortografik'], ['Numpad 0', 'Kamera görünümü'], ['Numpad .', 'Seçiliyi çerçevele'], ['Home', 'Tümünü çerçevele'], ['Z', 'Gölgeleme menüsü'], ['Alt+Z', 'X-ışını'], ['Shift+Sağ tık', '3B imleci yerleştir'], ['Shift+C', 'İmleci sıfırla, tümünü gör']]],
     ['Nesne Modu', [['Sol tık / Shift+tık', 'Seç / seçime ekle'], ['Sol sürükle', 'Kutu seçimi (Ctrl: çıkar)'], ['A / Alt+A', 'Tümünü seç / kaldır'], ['Shift+A', 'Ekle menüsü'], ['G / R / S', 'Taşı / Döndür / Ölçekle'], ['…sonra X / Y / Z', 'Eksene kısıtla'], ['…sonra sayı', 'Tam değer gir'], ['Alt+G / R / S', 'Sıfırla'], ['Shift+D', 'Çoğalt'], ['X / Delete', 'Sil'], ['H / Shift+H / Alt+H', 'Gizle / diğerlerini gizle / göster'], ['Ctrl+J', 'Birleştir'], ['Ctrl+A', 'Dönüşümleri uygula'], ['Sağ tık', 'Bağlam menüsü']]],
-    ['Düzenleme Modu', [['Tab', 'Mod değiştir'], ['1 / 2 / 3', 'Köşe / Kenar / Yüz seçimi'], ['E', 'Ekstrüde'], ['I', 'İçe kaydır'], ['F', 'Yüz oluştur'], ['M', 'Merkezde birleştir'], ['L / Ctrl+L', 'Bağlıları seç'], ['Ctrl+I', 'Seçimi ters çevir'], ['X', 'Sil menüsü']]],
+    ['Düzenleme Modu', [['Tab', 'Mod değiştir'], ['1 / 2 / 3', 'Köşe / Kenar / Yüz seçimi'], ['E', 'Ekstrüde'], ['I', 'İçe kaydır'], ['F', 'Yüz oluştur'], ['M', 'Merkezde birleştir'], ['L / Ctrl+L', 'Bağlıları seç'], ['Ctrl+R', 'Halka kesim (tekerlek: kesim sayısı)'], ['Ctrl+B', 'Pah (fare: genişlik, tekerlek: segment)'], ['Alt+tık', 'Kenar döngüsü / yüz halkası seç'], ['O', 'Oransal düzenleme (G/R/S\'de tekerlek: yarıçap)'], ['Ctrl+I', 'Seçimi ters çevir'], ['X', 'Sil menüsü']]],
     ['Animasyon ve Dosya', [['I / Alt+I', 'Anahtar kare ekle / sil'], ['Boşluk', 'Oynat / durdur'], ['← / →', 'Önceki / sonraki kare'], ['↑ / ↓', 'Sonraki / önceki anahtar'], ['Ctrl+Z / Ctrl+Shift+Z', 'Geri al / yinele'], ['Ctrl+S / Ctrl+O', 'Projeyi indir / aç'], ['F12 / Ctrl+F12', 'Görüntü / animasyon işle'], ['Ctrl+P / Alt+P', 'Ebeveyn ata / temizle']]],
   ];
   const d = el('div', 'help-cols');
@@ -3016,6 +3209,7 @@ new ResizeObserver(resize).observe(vpBody);
 function updateInfo() {
   const o = S.active;
   $('#vp-info').innerHTML = `${esc(nav.label())}<br><span class="dim">(${S.frame}) Sahne Koleksiyonu | ${o ? esc(o.name) : '—'}</span>`;
+  if (MO) $('#vp-info').insertAdjacentHTML('beforeend', `<br><span class="op-hint">${esc(MO.info?.() || '')}</span>`);
   let v = 0, f = 0;
   for (const x of S.objects) if (x.visible && x.userData.kind === 'mesh') { v += x.userData.evalCount.v; f += x.userData.evalCount.f; }
   const sel = S.mode === 'edit' ? `Köşe ${S.editSel.size}/${S.active.userData.pm.verts.length}` : `Nesne ${S.selected.size}/${S.objects.length}`;

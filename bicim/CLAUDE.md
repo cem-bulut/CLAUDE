@@ -213,9 +213,16 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   ile (≈ 85 MB) yeniden kodlayın, yüksek kaliteli kopyayı ayrı tutun.
 - Koyu stüdyoda tam metal (`metal: 1`) büyük yüzeyler yansıtacak bir şey bulamaz ve kapkara görünür (V8 hava filtresi siyah disk gibiydi).
   Motor parçalarında boyalı döküm/saten alüminyum (`metal` ≤0,6, clearcoat) kullanın; silindir başına ayrı kapak yerine sıra başına tek kapak.
+- Pah profilinin (Bezier) denetim noktası köşe değil, uçların ortasının özgün kenar çizgisine izdüşümü olmalı; köşeye çekilen
+  profil yuvarlatılmış küpte kırışık yapar. Yuvarlatılmış köşe kapağı düzlemsel değildir: n-gen yerine merkezden yelpaze.
+  Genişliği pahlanan köşelere bağlı en kısa kenarın yarısıyla sınırlayın, yoksa ofsetler birbirini geçer.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri
+
+Çokgen ağ işlemleri (halka kesim, döngü, pah): `node --import ./tools/test/kanca.mjs tools/test/polymesh_test.mjs`.
+Her test ağın kapalı kaldığını (her kenar iki yüzde, ters yönde), Euler sayısını ve normallerin dışa baktığını denetler.
+Yeni ağ işlemi eklerken buraya test ekleyin. `kanca.mjs`, Node'da `three` içe aktarımını `vendor/`a yönlendirir.
 
 `films/test/pt_test.js` Cornell kutusu ışın izleme testidir: cam, altın, kadife ve ışıyan panel içerir.
 
