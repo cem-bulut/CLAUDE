@@ -72,12 +72,12 @@ svg{display:block}
 .acilis-ic{position:absolute;z-index:2;left:calc(2.6rem + var(--ss));top:calc(2.2rem + var(--us))}
 .acilis-ad{font:italic 900 8rem/.8 var(--dar);font-size:min(13vw,29vh);animation:gir .55s cubic-bezier(.2,.8,.2,1) both}
 #acilis-yazi{margin-top:1.3rem;font:600 1.5rem/1.3 "Saira Semi Condensed","Arial Narrow",Arial,sans-serif;max-width:26rem;animation:gir .55s .12s cubic-bezier(.2,.8,.2,1) both}
-.studyo{position:absolute;z-index:2;left:calc(2.6rem + var(--ss));bottom:calc(1.6rem + var(--as));display:grid;grid-auto-flow:column;grid-column-gap:.8rem;align-items:center;font:italic 900 2.7rem/1 var(--dar)}
-.yelme{width:4.4rem;height:3.3rem;overflow:visible}.yelme path{transform-origin:34px 34px}.yelme g path{animation:yele .9s ease-in-out infinite alternate}.yelme g path:nth-child(2){animation-delay:-.3s}.yelme g path:nth-child(3){animation-delay:-.6s}
+.studyo{position:absolute;z-index:2;left:calc(2.6rem + var(--ss));bottom:calc(1.6rem + var(--as));margin:0;line-height:0}
+.yelme{height:4.6rem;width:auto;aspect-ratio:1098/320}.yelme g:first-of-type path{animation:yele .55s ease-in-out infinite alternate}.yelme g:first-of-type path:nth-child(2){animation-direction:alternate-reverse}
 @keyframes yaklas{from{transform:scale(1.09)}to{transform:none}}
 @keyframes gir{from{opacity:0;transform:translateX(-2.4rem)}to{opacity:1;transform:none}}
-@keyframes yele{from{transform:scaleX(.82)}to{transform:scaleX(1.12)}}
-@media (prefers-reduced-motion:reduce){#acilis img,.acilis-ad,#acilis-yazi,.yelme g path{animation:none}}
+@keyframes yele{from{transform:translateY(-5px)}to{transform:translateY(5px)}}
+@media (prefers-reduced-motion:reduce){#acilis img,.acilis-ad,#acilis-yazi,.yelme g:first-of-type path{animation:none}}
 @media (orientation:portrait){#acilis:before{width:auto;right:0;bottom:44%;background:linear-gradient(180deg,rgba(9,26,74,.9),rgba(13,35,96,0))}#acilis img{object-position:86% 50%}.acilis-ad{font-size:26vw}}
 @media (orientation:landscape) and (max-height:480px){#acilis-yazi{margin-top:.8rem;font-size:1.25rem}.acilis-ic{top:calc(1.5rem + var(--us))}.studyo{bottom:calc(1rem + var(--as))}}
 .serit{content:"";position:absolute;top:-10%;bottom:-10%;width:3.6rem;background:linear-gradient(90deg,var(--mercan) 0 45%,transparent 45% 58%,var(--ak) 58% 74%,transparent 74% 87%,var(--cini) 87%);transform:skewX(-14deg)}

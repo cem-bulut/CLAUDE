@@ -20,7 +20,7 @@ işlemden önce bağlantıdaki sayfaya bakın.
 3. Paket adı `com.anadolurallisi.oyun` ilk yüklemeden sonra **değiştirilemez**. Farklı bir ad istiyorsanız ilk yüklemeden önce
    `android/app/build.gradle` içindeki `applicationId` değerini değiştirin.
 
-4. Geliştirici adı: **Yelme**. Geliştirici sayfası simgesi `gorsel/yelme-512.png`. Marka sorgusu (TÜRKPATENT, sınıf 9, 41, 42) yapılmadan kesinleştirmeyin.
+4. Geliştirici adı: **Yelme**. Geliştirici sayfası simgesi `gorsel/yelme-512.png`. Marka sorgusu (TÜRKPATENT, sınıf 9, 41, 42) yapılmadan kesinleştirmeyin. Logo kuralları ve benzerlik taraması: [LOGO.md](LOGO.md).
 
 ## 2. Yükleme anahtarı
 
