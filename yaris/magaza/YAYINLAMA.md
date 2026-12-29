@@ -5,7 +5,7 @@ işlemden önce bağlantıdaki sayfaya bakın.
 
 ## Önce tamamlanacaklar
 
-- [ ] `gizlilik.html` içindeki `[E-POSTA]`, `[GELİŞTİRİCİ ADI]` ve `[TARİH]` alanlarını doldurun, dosyayı herkese açık bir adreste
+- [ ] `gizlilik.html` içindeki `[E-POSTA]` ve `[TARİH]` alanlarını doldurun, dosyayı herkese açık bir adreste
       (ör. GitHub Pages) yayımlayın. Play, politikanın uygulamanın içinden de açılabilmesini istiyor.
 - [ ] Ekran görüntüleri: `ekran/OKU.md`.
 - [ ] `node denetle.js` hatasız bitsin.
@@ -19,6 +19,8 @@ işlemden önce bağlantıdaki sayfaya bakın.
 2. Kimlik doğrulamasını bitirin. Yeni kişisel hesaplarda ayrıca Play Console mobil uygulamasıyla bir Android telefona erişiminiz olduğu doğrulanır.
 3. Paket adı `com.anadolurallisi.oyun` ilk yüklemeden sonra **değiştirilemez**. Farklı bir ad istiyorsanız ilk yüklemeden önce
    `android/app/build.gradle` içindeki `applicationId` değerini değiştirin.
+
+4. Geliştirici adı: **Yelme**. Geliştirici sayfası simgesi `gorsel/yelme-512.png`. Marka sorgusu (TÜRKPATENT, sınıf 9, 41, 42) yapılmadan kesinleştirmeyin.
 
 ## 2. Yükleme anahtarı
 
