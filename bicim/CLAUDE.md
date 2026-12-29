@@ -203,6 +203,9 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   karışım boğulur. Ana karışıma 35 Hz alçak kesen koyun; sonucu bant enerjisi tablosuyla ölçün.
 - Röntgen (yarı saydam) gövdeli mekanizma sahnesinde parlak gök ve ışıyan zemin her şeyi süt gibi yapar: koyu stüdyo
   (dünya gücü ≈0,4, gök parıltısı yok), gövde opaklığı ≈0,085, ışımalar ≤2. Tekerlekleri de yarı saydam yapın, yoksa düzeneği örter.
+- Düz saydamlıkla (0,085) röntgen gövdede iç katmanlar buruşuk kâğıt gibi görünür ve üst üste binip süt gibi bir pus yapar.
+  Fresnel kenar saydamlığı kullanın (`rim: {min: 0,06, pow: 3}`, opaklık ≈0,34, koyu mavi renk). Parlak cilalı zeminde güneşin yansıması
+  bloom ile büyük beyaz leke olur: stüdyo zemini koyu ve pürüzlü (rough ≈0,55) olsun.
 - Görüntü ve ses aynı zaman çizelgesini paylaşmalı (`otomobil_mekzaman.js`): olayı iki yerde ayrı ayrı yazmak kaymaya yol açar.
   Ses dinlenemediği için piston ateşlemesi krank açısından türetilir (`motor(theta)`), devirden değil.
 - Etiketler anlatımdaki sözcüğe bağlanır; çok etiket aynı anda kalırsa üst üste biner: her etikete `end` verin.

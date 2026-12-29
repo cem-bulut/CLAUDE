@@ -23,7 +23,7 @@ export default async function mekanizma(api) {
   const R0 = api.empty({ name: 'Stüdyo' });
   const G = kit(api, R0);
   const X0 = -20, X1 = (N - 1) * SP + 20;
-  G.box(X1 - X0 + 40, 60, 0.02, { color: '#131920', metal: 0.35, rough: 0.3, clearcoat: 0.6, clearcoatRough: 0.15 }, { p: [(X0 + X1) / 2, 0, -0.01], cast: false });
+  G.box(X1 - X0 + 40, 60, 0.02, { color: '#080b0f', metal: 0.25, rough: 0.55, clearcoat: 0.25, clearcoatRough: 0.45 }, { p: [(X0 + X1) / 2, 0, -0.01], cast: false });
   {
     const { THREE } = api, list = [], lx = new THREE.BoxGeometry(X1 - X0 + 40, 0.006, 0.002), ly = new THREE.BoxGeometry(0.006, 60, 0.002);
     for (let y = -30; y <= 30; y += 1) list.push([lx, [(X0 + X1) / 2, y, 0.001]]);
@@ -95,7 +95,7 @@ function ghost(api, car) {
     if (/seat|leather|wiper|gap|plateText/.test(m)) { o.visible = false; continue; }
     o.userData.castShadow = false; o.userData.mat.surf = undefined;
     const glass = m === 'glass';
-    api.setMaps(o, {}, { color: glass ? '#a8cdf0' : '#8fb6dd', metal: 0, rough: 0.16, opacity: glass ? 0.05 : 0.085, clearcoat: 0.25, clearcoatRough: 0.2, emissive: '#29496b', emissiveStrength: 0.1, specular: 0.35, sheen: 0, transmission: 0 });
+    api.setMaps(o, {}, { color: glass ? '#8fb4d8' : '#6d93ba', metal: 0, rough: 0.16, opacity: glass ? 0.2 : 0.34, rim: { min: glass ? 0.1 : 0.06, pow: 3 }, clearcoat: 0.25, clearcoatRough: 0.2, emissive: '#29496b', emissiveStrength: 0.1, specular: 0.35, sheen: 0, transmission: 0 });
   }
 }
 

@@ -416,17 +416,24 @@ function applyMaterial(obj) {
   // Yüzey altı saçılma yaklaşımı: ışığın yüzeyin altından sızdığı yumuşak, renkli "sarma" aydınlatma.
   // Yordamsal kaplama (surf): nesne uzayında gürültüyle boya dalgası/tozu, ahşap damarı, deri dokusu, metal oksidi.
   const sss = skin ? -1 : d.subsurface || 0;
-  const surfKey = !skin && d.surf ? JSON.stringify(d.surf) : '';
+  // Röntgen kenarı (rim: {min, pow}): saydamlık bakış açısına bağlı; yüzü kameraya dönük yüzeyler neredeyse görünmez,
+  // dış hatlar belirgin. Yarı saydam gövdede iç katmanların buruşuk görünmesini önler.
+  const rimKey = !skin && d.rim ? JSON.stringify(d.rim) : '';
+  const surfKey = (!skin && d.surf ? JSON.stringify(d.surf) : '') + rimKey;
   if (!skin && ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor || (m.userData.surfKey || '') !== surfKey)) {
     m.userData.sss = sss; m.userData.sssColor = d.subsurfaceColor; m.userData.surfKey = surfKey;
-    const surf = surfKey ? d.surf : null;
-    m.onBeforeCompile = (sss > 0 || surf) ? sh => {
+    const surf = !skin && d.surf ? d.surf : null, rim = rimKey ? d.rim : null;
+    m.onBeforeCompile = (sss > 0 || surf || rim) ? sh => {
       if (sss > 0) {
         sh.uniforms.sssAmt = { value: sss }; sh.uniforms.sssCol = { value: new THREE.Color(d.subsurfaceColor || '#ff6a4a') };
         sh.fragmentShader = 'uniform float sssAmt; uniform vec3 sssCol;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>',
           '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += sssAmt * sssCol * diffuseColor.rgb * (reflectedLight.directDiffuse * 0.6 + 0.08);');
       }
       if (surf) surfShader(sh, surf);
+      if (rim) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>',
+        `{ float rimNV = abs(dot(normalize(normal), normalize(vViewPosition)));
+           diffuseColor.a *= mix(${(+(rim.min ?? 0.1)).toFixed(3)}, 1.0, pow(1.0 - rimNV, ${(+(rim.pow ?? 3)).toFixed(3)})); }
+        #include <lights_fragment_begin>`);
     } : () => {};
     m.customProgramCacheKey = () => 'sss' + (sss > 0 ? sss + (d.subsurfaceColor || '') : '0') + surfKey;
     m.needsUpdate = true;
@@ -2127,6 +2134,7 @@ function menuItems(name) {
       { label: 'Örnek Film: Bakış — tarama kalitesinde insan (60 fps)', icon: '👁', action: () => loadFilm('films/bakis.js') },
       { label: 'Örnek Film: Anı — mimik ve jest (60 fps)', icon: '🙂', action: () => loadFilm('films/ani.js') },
       { label: 'Örnek Film: Otomobilin Hikâyesi (belgesel)', icon: '🚗', action: () => loadFilm('films/otomobil.js') },
+      { label: 'Örnek Film: Nasıl Çalışır — otomobil mekanizmaları', icon: '⚙', action: () => loadFilm('films/otomobil_mekanizma.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];
@@ -3147,7 +3155,7 @@ function applyCommon(o, opt) {
   return o;
 }
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
-const MAT_KEYS = ['surf', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
+const MAT_KEYS = ['surf', 'rim', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
 
 const api = {
   THREE, PM, S, DEG,

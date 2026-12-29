@@ -92,6 +92,8 @@ Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `she
 `surf: {type, dust, scale}` yordamsal kaplama (nesne uzayında gürültü, `fwidth` ile söner): `paint` (renk dalgası, alt kenarda toz,
 clearcoat normalinde portakal kabuğu), `wood` (damar halkaları), `leather` (gren), `fabric`, `rubber` (toz), `metal`/`iron` (oksit,
 pürüz), `chrome` (hafif lekelenme). Araç malzemeleri `tools/araba/arabalar.mjs` `MAT` içinde tanımlı (`uret.mjs --teker` yeniler).
+`rim: {min, pow}` röntgen kenarı: saydamlık bakış açısıyla değişir (`opacity × mix(min, 1, (1−|N·V|)^pow)`). Kameraya dönük
+yüzler neredeyse görünmez, dış hatlar belirgin kalır. Yarı saydam gövdeyle mekanizma göstermek için (`otomobil_mekanizma.js` `ghost`).
 `mods: [{type:'subsurf', levels:2}, {type:'mirror', axis:'x'}, {type:'array', count:5, ox:1.2}, {type:'solidify', thickness:0.05}]`.
 
 **Anahtar kare kanalları** (`key`): `p`, `rot`, `s`, `aim` (o karedeki konumdan hedefe bakış,
