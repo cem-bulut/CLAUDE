@@ -216,13 +216,23 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Pah profilinin (Bezier) denetim noktası köşe değil, uçların ortasının özgün kenar çizgisine izdüşümü olmalı; köşeye çekilen
   profil yuvarlatılmış küpte kırışık yapar. Yuvarlatılmış köşe kapağı düzlemsel değildir: n-gen yerine merkezden yelpaze.
   Genişliği pahlanan köşelere bağlı en kısa kenarın yarısıyla sınırlayın, yoksa ofsetler birbirini geçer.
-- Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
+- Betikteki `console.log`/`warn`/`error` render günlüğüne `[konsol…]` önekiyle düşer. Işıkların gerçek konumu ve sahne ölçüsü için `--info`.
+- **Spot ışık 1 m geride yanıyordu** (yarışmada 17 tasarımcı yaşadı): three.js `SpotLight`/`DirectionalLight` kurucusu konumu
+  `Object3D.DEFAULT_UP`'a koyar; Z-yukarı düzende bu (0,0,1) olur ve ışık nesnenin yerel +Z'sinde, yani bakış yönünün 1 m gerisinde
+  kalır. `buildLight` artık sıfırlıyor. Eski filmlerde spotlar hedefe 1 m daha yakın, yani biraz daha parlak. Belirti: ışık havuzu masaya
+  düşmez ya da çok geniştir, lamba başı kendi ışığını gölgeler (havuzda koyu disk), koni dışındaki parçalar aydınlanır.
+- Gölge kamerası `near` (three varsayılanı 0,5 m) masa ölçeğinde yakın her şeyi gölge dışı bırakır: artık 0,02 m, `light({shadowNear})`.
+- three `LatheGeometry` Y ekseni çevresinde döner ve profil yukarıdan aşağı verilirse yüzler içe döner (kapkara parça): `api.lathe` kullanın.
+- Yarışma deneyimi: 20 ajandan 6'sı kuyruk dışı tek kare render'a kaçtı, çünkü teşhis için üç kare beklemek pahalıydı. Teşhis araçlarını
+  (`--kare`, `--kirp`, `--info`) baştan verin; aynı hatayı her ajan ayrı ayrı 4–7 render harcayarak buldu: ortak bir "bilinen sorunlar"
+  kanalı olsaydı ilk bulan haber verebilirdi.
 
 ## Regresyon testleri
 
 Çokgen ağ işlemleri (halka kesim, döngü, pah): `node --import ./tools/test/kanca.mjs tools/test/polymesh_test.mjs`.
 Her test ağın kapalı kaldığını (her kenar iki yüzde, ters yönde), Euler sayısını ve normallerin dışa baktığını denetler.
-Yeni ağ işlemi eklerken buraya test ekleyin. `kanca.mjs`, Node'da `three` içe aktarımını `vendor/`a yönlendirir.
+Yeni ağ işlemi eklerken buraya test ekleyin. Şekil üreteçleri (torna, boru, yay, yuvarlatılmış kutu, otomatik yumuşatma):
+`node --import ./tools/test/kanca.mjs tools/test/sekil_test.mjs`. Işıkların gerçek konumu (spot 1 m hatası): `node tools/test/isik_test.mjs`. `kanca.mjs`, Node'da `three` içe aktarımını `vendor/`a yönlendirir.
 
 `films/test/pt_test.js` Cornell kutusu ışın izleme testidir: cam, altın, kadife ve ışıyan panel içerir.
 

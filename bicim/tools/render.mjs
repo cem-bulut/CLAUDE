@@ -43,7 +43,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (x === '-o' || x === '--out') a.out = argv[++i];
-    else if (['--frames', '--headed', '-h', '--help', '--4k', '--1440p', '--1080p', '--720p', '--no-denoise'].includes(x)) a[x.replace(/^-+/, '')] = true;
+    else if (['--frames', '--headed', '-h', '--help', '--4k', '--1440p', '--1080p', '--720p', '--no-denoise', '--info'].includes(x)) a[x.replace(/^-+/, '')] = true;
     else if (x.startsWith('--')) a[x.slice(2)] = argv[++i];
     else a._.push(x);
   }
@@ -106,7 +106,12 @@ const browser = await chromium.launch(launchOpts);
 process.on('exit', () => xvfb?.kill());
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', e => console.error('[sayfa hatası]', e.message));
-page.on('console', m => { if (m.type() === 'error') console.error('[konsol]', m.text()); });
+// Betikteki console.error/warn/log günlüğe düşer (yalnız betik ve kütüphane iletileri; three.js uyarıları elenir)
+page.on('console', m => {
+  const t = m.type(), x = m.text();
+  if (t === 'error') console.error('[konsol]', x);
+  else if ((t === 'warning' || t === 'log') && !/^THREE\.|GPU stall|WebGL/.test(x)) console.error('[konsol:' + (t === 'log' ? 'log' : 'uyarı') + ']', x);
+});
 
 const t0 = Date.now();
 const log = s => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)} sn] ${s}`);
@@ -125,6 +130,7 @@ try {
       window.bicim.api.done({ view: false });
     }, `/__scene/${path.basename(input)}`);
   }
+  if (args.info) console.log(await page.evaluate(() => window.bicim.api.info()));
   const ov = {};
   for (const [k, n] of [['start', 'start'], ['end', 'end'], ['fps', 'fps'], ['width', 'w'], ['height', 'h'], ['scale', 'scale'], ['mbps', 'mbps'], ['out-fps', 'outFps'], ['spp', 'spp'], ['bounces', 'bounces']]) if (args[k] != null) ov[n] = +args[k];
   for (const [k, w, h] of [['4k', 3840, 2160], ['1440p', 2560, 1440], ['1080p', 1920, 1080], ['720p', 1280, 720]]) if (args[k]) { ov.w = w; ov.h = h; }

@@ -323,16 +323,38 @@ export function vertexNormals(pm) {
   return vn.map(v => (v.lengthSq() > 0 ? v.normalize() : v.set(0, 0, 1)));
 }
 
+/* Otomatik yumuşatma (Blender "Auto Smooth"): köşe normali yalnız bu yüzle arasındaki açı `deg`'den küçük
+ * komşu yüzlerin alan ağırlıklı ortalamasıdır. Pahlı kutuda düz yüzler düz, pah ve yuvarlatmalar yumuşak kalır.
+ * Döner: corner(fi, k) → yüz fi'deki köşe k için normal. */
+export function cornerNormals(pm, deg) {
+  const cos = Math.cos(deg * Math.PI / 180);
+  const fn = pm.faces.map(f => pm.faceNormal(f, new THREE.Vector3()));   // uzunluk ≈ 2×alan (ağırlık)
+  const fu = fn.map(v => v.clone().normalize());
+  const vf = pm.verts.map(() => []);
+  pm.faces.forEach((f, fi) => { for (const i of f) vf[i].push(fi); });
+  const out = new Map(), t = new THREE.Vector3();
+  return (fi, k) => {
+    const key = fi * 1048576 + k; let r = out.get(key);
+    if (r) return r;
+    t.set(0, 0, 0);
+    for (const gj of vf[k]) if (gj === fi || fu[gj].dot(fu[fi]) >= cos) t.add(fn[gj]);
+    r = t.lengthSq() > 0 ? t.clone().normalize() : fu[fi].clone();
+    out.set(key, r); return r;
+  };
+}
+
 export function toGeometry(pm, smooth) {
   const pos = [], nor = [], faceOfTri = [];
-  const vn = smooth ? vertexNormals(pm) : null, n = new THREE.Vector3();
+  const auto = typeof smooth === 'number' && smooth > 0 && smooth < 180;
+  const vn = smooth && !auto ? vertexNormals(pm) : null, n = new THREE.Vector3();
+  const cn = auto ? cornerNormals(pm, smooth) : null;
   pm.faces.forEach((f, fi) => {
     if (f.length < 3) return;
     if (!smooth) pm.faceNormal(f, n).normalize();
     for (let i = 1; i < f.length - 1; i++) {
       for (const k of [f[0], f[i], f[i + 1]]) {
         const p = pm.verts[k]; pos.push(p.x, p.y, p.z);
-        const nn = smooth ? vn[k] : n; nor.push(nn.x, nn.y, nn.z);
+        const nn = auto ? cn(fi, k) : smooth ? vn[k] : n; nor.push(nn.x, nn.y, nn.z);
       }
       faceOfTri.push(fi);
     }
@@ -795,4 +817,103 @@ export function bevelEdges(pm, sel, width = 0.1, segments = 1) {
   const out = new Set();
   for (let i = nOrig; i < map.length; i++) if (map[i] >= 0) out.add(map[i]);
   return out;
+}
+
+/* ---------- Şekil üreteçleri (Z yukarı). Yarışmada en çok elle yazılan parçalar: torna, boru, yay, yuvarlatılmış kutu ---------- */
+
+/** Torna (döndürme) yüzeyi: profile [[r, z], …] Z ekseni çevresinde döner. Profilin sırası önemsizdir:
+ *  yüzler kendiliğinden dışa (eksenden uzağa / kapalı hacimde dışarı) bakar. r ≈ 0 olan uç tek kutup köşesine
+ *  iner. opt: segments (48), caps (uçlardaki açık halkayı merkeze kapat), flip (iç yüzey için ters çevir),
+ *  angle (derece, < 360 ise açık dilim). */
+export function lathe(profile, opt = {}) {
+  const seg = opt.segments ?? 48, full = (opt.angle ?? 360) >= 360, A = (opt.angle ?? 360) * Math.PI / 180;
+  const P = profile.map(([r, z]) => [Math.max(0, r), z]);
+  const eps = 1e-6, verts = [], faces = [], rings = [];
+  const cols = full ? seg : seg + 1;
+  for (const [r, z] of P) {
+    if (r < eps) { rings.push({ pole: verts.length }); verts.push(new THREE.Vector3(0, 0, z)); continue; }
+    const ring = [];
+    for (let j = 0; j < cols; j++) { const a = (j / seg) * A; ring.push(verts.length); verts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, z)); }
+    rings.push({ ring });
+  }
+  const at = (R, j) => (R.pole != null ? R.pole : R.ring[j % cols]);
+  const jn = full ? seg : seg;
+  for (let i = 0; i < rings.length - 1; i++) {
+    const A0 = rings[i], A1 = rings[i + 1];
+    if (A0.pole != null && A1.pole != null) continue;
+    for (let j = 0; j < jn; j++) {
+      const a = at(A0, j), b = at(A0, j + 1), c = at(A1, j + 1), d = at(A1, j);
+      const f = [a, b, c, d].filter((v, k, arr) => arr.indexOf(v) === k);
+      if (f.length >= 3) faces.push(f);
+    }
+  }
+  const pm = new PolyMesh(verts, faces);
+  // Yön: kapalı hacimde (iki uç kutup) ağırlık merkezinden dışa, açık kabukta eksenden dışa (alan ağırlıklı).
+  const closed = rings[0].pole != null && rings[rings.length - 1].pole != null;
+  const ctr = new THREE.Vector3(); for (const v of verts) ctr.add(v); ctr.divideScalar(Math.max(1, verts.length));
+  let s = 0; const n = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const f of pm.faces) {
+    pm.faceNormal(f, n); c.set(0, 0, 0); for (const i of f) c.add(verts[i]); c.divideScalar(f.length);
+    s += closed ? n.dot(c.sub(ctr)) : n.x * c.x + n.y * c.y;
+  }
+  if ((s < 0) !== !!opt.flip) pm.faces.forEach(f => f.reverse());
+  // Kapaklar: uç halkayı düz yüzle kapatır, normal komşu halkadan uzağa (z yönünde) bakar
+  if (opt.caps && full) for (const [R, Q] of [[rings[0], rings[1]], [rings[rings.length - 1], rings[rings.length - 2]]]) {
+    if (!R || R.pole != null) continue;
+    const zR = verts[R.ring[0]].z, zQ = Q ? verts[at(Q, 0)].z : zR - 1;
+    const up = zR >= zQ;   // CCW (+z) sıralı halka yukarı bakar
+    pm.faces.push(up !== !!opt.flip ? R.ring.slice() : R.ring.slice().reverse());
+  }
+  return pm;
+}
+
+/** Boru (süpürme): points [[x,y,z], …] eğrisi boyunca yuvarlak kesit. radius sayı, dizi (nokta başına)
+ *  ya da t ∈ [0,1] → yarıçap işlevi. Paralel taşıma çatısı (kıvrılmaz). opt: segments (16), closed, caps (true). */
+export function tube(points, radius, opt = {}) {
+  const seg = opt.segments ?? 16, closed = !!opt.closed;
+  const P = points.map(p => (p.isVector3 ? p.clone() : new THREE.Vector3(...p))), N = P.length;
+  const rad = i => (typeof radius === 'function' ? radius(i / (N - 1)) : Array.isArray(radius) ? radius[i] : radius);
+  const T = P.map((p, i) => {
+    const a = P[closed ? (i - 1 + N) % N : Math.max(0, i - 1)], b = P[closed ? (i + 1) % N : Math.min(N - 1, i + 1)];
+    return b.clone().sub(a).normalize();
+  });
+  let nrm = new THREE.Vector3(0, 0, 1);
+  if (Math.abs(nrm.dot(T[0])) > 0.9) nrm.set(1, 0, 0);
+  nrm.sub(T[0].clone().multiplyScalar(nrm.dot(T[0]))).normalize();
+  const verts = [], faces = [], q = new THREE.Quaternion();
+  for (let i = 0; i < N; i++) {
+    if (i > 0) { q.setFromUnitVectors(T[i - 1], T[i]); nrm.applyQuaternion(q); nrm.sub(T[i].clone().multiplyScalar(nrm.dot(T[i]))).normalize(); }
+    const bin = T[i].clone().cross(nrm), r = rad(i);
+    for (let j = 0; j < seg; j++) {
+      const a = (j / seg) * Math.PI * 2;
+      verts.push(P[i].clone().addScaledVector(nrm, Math.cos(a) * r).addScaledVector(bin, Math.sin(a) * r));
+    }
+  }
+  const rows = closed ? N : N - 1;
+  for (let i = 0; i < rows; i++) {
+    const i1 = (i + 1) % N;
+    for (let j = 0; j < seg; j++) { const j1 = (j + 1) % seg; faces.push([i * seg + j, i * seg + j1, i1 * seg + j1, i1 * seg + j]); }
+  }
+  if (!closed && opt.caps !== false) {
+    faces.push(Array.from({ length: seg }, (_, j) => seg - 1 - j));
+    faces.push(Array.from({ length: seg }, (_, j) => (N - 1) * seg + j));
+  }
+  return new PolyMesh(verts, faces);
+}
+
+/** Helis (yay) eğrisinin noktaları, Z ekseni boyunca: {radius, pitch (tur başına yükselme), turns, steps (tur başına 24)} */
+export function helixPoints(o = {}) {
+  const r = o.radius ?? 0.01, pitch = o.pitch ?? 0.004, turns = o.turns ?? 10, st = o.steps ?? 24, n = Math.ceil(turns * st);
+  const pts = [];
+  for (let i = 0; i <= n; i++) { const a = (i / st) * Math.PI * 2; pts.push([Math.cos(a) * r, Math.sin(a) * r, (i / st) * pitch]); }
+  return pts;
+}
+
+/** Yuvarlatılmış kutu: size [x, y, z] (metre, merkez başlangıçta), round (pah/yuvarlatma genişliği), segments
+ *  (1 = düz pah, ≥ 3 yuvarlak). */
+export function roundedBox(size, round = 0.005, segments = 3) {
+  const pm = makePrimitive('cube', { size: 1 });
+  for (const v of pm.verts) v.set(v.x * size[0], v.y * size[1], v.z * size[2]);
+  if (round > 0) bevelEdges(pm, new Set(pm.verts.keys()), round, segments);
+  return pm;
 }

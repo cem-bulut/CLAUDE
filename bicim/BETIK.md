@@ -61,14 +61,21 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 | `onFrame(fn)` | Her kare (kesirli olabilir) çağrılır: prosedürel animasyon, rüzgâr |
 | `deform(nesne, (rest, out) => …)` | Hızlı köşe deformasyonu (genelde `onFrame` içinde) |
 | `world({color, strength, env, fog, fogColor, sky})` | Gökyüzü rengi, ortam ışığı, stüdyo yansıması, üstel sis; `sky` ile prosedürel gök (aşağıya bakın) |
-| `post({...})` | Sinematik son işlem: `samples` (MSAA), `motionBlur` (alt kare sayısı), `shutter`, `bloom`, `bloomThreshold`, `bloomRadius`, `exposure` (EV), `contrast`, `saturation`, `temperature`, `tint`, `lift`/`gain` (`[r,g,b]`), `vignette`, `grain`, `enabled` |
+| `post({...})` | Sinematik son işlem: `samples` (MSAA), `motionBlur` (alt kare sayısı), `shutter`, `bloom`, `bloomThreshold`, `bloomRadius`, `exposure` (EV), `contrast`, `saturation`, `temperature`, `tint`, `lift`/`gain` (`[r,g,b]`), `vignette`, `grain`, `enabled`, `toneMap` (`'agx'` varsayılan: gerçekçi, parlak ışıkta doygun renkleri soldurur; `'neutral'`: canlı renkleri korur; `'aces'`) |
 | `dof(kamera, {focus, fstop})` | Alan derinliği; `focus` metre ya da takip edilecek nesne |
 | `shake(nesne, {pos, rot, freq, seed, start, end, fade})` | El kamerası titreşimi (Blender'ın F-eğrisi *Noise* düzenleyicisi gibi, anahtarların üstüne eklenir) |
 | `path(nesne, noktalar, f0, f1, {step, closed, speed, follow, bank, pitch, yawOffset})` | Catmull-Rom yol boyunca hareket; `follow` yöne döner, `bank` dönüşte yatar, `speed: 'ease'` yavaş başlar/biter |
 | `empty(seç)` | Görünmez pivot/ebeveyn (karakter iskeleti kurmak için) |
 | `mesh(tür, seç)` | İlkel şekil: `cube plane grid circle uvsphere icosphere cylinder cone torus`; `params` ile boyutlar (ör. `{radius, depth, vertices}`) |
+| `lathe(profil, seç)` | Torna (döndürme) yüzeyi: `profil = [[r, z], …]` Z ekseni çevresinde döner. Profil sırası önemsizdir, yüzler kendiliğinden dışa bakar; r = 0 uç kutba iner. `segments` (48), `caps` (açık uçları kapat), `flip`, `angle` (derece). İnce kabuk (abajur) için `side: 'double'` ya da `mods: [{type: 'solidify'}]`. Varsayılan `smooth: 40` |
+| `tube(noktalar, r, seç)` | Eğri boyunca boru (kablo, kol, çerçeve): `r` sayı, nokta başına dizi ya da `t → r` işlevi (değişken yarıçap). `segments` (16), `closed`, `caps` |
+| `spring({radius, pitch, turns, wire})` | Z ekseni boyunca helezon yay (`pitch`: tur başına yükselme, `wire`: tel yarıçapı). `p`/`rot`/`s` ile yerleştirilir |
+| `box([x, y, z], {round, segments})` | Yuvarlatılmış kutu (merkez nesne konumunda): `round` yarıçap (m), `segments: 1` düz pah. Varsayılan `smooth: 35` |
+| `between(a, b)` | İki nokta arasına oturtma: `{p, rot, length}`; nesnenin yerel +Z ekseni a→b'ye hizalanır (ör. `const B = api.between(a, b); api.mesh('cylinder', {params: {radius: .004, depth: B.length}, p: B.p, rot: B.rot})`) |
+| `bounds(nesne?)` | Dünya sınır kutusu `{min, max, size}` (nesne verilmezse tüm görünür ağlar): ölçü denetimi |
+| `info()` | Işıkların gerçek dünya konumu/yönü/gücü ve küçük nesnelerin sınır kutusu (metin). Komut satırında `--info` |
 | `meshFrom(verts, faces, seç)` | Köşe `[[x,y,z],…]` ve yüz `[[i,j,k,…],…]` listesinden mesh; `{verts, faces}` nesnesi de olur |
-| `light(tür, seç)` | `point`, `sun`, `spot`; `power` (W, güneşte şiddet), `color`, `angle`, `blend`, `shadow`, `radius` (yumuşak gölge, ışın izleme), `sunAngle` (güneş açısal çapı, derece), `shadowSize` |
+| `light(tür, seç)` | `point`, `sun`, `spot`; `power` (W, güneşte şiddet), `color`, `angle`, `blend`, `shadow`, `radius` (yumuşak gölge, ışın izleme), `sunAngle` (güneş açısal çapı, derece), `shadowSize`. Gölge: `shadowNear` (spot/nokta, varsayılan 0,02 m), `shadowFar` (200), `shadowBias`, `normalBias` (0,02 m; ince kabuklarda ≈0,003), `shadowMap` (çözünürlük, 1024). Spot `angle` **tam** koni açısıdır (derece), `blend` yarı gölge oranı. Işık nesnenin tam konumundadır ve yerel −Z'ye bakar. Masa lambası ölçeği (0,3 m'den): spot ≈20–60 W |
 | `camera(seç)` | `fov` (dikey, derece), `near`, `far`, `active`, `dof: {focus, fstop}`; ilk kamera etkin olur |
 | `parent(çocuk, ebeveyn, dünyayıKoru=false)` | Hiyerarşi; çocuk ebeveynle birlikte hareket eder |
 | `aim(nesne, hedef)` | Kamerayı/ışığı hedef noktaya çevirir |
@@ -86,14 +93,19 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 
 **Ortak seçenekler** (`mesh`, `meshFrom`, `light`, `camera`): `name`, `p` (konum), `rot`
 (Euler, derece), `s` (sayı ya da `[x,y,z]`), `target` (bakılacak nokta), `parent`, `visible`.
-**Malzeme**: `color`, `metal`, `rough`, `emissive`, `emissiveStrength`, `opacity`,
+**Malzeme**: `side` (`'double'`: ince kabuk iki yüzden görünür, `'back'`), `receiveShadow` (false: gölge almaz), `color`, `metal`, `rough`, `emissive`, `emissiveStrength`, `opacity`,
 `blend: 'add'` (ışık huzmesi/parıltı için toplamalı karışım), `castShadow`, `smooth`,
 Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `sheenRough`, `transmission`, `ior`, `thickness`, `subsurface`, `subsurfaceColor`, `specular` (yansıma şiddeti, varsayılan 1; saç teli ve kirpikte 0–0,1),
-`surf: {type, dust, scale}` yordamsal kaplama (nesne uzayında gürültü, `fwidth` ile söner): `paint` (renk dalgası, alt kenarda toz,
+`surf: {type, dust, dustTop, scale, axis, offset}` yordamsal kaplama (nesne uzayında gürültü, `fwidth` ile söner): `paint` (renk dalgası, alt kenarda toz,
 clearcoat normalinde portakal kabuğu), `wood` (damar halkaları), `leather` (gren), `fabric`, `rubber` (toz), `metal`/`iron` (oksit,
-pürüz), `chrome` (hafif lekelenme). Araç malzemeleri `tools/araba/arabalar.mjs` `MAT` içinde tanımlı (`uret.mjs --teker` yeniler).
+pürüz), `chrome` (hafif lekelenme), `concrete` (ham beton: lekeler, kabarcık boşlukları), `marble` (damarlı; `vein` damar rengi),
+`brushed` (fırçalanmış metal; çizgiler `axis` boyunca). `axis` (`'x'`/`'y'`/`'z'`): ahşap damarı ve fırça yönü; `offset` [x,y,z]: desen
+merkezi (ör. ahşap halka merkezini kaydırıp düz damar elde etmek). `dustTop`: tozun bittiği yükseklik (m, varsayılan 0,62 — araç
+ölçeği; masa nesnesinde ≈0,05 ya da `dust: 0`). Araç malzemeleri `tools/araba/arabalar.mjs` `MAT` içinde tanımlı (`uret.mjs --teker` yeniler).
 `rim: {min, pow}` röntgen kenarı: saydamlık bakış açısıyla değişir (`opacity × mix(min, 1, (1−|N·V|)^pow)`). Kameraya dönük
 yüzler neredeyse görünmez, dış hatlar belirgin kalır. Yarı saydam gövdeyle mekanizma göstermek için (`otomobil_mekanizma.js` `ghost`).
+`smooth`: `true` tam yumuşak, sayı (ör. `35`) otomatik yumuşatma açısı (Blender *Auto Smooth*: pahlı kutuda düz yüzler bükülmez).
+Bilinmeyen bir seçenek yok sayılır ve render günlüğüne `[Biçim] …: bilinmeyen seçenek` uyarısı düşer.
 `mods: [{type:'subsurf', levels:2}, {type:'mirror', axis:'x'}, {type:'array', count:5, ox:1.2}, {type:'solidify', thickness:0.05}]`.
 
 **Anahtar kare kanalları** (`key`): `p`, `rot`, `s`, `aim` (o karedeki konumdan hedefe bakış,

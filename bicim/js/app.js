@@ -247,7 +247,7 @@ function createObject(d) {
     obj.add(hull);
     Object.assign(obj.userData, {
       pm: d.mesh instanceof PM.PolyMesh ? d.mesh : PM.PolyMesh.fromJSON(d.mesh),
-      smooth: !!d.smooth, mods: (d.mods || []).map(m => ({ ...m })), mat: { ...MAT_DEFAULT, ...(d.mat || {}) }, edges, hull,
+      smooth: typeof d.smooth === 'number' ? d.smooth : !!d.smooth, mods: (d.mods || []).map(m => ({ ...m })), mat: { ...MAT_DEFAULT, ...(d.mat || {}) }, edges, hull,
       castShadow: d.castShadow !== false,
     });
     // Ham ağ: betiğin kendi BufferGeometry'si (dokulu, büyük, her karede deforme edilen ağlar)
@@ -320,6 +320,9 @@ function buildLight(obj) {
     light.position.set(0, 0, 50);
   } else if (L.type === 'spot') {
     light = new THREE.SpotLight(col, L.power * W2CD, 0, L.angle * DEG / 2, L.blend, 2);
+    // three.js kurucusu konumu DEFAULT_UP'a koyar; Z-yukarı düzende bu (0,0,1) olur ve ışık nesnenin 1 m
+    // gerisinden yanar (yarışmada 17 tasarımcı bu yüzden ışık havuzunu masaya düşüremedi). Konum nesnenindir.
+    light.position.set(0, 0, 0);
     light.target.position.set(0, 0, -1);
     light.add(light.target);
   } else {
@@ -331,8 +334,14 @@ function buildLight(obj) {
   light.userData.angularRadius = ((L.sunAngle ?? 1.5) * DEG) / 2;
   light.shadow.mapSize.set(L.type === 'sun' ? 2048 : 1024, L.type === 'sun' ? 2048 : 1024);
   if (L.type === 'sun' && L.shadowSize) Object.assign(light.shadow.camera, { left: -L.shadowSize, right: L.shadowSize, top: L.shadowSize, bottom: -L.shadowSize });
-  light.shadow.bias = -0.0005;
-  light.shadow.normalBias = 0.02;
+  light.shadow.bias = L.shadowBias ?? -0.0005;
+  light.shadow.normalBias = L.normalBias ?? 0.02;
+  if (L.shadowMap) light.shadow.mapSize.set(L.shadowMap, L.shadowMap);
+  if (L.type !== 'sun') {
+    // Gölge kamerası: three varsayılanı near 0,5 m; masa ölçeğinde (lamba, el feneri) yakındaki her şey gölge dışında kalır
+    light.shadow.camera.near = L.shadowNear ?? 0.02;
+    light.shadow.camera.far = L.shadowFar ?? 200;
+  }
   if (light.shadow.radius !== undefined) light.shadow.radius = 3;
   obj.add(light);
   obj.userData.light = light;
@@ -444,9 +453,11 @@ function applyMaterial(obj) {
   const bl = d.blend === 'add' ? THREE.AdditiveBlending : THREE.NormalBlending;
   if (m.transparent !== tr || m.blending !== bl || !m.userData.init) { m.transparent = tr; m.blending = bl; m.needsUpdate = true; m.userData.init = true; }
   m.depthWrite = !tr;
+  const side = d.side === 'double' ? THREE.DoubleSide : d.side === 'back' ? THREE.BackSide : THREE.FrontSide;
+  if (m.side !== side) { m.side = side; m.needsUpdate = true; }
   obj.castShadow = obj.userData.castShadow !== false && !tr;
   // saydam ince kabuklarda (cam) gölge sivilcesi kumlanma yapar: gölge almaz (d.receiveShadow ile zorlanabilir)
-  obj.receiveShadow = !tr || d.receiveShadow === true;
+  obj.receiveShadow = d.receiveShadow != null ? !!d.receiveShadow : !tr;
 }
 
 /* Yordamsal kaplama gölgelendiricisi. surf: {type: paint|wood|leather|rubber|metal|iron|chrome|fabric, dust, scale}.
@@ -469,18 +480,23 @@ vec3 sfBump(vec3 n, float h, vec3 vpos) {
 function surfShader(sh, o) {
   const f = x => (+x).toFixed(5), sc = f(o.scale ?? 1), dust = f(o.dust ?? 0);
   const T = o.type;
+  // axis: damar/fırça yönü ('x' varsayılan, 'y', 'z'); offset: desen merkezi kayması [x,y,z] (m)
+  const off = o.offset ? `vec3(${o.offset.map(f).join(',')})` : 'vec3(0.0)';
+  const sw = { x: '.xyz', y: '.yxz', z: '.zxy' }[o.axis || 'x'] || '.xyz';
+  const AX = `(vSurfP + ${off})${sw}`;
+  const dTop = f(o.dustTop ?? 0.62);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurfP;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfP = position;');
   let col = '', rgh = '', nrm = '', cc = '';
   if (T === 'paint') {
-    col = `float sfD = ${dust} * smoothstep(0.62, 0.12, vSurfP.z) * (0.55 + 0.45 * sfF(vSurfP * 5.0));
+    col = `float sfD = ${dust} * smoothstep(${dTop}, ${dTop} * 0.2, vSurfP.z) * (0.55 + 0.45 * sfF(vSurfP * 5.0));
       diffuseColor.rgb *= 0.975 + 0.05 * sfF(vSurfP * 1.7);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.37, 0.31), sfD * 0.55);`;
     rgh = `roughnessFactor = clamp(roughnessFactor + sfD * 0.45 + (sfF(vSurfP * 3.1) - 0.5) * 0.06, 0.02, 1.0);`;
     nrm = `float sfW = (sfF(vSurfP * 4.5 * ${sc}) - 0.5) * 0.0006 * sfK(0.12);`;
     cc = `clearcoatNormal = sfBump(clearcoatNormal, sfW, vViewPosition);`;
   } else if (T === 'wood') {
-    col = `vec3 sq = vSurfP * ${sc}; float sfR = fract(length(sq.yz) * 26.0 + sfF(sq * vec3(1.2, 7.0, 7.0)) * 3.5 + sq.x * 0.6);
+    col = `vec3 sq = ${AX} * ${sc}; float sfR = fract(length(sq.yz) * 26.0 + sfF(sq * vec3(1.2, 7.0, 7.0)) * 3.5 + sq.x * 0.6);
       float sfB = smoothstep(0.0, 0.12, sfR) * smoothstep(0.7, 0.3, sfR);
       diffuseColor.rgb *= mix(0.72, 1.12, sfB) * (0.88 + 0.24 * sfF(sq * vec3(0.7, 16.0, 16.0)));`;
     rgh = `roughnessFactor = clamp(roughnessFactor + (1.0 - sfB) * 0.12, 0.02, 1.0);`;
@@ -502,6 +518,26 @@ function surfShader(sh, o) {
     if (T === 'iron') nrm = `float sfW = (sfF(vSurfP * 70.0) - 0.5) * 0.0004 * sfK(0.01);`;
   } else if (T === 'chrome') {
     rgh = `roughnessFactor = clamp(roughnessFactor + smoothstep(0.55, 0.82, sfF(vSurfP * 3.5)) * 0.07, 0.02, 1.0);`;
+  } else if (T === 'concrete') {
+    // ham beton: lekeli gri, kabarcık boşlukları (koyu nokta), pürüzlü
+    col = `vec3 sq = vSurfP * ${sc}; float sfM = sfF(sq * 3.0), sfP = sfN(sq * 160.0);
+      float sfV = smoothstep(0.82, 0.9, sfP) * sfK(0.006);
+      diffuseColor.rgb *= (0.84 + 0.26 * sfM) * (1.0 - 0.45 * sfV) * (0.94 + 0.08 * sfF(sq * 40.0));`;
+    rgh = `roughnessFactor = clamp(max(roughnessFactor, 0.78) + (sfM - 0.5) * 0.12, 0.3, 1.0);`;
+    nrm = `float sfW = ((sfF(sq * 55.0) - 0.5) * 0.0005 - sfV * 0.0008) * sfK(0.008);`;
+  } else if (T === 'marble') {
+    // mermer: çalkantılı damarlar (vein rengi), parlatılmış
+    const vein = new THREE.Color(o.vein || '#6d6a66');
+    col = `vec3 sq = ${AX} * ${sc}; float sfT = sfF(sq * 2.2) * 6.0 + sfF(sq * 9.0) * 1.2;
+      float sfVn = pow(1.0 - abs(sin(sq.x * 7.0 + sq.y * 3.0 + sfT)), 9.0);
+      diffuseColor.rgb = mix(diffuseColor.rgb * (0.95 + 0.06 * sfF(sq * 5.0)), vec3(${vein.r.toFixed(3)}, ${vein.g.toFixed(3)}, ${vein.b.toFixed(3)}), sfVn * 0.8);`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + sfVn * 0.05, 0.02, 1.0);`;
+  } else if (T === 'brushed') {
+    // fırçalanmış metal: axis boyunca ince çizgiler (pürüz ve parlaklık dalgası)
+    col = `vec3 sq = ${AX} * ${sc}; float sfL = sfN(sq * vec3(3.0, 1400.0, 1400.0)) * sfK(0.0015) + 0.5 * (1.0 - sfK(0.0015));
+      diffuseColor.rgb *= 0.93 + 0.1 * sfL;`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + (sfL - 0.5) * 0.16, 0.04, 1.0);`;
+    nrm = `float sfW = (sfL - 0.5) * 0.00008 * sfK(0.0015);`;
   } else if (T === 'fabric') {
     col = `diffuseColor.rgb *= 0.9 + 0.1 * mix(0.5, sfN(vSurfP * 420.0), sfK(0.003)) + 0.06 * (sfF(vSurfP * 6.0) - 0.5);`;
   }
@@ -667,7 +703,9 @@ function applyShading() {
     worldHemi.visible = false;
   } else { scene.backgroundRotation.set(0, 0, 0); scene.environmentRotation.set(0, 0, 0); }
   scene.fog = rendered && S.world.fog > 0 ? new THREE.FogExp2(S.world.fogColor || S.world.sky?.horizon || S.world.color, S.world.fog) : null;
-  renderer.toneMapping = m === 'solid' || m === 'wire' ? THREE.NeutralToneMapping : THREE.AgXToneMapping;
+  // post({toneMap}): 'agx' (varsayılan, gerçekçi; doygun renkleri parlak ışıkta soldurur), 'neutral' (renkleri korur), 'aces'
+  const TM = { agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping, aces: THREE.ACESFilmicToneMapping };
+  renderer.toneMapping = m === 'solid' || m === 'wire' ? THREE.NeutralToneMapping : TM[S.post.toneMap] ?? THREE.AgXToneMapping;
   for (const o of S.objects) {
     if (o.userData.kind === 'light') { o.userData.light.visible = rendered; o.userData.light.castShadow = rendered && S.render.shadows && o.userData.lightData.shadow; }
     if (o.userData.kind === 'mesh') {
@@ -3349,7 +3387,19 @@ function applyCommon(o, opt) {
   return o;
 }
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
-const MAT_KEYS = ['surf', 'rim', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
+const MAT_KEYS = ['side', 'receiveShadow', 'surf', 'rim', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
+
+const LIGHT_KEYS = ['color', 'power', 'angle', 'blend', 'shadow', 'radius', 'sunAngle', 'shadowSize', 'shadowNear', 'shadowFar', 'shadowBias', 'normalBias', 'shadowMap'];
+const COMMON_KEYS = ['name', 'p', 'rot', 's', 'target', 'parent', 'visible'];
+const MESH_KEYS = [...COMMON_KEYS, ...MAT_KEYS, 'smooth', 'mods', 'castShadow', 'params', 'maps', 'shaderHook', 'shaderKey'];
+/** Tanınmayan seçenek sessizce yok sayılmasın: render günlüğüne (console.error) bir kez uyarı düşer. */
+const warned = new Set();
+function warnUnknown(fn, opt, keys) {
+  for (const k in opt) if (!keys.includes(k) && !COMMON_KEYS.includes(k)) {
+    const id = fn + '.' + k; if (warned.has(id)) continue; warned.add(id);
+    console.error(`[Biçim] ${fn}(): bilinmeyen seçenek '${k}' yok sayıldı.`);
+  }
+}
 
 const api = {
   THREE, PM, S, DEG,
@@ -3379,9 +3429,12 @@ const api = {
     if (!Array.isArray(pm)) { opt = faces; faces = pm.faces; pm = pm instanceof PM.PolyMesh ? pm : pm.verts; }
     if (Array.isArray(pm)) pm = new PM.PolyMesh(pm.map(v => new THREE.Vector3(...v)), faces.map(f => f.slice()));
     opt = opt || {};
+    warnUnknown('meshFrom', opt, MESH_KEYS);
     const mat = {}; for (const k of MAT_KEYS) if (opt[k] != null) mat[k] = opt[k];
     const mods = (opt.mods || []).map(m => ({ enabled: true, ...PM.MODIFIERS[m.type].defaults, ...m }));
-    const o = createObject({ kind: 'mesh', name: uniqueName(opt.name || 'Mesh'), mesh: pm, smooth: !!opt.smooth, mods, mat, castShadow: opt.castShadow });
+    // smooth: true (tam yumuşak) ya da sayı (otomatik yumuşatma açısı, derece; ör. 35)
+    const smooth = typeof opt.smooth === 'number' ? opt.smooth : !!opt.smooth;
+    const o = createObject({ kind: 'mesh', name: uniqueName(opt.name || 'Mesh'), mesh: pm, smooth, mods, mat, castShadow: opt.castShadow });
     return applyCommon(o, opt);
   },
   /** Ham ağ: hazır bir THREE.BufferGeometry (position, normal, uv, index) ile mesh. Büyük, dokulu ve her karede
@@ -3389,6 +3442,7 @@ const api = {
    *  clearcoatNormalMap, normalScale, …} (THREE.Texture). Düzenleme kipi ve düzenleyiciler bu ağlarda çalışmaz;
    *  geometriyi değiştirince api.touch(obj) çağırın. Işın izleyici dokuları değil, temel rengi kullanır. */
   raw(geo, opt = {}) {
+    warnUnknown('raw', opt, MESH_KEYS);
     const mat = {}; for (const k of MAT_KEYS) if (opt[k] != null) mat[k] = opt[k];
     const o = createObject({ kind: 'mesh', name: uniqueName(opt.name || 'Ağ'), mesh: new PM.PolyMesh([], []), raw: geo, maps: opt.maps, smooth: true, mat, castShadow: opt.castShadow });
     // shaderHook(shader): deri gölgelendiricisine ek GLSL (skin malzemesiyle); shaderKey: program önbellek anahtarı
@@ -3408,12 +3462,51 @@ const api = {
     g.computeBoundingSphere(); g.computeBoundingBox();
     return api;
   },
+  /** Torna yüzeyi: profile [[r, z], …] Z çevresinde döner; sıra önemsiz, yüzler dışa bakar.
+   *  opt: segments, caps, flip, angle + mesh seçenekleri. İnce kabuk (abajur) için side: 'double' ya da
+   *  mods: [{type: 'solidify', thickness}]. */
+  lathe(profile, opt = {}) {
+    const { segments, caps, flip, angle, ...rest } = opt;
+    return api.meshFrom(PM.lathe(profile, { segments, caps, flip, angle }), { name: 'Torna', smooth: 40, ...rest });
+  },
+  /** Boru: points [[x,y,z], …] boyunca; radius sayı, dizi ya da t → r işlevi. opt: segments, closed, caps */
+  tube(points, radius = 0.005, opt = {}) {
+    const { segments, closed, caps, ...rest } = opt;
+    return api.meshFrom(PM.tube(points, radius, { segments, closed, caps }), { name: 'Boru', smooth: true, ...rest });
+  },
+  /** Helezon yay (Z ekseni boyunca, başlangıç noktasında): {radius, pitch, turns, wire (tel yarıçapı)} */
+  spring(opt = {}) {
+    const { radius, pitch, turns, wire = 0.0008, segments = 8, steps, ...rest } = opt;
+    return api.meshFrom(PM.tube(PM.helixPoints({ radius, pitch, turns, steps }), wire, { segments }), { name: 'Yay', smooth: true, ...rest });
+  },
+  /** Yuvarlatılmış kutu: size [x, y, z] metre (merkez nesne konumunda), round (yarıçap), segments (1 = pah) */
+  box(size, opt = {}) {
+    const { round = 0.003, segments = 3, ...rest } = opt;
+    return api.meshFrom(PM.roundedBox(size, round, segments), { name: 'Kutu', smooth: 35, ...rest });
+  },
+  /** İki nokta arasına oturtma: a → b doğrultusunda, uzunluk ve orta nokta. Döner {p, rot, length}: nesnenin
+   *  yerel +Z ekseni a→b'ye hizalanır (silindir, boru, kol için). */
+  between(a, b) {
+    const A = v3(a), B = v3(b), d = B.clone().sub(A), L = d.length();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.normalize());
+    const e = new THREE.Euler().setFromQuaternion(q);
+    return { p: A.add(B).multiplyScalar(0.5).toArray(), rot: [e.x / DEG, e.y / DEG, e.z / DEG], length: L };
+  },
+  /** Nesnenin (ve çocuklarının) dünya sınır kutusu: {min, max, size} — ölçü denetimi için */
+  bounds(obj) {
+    const o = obj ? findObj(obj) : null, box = new THREE.Box3();
+    if (o) { o.updateMatrixWorld(true); box.setFromObject(o); }
+    else for (const x of S.objects) if (x.userData.kind === 'mesh' && x.visible) { x.updateMatrixWorld(true); box.expandByObject(x); }
+    const sz = box.getSize(new THREE.Vector3());
+    return { min: box.min.toArray(), max: box.max.toArray(), size: sz.toArray() };
+  },
   /** Boş (görünmez) nesne: ebeveyn/pivot olarak kullanılır; çocukları normal görünür */
   empty(opt = {}) { return api.meshFrom(new PM.PolyMesh([], []), { name: 'Boş', castShadow: false, ...opt }); },
   /** Işık: point | sun | spot. power (W; güneşte doğrudan şiddet), color, angle, blend, shadow, target */
   light(type = 'point', opt = {}) {
     const L = { type };
-    for (const k of ['color', 'power', 'angle', 'blend', 'shadow', 'radius', 'sunAngle', 'shadowSize']) if (opt[k] != null) L[k] = opt[k];
+    for (const k of LIGHT_KEYS) if (opt[k] != null) L[k] = opt[k];
+    warnUnknown('light', opt, LIGHT_KEYS);
     if (L.power == null) L.power = type === 'sun' ? 3 : 1000;
     const o = createObject({ kind: 'light', name: uniqueName(opt.name || { point: 'Nokta Işık', sun: 'Güneş', spot: 'Spot Işık' }[type]), light: L });
     return applyCommon(o, opt);
@@ -3494,6 +3587,27 @@ const api = {
   /** Sinematik son işleme: motionBlur (alt kare), shutter, bloom, bloomThreshold, bloomRadius, exposure (EV),
    *  contrast, saturation, temperature, tint, lift, gain, vignette, grain, samples, enabled */
   post(opt = {}) { Object.assign(S.post, opt); return api; },
+  /** Hata ayıklama özeti (render.mjs --info): ışıkların gerçek dünya konumu/yönü/gücü ve küçük nesnelerin
+   *  (en büyük boyutu < 1,5 m) toplam sınır kutusu. */
+  info() {
+    const lines = [], P = new THREE.Vector3(), T = new THREE.Vector3(), f = v => v.toArray().map(x => x.toFixed(3)).join(', ');
+    for (const o of S.objects) {
+      if (o.userData.kind !== 'light') continue;
+      const L = o.userData.lightData, l = o.userData.light; o.updateMatrixWorld(true);
+      l.getWorldPosition(P);
+      let t = `ışık '${o.name}' (${L.type}, ${L.power} W): konum [${f(P)}]`;
+      if (l.target) { l.target.getWorldPosition(T); t += ` yön [${f(T.sub(P).normalize())}]`; }
+      if (L.type === 'spot') t += ` koni ${L.angle}° (tam açı), blend ${L.blend}, gölge ${L.shadow ? 'açık' : 'kapalı'}`;
+      lines.push(t);
+    }
+    const box = new THREE.Box3(), b = new THREE.Box3(), sz = new THREE.Vector3();
+    for (const o of S.objects) if (o.userData.kind === 'mesh' && o.visible) {
+      o.updateMatrixWorld(true); b.setFromObject(o); if (b.isEmpty()) continue;
+      if (b.getSize(sz).length() < 1.5 * 1.732 && Math.max(sz.x, sz.y, sz.z) < 1.5) box.union(b);
+    }
+    if (!box.isEmpty()) lines.push(`nesneler (< 1,5 m) sınır kutusu: min [${f(box.min)}] max [${f(box.max)}] boyut [${f(box.getSize(sz))}]`);
+    return lines.join('\n');
+  },
   /** Kamera alan derinliği: focus = mesafe (m) ya da takip edilecek nesne, fstop = açıklık */
   dof(cam, opt = {}) {
     const C = findObj(cam).userData.camData;
