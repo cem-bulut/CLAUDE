@@ -118,7 +118,7 @@ svg{display:block}
 .serbest button{background:var(--koyu);border-radius:4px;padding:0 .8rem;text-align:left;line-height:1.1;font-weight:600;white-space:nowrap}
 .serbest button small{display:block;font-size:.87rem;font-weight:500;color:var(--soluk)}
 .serbest [aria-pressed=true]{background:var(--ak);color:var(--koyu)}.serbest [aria-pressed=true] small{color:#37477f}
-.lejant{position:absolute;right:calc(.8rem + var(--sg));bottom:calc(4.6rem + var(--as));font-size:.87rem;color:var(--soluk);display:flex;gap:.9rem;pointer-events:none;line-height:1.2}
+.lejant{position:absolute;right:calc(.8rem + var(--sg));bottom:calc(4.6rem + var(--as));font-size:.87rem;color:var(--soluk);display:grid;grid-auto-flow:column;gap:.9rem;pointer-events:none;line-height:1.2}
 .lejant i{display:inline-block;width:.75rem;height:.75rem;margin-right:.4rem;vertical-align:-.06rem;border-radius:2px}
 .kartli .serbest,.kartli .lejant,.kartli .ust .sagduz{visibility:hidden}
 
@@ -327,6 +327,9 @@ textarea{width:100%;height:6.4rem;background:var(--gece);padding:.6rem;font-size
 #bildirim b{display:block;font:italic 900 1.5rem/1.05 var(--dar)}
 
 .sakin *,.sakin *:before,.sakin *:after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
+
+/* Dar yatay telefon (568 px): dörtlü düğmelerin yazısı sığsın */
+@media (orientation:landscape) and (max-width:620px){#e-ana .pano{width:calc(57% + var(--ss))}.dortlu{gap:.25rem}}
 
 /* Dikey kullanım */
 @media (orientation:portrait) and (max-width:700px){

@@ -29,17 +29,19 @@ const Kalite = (() => {
     return k;
   }
   let tavan = null;
-  const D = { ADLAR, K, tahmin, secim: 'oto', kademe: 2, sinir: 60, bilgi: '', hdrVar: true, degisti: null,
+  const D = { ADLAR, K, tahmin, secim: 'oto', kademe: 2, sinir: 60, bilgi: '', hdrVar: true, enCok: 4, degisti: null,
     get k() { return K[D.kademe]; },
     belirle(gl) {
-      if (gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); D.bilgi = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); D.hdrVar = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')); }
+      if (gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); D.bilgi = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); const iki = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext, yari = gl.getExtension('EXT_color_buffer_half_float');
+        D.hdrVar = iki ? !!(gl.getExtension('EXT_color_buffer_float') || yari) : !!(yari && gl.getExtension('OES_texture_half_float') && gl.getExtension('OES_texture_half_float_linear'));
+        D.enCok = !D.hdrVar ? 1 : iki ? 4 : 2; } // fiziksel malzemenin ortam haritası yarım kayan hedef, 3 ve 4 WebGL2 ister
       let c = {}; try { c = window.Kopru ? JSON.parse(window.Kopru.cihaz()) : {}; } catch (e) { c = {}; }
       const oto = tahmin(D.bilgi, c.ram || navigator.deviceMemory || 0, c.cekirdek || navigator.hardwareConcurrency || 0, matchMedia('(pointer:coarse)').matches);
       let duz = 0; try { duz = +localStorage.getItem('ralli-kalite-duzelt') || 0; } catch (e) { duz = 0; }
       // Android kabuğu çizim süreci çökünce sayfayı ?kurtarma ile açar: kademe kalıcı olarak bir düşer, elle seçim de tavanı aşamaz
       if (tavan === null && new URLSearchParams(location.search).has('kurtarma')) { duz = kis(oto + duz - 1, 0, 4) - oto; tavan = oto + duz; D.duzelt(duz); }
       const zorla = new URLSearchParams(location.search).get('kademe');
-      D.kademe = zorla !== null ? +zorla : D.secim === 'oto' ? kis(oto + duz, 0, 4) : D.secim; if (tavan !== null && zorla === null) D.kademe = Math.min(D.kademe, tavan); if (!D.hdrVar) D.kademe = Math.min(D.kademe, 2); D.oto = oto; return D.kademe;
+      D.kademe = zorla !== null ? +zorla : D.secim === 'oto' ? kis(oto + duz, 0, 4) : D.secim; if (tavan !== null && zorla === null) D.kademe = Math.min(D.kademe, tavan); D.kademe = Math.min(D.kademe, D.enCok); D.oto = oto; return D.kademe;
     },
     sec(v) { const e = D.kademe; D.secim = v === 'oto' ? 'oto' : kis(+v | 0, 0, 4); if (v === 'oto') D.duzelt(0); D.belirle(); if (e !== D.kademe && D.degisti) D.degisti(); },
     kareSiniri(n) { D.sinir = n; Ayarci.sifirla(); },
@@ -50,19 +52,19 @@ const Kalite = (() => {
   const Ayarci = D.ayarci = { satir: 0, ask: { ao: 0, sis: 0, ayna: 0, parla: 0, pcss: 0 }, kare: 60, zor: 0,
     sifirla() { this.t = []; this.iyi = 0; this.bekle = 40; this.engel = 0; this.engelSure = 12; },
     kur() { this.satir = 0; this.ask = { ao: 0, sis: 0, ayna: 0, parla: 0, pcss: 0 }; this.zor = 0; this.sifirla(); },
-    hedef(hz) { return 1000 / Math.min(D.sinir, hz || 60); },
+    hedef(hz) { return 1000 / (hz || Math.min(D.sinir, 60)); }, // hz: oyunun ulaşabileceği gerçek kare hızı
     olc(ms, hz) {
       if (ms > 250) { this.bekle = 20; return false; } if (this.bekle > 0) { this.bekle--; return false; }
       this.t.push(ms); if (this.t.length < 45) return false;
       const s = this.t.sort((a, b) => a - b), ort = s.reduce((a, b) => a + b, 0) / s.length, gec = s[Math.floor(s.length * .8)], h = this.hedef(hz); this.t = []; this.kare = 1000 / ort; this.engel = Math.max(0, this.engel - ort * .045);
-      const [en, az] = D.k.satir, bas = this.satir || en, a = this.ask, k = D.k;
+      const en = D.k.satir[0], akici = ort < 18.7, az = akici /* 60 karenin üstü için görüntü fazla feda edilmez */ ? Math.max(D.k.satir[1], Math.round(en * .75)) : D.k.satir[1], bas = this.satir || en, a = this.ask, k = D.k;
       if (ort > h * 1.12 || gec > h * 1.45) {
         if (this.iyi < 0) { this.engel = this.engelSure; this.engelSure = Math.min(240, this.engelSure * 2); } // yükseltme tutmadı: uzun süre deneme
         this.iyi = 0; this.bekle = 12;
         const y = bas * kis(Math.sqrt(h / ort), .72, .93);
         if (k.ao && !a.ao && bas < en * .86) { a.ao = 1; return true; } if (k.sis && !a.sis && bas < en * .8) { a.sis = 1; return true; } if (k.ayna && !a.ayna && bas < en * .74) { a.ayna = 1; return true; } if (k.pcss && !a.pcss && bas < en * .68) { a.pcss = 1; return true; } if (k.parla && !a.parla && bas < en * .62) { a.parla = 1; return true; }
         if (bas > az) { this.satir = Math.max(az, Math.round(y)); return true; }
-        if (++this.zor === 5 && D.secim === 'oto' && D.kademe > 0) { D.duzelt(D.kademe - 1 - D.oto); this.dusur = true; } // tabanda da yetişmiyor: sonraki pistte bir alt kademe
+        if (!akici && ++this.zor === 5 && D.secim === 'oto' && D.kademe > 0) { D.duzelt(D.kademe - 1 - D.oto); this.dusur = true; } // tabanda da yetişmiyor: sonraki pistte bir alt kademe
         return false;
       }
       this.iyi = Math.max(0, this.iyi) + ort * .045; this.zor = 0; // saniye

@@ -27,8 +27,9 @@ function* dunyaUret(T, il, ciz) {
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     }` });
-  const gok = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), gokMat); gok.frustumCulled = false; gok.renderOrder = -1; let ortam = null;
-  {
+  const gok = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), gokMat); gok.frustumCulled = false; gok.renderOrder = -1; let ortam = null, hazirGok = null, kupRt = null, ortRt = null;
+  const gokPisir = () => { // bağlam geri gelince yeniden çağrılır
+    gok.material = gokMat; gok.position.set(0, 0, 0);
     const es = new THREE.Scene(), tm = ciz.toneMapping; es.add(gok); ciz.toneMapping = THREE.NoToneMapping;
     if (pbr) {
       const p = new THREE.PMREMGenerator(ciz);
@@ -36,16 +37,16 @@ function* dunyaUret(T, il, ciz) {
         const Q = rastgele(12), g = kutu(1, 1, 1), m = [0xffb45e, 0xffd99a, 0xff7a4a, 0xbfd4ff, 0xff5a86].map(r => new THREE.MeshBasicMaterial({ color: new THREE.Color(r).multiplyScalar(9), fog: false }));
         for (let i = 0; i < 150; i++) { const a = Q() * 6.283, h = 60 + Q() * Q() * 420, q = new THREE.Mesh(g, m[Q() * 5 | 0]); q.position.set(Math.cos(a) * 1000, h, Math.sin(a) * 1000); q.scale.set(26, 26 + Q() * 60, 26); es.add(q); } atik.push(g, ...m);
       }
-      const rt = p.fromScene(es, 0, 1, 3000); sahne.environment = rt.texture; atik.push(rt); p.dispose();
+      if (ortRt) ortRt.dispose(); ortRt = p.fromScene(es, 0, 1, 3000); sahne.environment = ortRt.texture; p.dispose();
     }
     if (k.gokHazir) { // bulut gürültüsünü bir kez küp dokuya çiz: her karede hesaplanmasın
-      const rt = new THREE.WebGLCubeRenderTarget(Kalite.kademe ? 512 : 256, { type: Kalite.hdrVar ? THREE.HalfFloatType : THREE.UnsignedByteType }), kk = new THREE.CubeCamera(1, 4000, rt), t2 = new THREE.Scene(); t2.add(gok); kk.update(ciz, t2); ortam = rt.texture; atik.push(rt);
-      gok.material = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { k: { value: ortam } }, vertexShader: 'varying vec3 y;void main(){y=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-        fragmentShader: 'varying vec3 y;uniform samplerCube k;void main(){gl_FragColor=vec4(textureCube(k,vec3(-y.x,y.y,y.z)).rgb,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }); atik.push(gokMat);
+      const rt = kupRt = kupRt || new THREE.WebGLCubeRenderTarget(Kalite.kademe ? 512 : 256, { type: Kalite.hdrVar ? THREE.HalfFloatType : THREE.UnsignedByteType }), kk = new THREE.CubeCamera(1, 4000, rt), t2 = new THREE.Scene(); t2.add(gok); kk.update(ciz, t2); ortam = rt.texture;
+      gok.material = hazirGok = hazirGok || new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { k: { value: ortam } }, vertexShader: 'varying vec3 y;void main(){y=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader: 'varying vec3 y;uniform samplerCube k;void main(){gl_FragColor=vec4(textureCube(k,vec3(-y.x,y.y,y.z)).rgb,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
     }
-    ciz.toneMapping = tm;
-  }
-  sahne.add(gok); canli.push((t, kam) => { gok.position.copy(kam.position); gokMat.uniforms.t.value = t; });
+    ciz.toneMapping = tm; sahne.add(gok);
+  };
+  gokPisir(); canli.push((t, kam) => { gok.position.copy(kam.position); gokMat.uniforms.t.value = t; });
   sahne.add(new THREE.HemisphereLight(S.hemi[0], S.hemi[1], S.hemi[2] * (pbr ? 1 : 1.75)));
   const ax = Math.min(...T.x), bx = Math.max(...T.x), az = Math.min(...T.z), bz = Math.max(...T.z), orx = (ax + bx) / 2, orz = (az + bz) / 2, yar = 640;
   const gunes = gunesKur(sahne, S, gyon, orx, orz, k), kapsar = serpmeKur(sahne, orx - yar, orz - yar, yar * 2, k.golge ? GOLGE.yakin * 1.2 : 12);
@@ -199,10 +200,10 @@ function* dunyaUret(T, il, ciz) {
   yield .93;
   gunes.uzakCiz(ciz); aynasiz.push(yol); if (!su) { KOSTIK.gGol.value.y = KOSTIK.gGec.value.y = -999; }
   const sisYer = k.sis ? sisZemini(T, zemin, deniz === null ? -1e3 : deniz) : null, hava = S.yagis ? havaKur(S.yagis, k.yagis, gece) : null; if (hava) sahne.add(hava.M);
-  return { su, sisYer, lambalar, aynasiz, sahne, gunes, gyon, S, gece, ortam, gorus, hava, simge, kapsar, zemin, islak,
+  return { tazele() { gokPisir(); kapsar.hepsi(); gunes.uzakCiz(ciz); }, su, sisYer, lambalar, aynasiz, sahne, gunes, gyon, S, gece, ortam, gorus, hava, simge, kapsar, zemin, islak,
     guncelle(t, kam, olc) { for (let i = 0; i < canli.length; i++) canli[i](t, kam); kapsar.guncelle(kam, gorus); if (hava) hava.guncelle(t, kam, olc); },
     yokEt() { const g = new Set(), m = new Set(); sahne.traverse(q => { if (q.geometry && !q.geometry.kalici) g.add(q.geometry); if (q.material) [].concat(q.material).forEach(a => m.add(a)); if (q.isInstancedMesh) q.dispose(); });
-      g.forEach(q => q.dispose()); m.forEach(q => { for (const a of ['map', 'emissiveMap', '_nm', '_rm']) if (q[a] && !q[a].kalici) q[a].dispose(); q.dispose(); }); atik.forEach(q => q.dispose()); if (sisYer) sisYer.doku.dispose(); gunes.sil(); sahne.clear(); } };
+      g.forEach(q => q.dispose()); m.forEach(q => { for (const a of ['map', 'emissiveMap', '_nm', '_rm']) if (q[a] && !q[a].kalici) q[a].dispose(); q.dispose(); }); atik.forEach(q => q.dispose()); for (const q of [ortRt, kupRt, gokMat]) if (q) q.dispose(); if (sisYer) sisYer.doku.dispose(); gunes.sil(); sahne.clear(); } };
 }
 
 // En yakın pist noktası: kaba ızgaranın her hücresi yalnız aday noktaları tutar (sonuç kesin). Dönen: [uzaklık, dizin]

@@ -17,13 +17,13 @@ const pist = { x: [], z: [], n: 0 };
 /* ---------- Çizici ---------- */
 function ciziciKur() {
   if (ciz) { dunyaBirak(); efekt.yokEt(); ortulme.birak(); ciz.dispose(); ciz.forceContextLoss(); const y = tuvalE.cloneNode(false); tuvalE.replaceWith(y); tuvalE = y; }
-  if (!ciz) { const t = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'); if (!t) throw new Error('WebGL yok'); Kalite.belirle(t); const e = t.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); }
+  tazeGerek = false; if (!ciz) { const t = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'); if (!t) throw new Error('WebGL yok'); Kalite.belirle(t); const e = t.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); }
   const k = Kalite.k; ciz = new THREE.WebGLRenderer({ canvas: tuvalE, antialias: !!k.kenar, powerPreference: 'high-performance', stencil: false, alpha: false });
   ciz.shadowMap.enabled = !!k.golge; ciz.shadowMap.type = THREE.PCFShadowMap; ciz.toneMapping = THREE.ACESFilmicToneMapping; ciz.info.autoReset = false;
   kabartmaAcik = !!k.kabartma; puruzAcik = !!k.puruz; aoAcik = !!k.kabartma; sssAcik = !!k.sss; konturAcik = !!k.kontur; kostikAcik = !!k.kostik;
   kam = new THREE.PerspectiveCamera(62, 1, .3, 3200); efekt = efektKur(k.parca); ortulme = ortulmeKur(ciz); kostikler = k.kostik ? kostikKur() : null; ayna = aynaKur(ciz);
   tuvalE.addEventListener('webglcontextlost', e => { e.preventDefault(); if (e.target !== tuvalE) return; kayip = true; if (durum === 'yaris') duraklat(true); });
-  tuvalE.addEventListener('webglcontextrestored', e => { if (e.target !== tuvalE) return; kayip = false; yenidenKur(); });
+  tuvalE.addEventListener('webglcontextrestored', e => { if (e.target !== tuvalE) return; kayip = false; tazeGerek = true; kareS = 0; yenidenKur(); });
   Kalite.ayarci.kur(); sesle('hafif', Kalite.kademe < 2); boyut();
 }
 function boyut() {
@@ -32,7 +32,9 @@ function boyut() {
 }
 function kaydirUygula() { const W = innerWidth, H = innerHeight; if (durum !== 'vitrin' || !kayX && !kayY) kam.clearViewOffset(); else kam.setViewOffset(W, H, -kayX * W, -kayY * H, W, H); kam.updateProjectionMatrix(); }
 // Kademe değişti ya da bağlam geri geldi: aynı yeri yeniden kur. Yarış sürerken kademe değişikliği sonraki yüklemede uygulanır.
-let kademeKirli = false;
+let kademeKirli = false, tazeGerek = false;
+// Bağlam geri gelince three köşeleri ve dokuları yeniden yükler; hedefe çizilmiş gök, ortam ve uzak gölge burada yeniden çizilir
+function tazele() { tazeGerek = false; const l = hayM ? [...A, { m: hayM }] : A, v = l.map(c => c.m.g.visible); l.forEach(c => { c.m.g.visible = false; }); dunya.tazele(); l.forEach((c, i) => { c.m.g.visible = v[i]; }); dunya.guncelle(zaman, kam, innerHeight * ciz.getPixelRatio()); }
 function yenidenKur() { if (durum === 'yaris' || durum === 'sayim') { kademeKirli = true; if (kayip === false && !dunyaSaglam()) { duraklat(false); return basla(istek); } return; } kademeKirli = true; const i = istek; if (!i) return; return i.mod ? null : vitrin(i); }
 const dunyaSaglam = () => dunya && !ciz.getContext().isContextLost();
 Kalite.degisti = () => { yenidenKur(); };
@@ -41,10 +43,11 @@ Kalite.degisti = () => { yenidenKur(); };
 const _pist = {};
 function pistAl(i) { if (!_pist[i.id]) _pist[i.id] = pistKur({ id: i.id, ad: i.ad, k: PISTVERI[i.id], w: i.w, tur: i.tur, dere: i.dere }); return _pist[i.id]; }
 function araclariSil() { for (const c of [...A, ...elenen]) c.m.sil(); A = []; elenen = []; if (hayM) { hayM.sil(); hayM = null; } }
-function dunyaBirak() { araclariSil(); if (dunya) { dunya.sahne.remove(efekt.nokta, efekt.izler); if (dunya.farl) dunya.farl.dispose(); dunya.yokEt(); dunya = null; dunyaAnahtar = ''; } }
+function dunyaBirak() { araclariSil(); ben = null; if (dunya) { dunya.sahne.remove(efekt.nokta, efekt.izler); if (dunya.farl) dunya.farl.dispose(); dunya.yokEt(); dunya = null; dunyaAnahtar = ''; } }
 const nefes = () => new Promise(r => setTimeout(r, 0));
 async function yukle(plaka) {
   const no = ++yukNo, i = ilBul(plaka); while (yukluyor) await new Promise(r => setTimeout(r, 15)); if (no !== yukNo) return false;
+  if (Kalite.ayarci.dusur) { Kalite.ayarci.dusur = false; const e = Kalite.kademe; Kalite.belirle(); if (e !== Kalite.kademe) kademeKirli = true; } // denetçi kademeyi düşürdü
   const anahtar = plaka + '/' + Kalite.kademe; if (dunya && anahtar === dunyaAnahtar && !kademeKirli) return true;
   yukluyor = 1; let tamam = false;
   try {
@@ -60,9 +63,12 @@ async function yukle(plaka) {
   return tamam && no === yukNo;
 }
 // Bütün gölgelendiricileri ve dokuları yarış başlamadan yükle: ilk karelerde takılma olmasın
+// yukluyor açık kalır: bu sırada döngü araçları yürütmesin, yeni yükleme dünyayı altından çekmesin
 async function isit() {
+  yukluyor = 1; try {
   for (const c of A) c.m.alev.visible = true; const e = kam.far; dunya.guncelle(zaman, kam, 600); ciz.compile(dunya.sahne, kam); await nefes(); bildir('yukleme', { oran: .97, yazi: il.ad });
   dunya.kapsar.hepsi(); sahneCiz(); await nefes(); kam.far = e; for (const c of A) c.m.alev.visible = false; bildir('yukleme', { oran: 1, yazi: il.ad });
+  } finally { yukluyor = 0; }
 }
 function aracEkle(c, id, renk, no, ayr) { c.m = aracModeli(id, renk, no, { ayr, ortam: dunya.ortam, golge: !!Kalite.k.golge }); c.gy = c.y; dunya.sahne.add(c.m.g); }
 const fizik = (id, sv) => { const f = Garaj.fizik(id, sv || {}); return { vmax: f.vmax, ivme: f.ivme, tutus: f.tutus, nitroK: f.nitro }; };
@@ -70,12 +76,12 @@ const cssRenk = r => typeof r === 'number' ? '#' + r.toString(16).padStart(6, '0
 
 async function vitrin(o) {
   const eski = istek; istek = { arac: Garaj.ARACLAR[0].id, renk: Garaj.ARACLAR[0].renkler[0], ...o }; delete istek.mod; const p = o.plaka || (dunya && il ? il.plaka : eski && eski.plaka) || 50; istek.plaka = p; Girdi.etkin(false);
-  if (!await yukle(p)) return false;
+  if (!await yukle(p)) return false; const no = yukNo;
   araclariSil(); efekt.sil(); const c = ben = aracYap(T, T.L - 6, 0, { ad: 'Sen', ben: true, renk: cssRenk(istek.renk) }); A = [c]; aracEkle(c, istek.arac, istek.renk, istek.no || '34', Kalite.k.ben);
-  dura = false; const yeni = durum !== 'vitrin'; durum = 'vitrin'; camIlk = yeni; kaydirUygula(); gosterge.durum = durum; if (!dunya.isindi) { gorsel(.01); kamera(.01); await isit(); dunya.isindi = true; } sonT = 0; return true;
+  dura = false; const yeni = durum !== 'vitrin'; durum = 'vitrin'; camIlk = yeni; kaydirUygula(); gosterge.durum = durum; if (!dunya.isindi) { gorsel(.01); kamera(.01); await isit(); dunya.isindi = true; if (no !== yukNo) return false; } sonT = 0; return true;
 }
 async function basla(o) { uykuda = false;
-  istek = { mod: 'yaris', zorluk: 1, arac: Garaj.ARACLAR[0].id, renk: Garaj.ARACLAR[0].renkler[0], no: '34', ...o }; const ilk = !dunya || il.plaka !== istek.plaka; durum = durum === 'vitrin' ? 'vitrin' : 'yukleme'; if (!await yukle(istek.plaka)) return false;
+  istek = { mod: 'yaris', zorluk: 1, arac: Garaj.ARACLAR[0].id, renk: Garaj.ARACLAR[0].renkler[0], no: '34', ...o }; const ilk = !dunya || il.plaka !== istek.plaka; durum = durum === 'vitrin' ? 'vitrin' : 'yukleme'; if (!await yukle(istek.plaka)) return false; const no = yukNo;
   const m = istek.mod, tek = m === 'zaman' || m === 'drift', n = tek ? 1 : 6, f = fizik(istek.arac, istek.seviyeler), R = rastgele(istek.plaka * 13 + istek.zorluk + (Date.now() / 6e4 | 0)); araclariSil(); efekt.sil();
   const adlar = [...RAKIPLER].sort(() => R() - .5), rkl = RENKLER.filter(r => r !== istek.renk), siniflar = il.zorluk < 3 ? 'CB' : il.zorluk < 5 ? 'BA' : 'AS', uygun = Garaj.ARACLAR.filter(a => siniflar.includes(a.sinif)), rakipler = uygun.length ? uygun : Garaj.ARACLAR;
   for (let i = 0; i < n; i++) {
@@ -86,7 +92,7 @@ async function basla(o) { uykuda = false;
   const kn = Garaj.ARACLAR.find(a => a.id === istek.arac); sesle('aracAyar', { tip: kn && kn.ses || 'kucuk' }); sesle('hava', dunya.S.yagis === 'yagmur' ? 'yagmur' : dunya.S.yagis === 'kar' ? 'ruzgar' : 'acik'); sesle('bolge', il.bolge); sesle('yogunluk', .4);
   sure = enTur = turBas = sarsinti = tersSure = eskiSira = izle = elemeNo = carpma = enHiz = nitroSure = 0; drift = { banka: 0, anlik: 0, carpan: 1, bos: 0 }; kalan = m === 'drift' ? DRIFT_SURE : 0; camIlk = true; dura = false;
   kayit = m === 'zaman' ? [] : null; enKayit = null; hayalet = m === 'zaman' && istek.hayalet && istek.hayalet.length > 20 ? istek.hayalet : null; hayaletKur(); sirala();
-  if (!dunya.isindi) { durum = 'sayim'; gorsel(.01); kamera(.01); await isit(); dunya.isindi = true; }
+  if (!dunya.isindi) { durum = 'sayim'; geri = 9; gorsel(.01); kamera(.01); await isit(); dunya.isindi = true; if (no !== yukNo) return false; }
   tanitim = ilk && dunya.simge && !azHareket && !oto ? 2.6 : 0; geri = 3.6 + tanitim; durum = 'sayim'; kaydirUygula(); camIlk = true; Kalite.ayarci.sifirla(); sesle('bas'); sesle('muzikAyar', true); Girdi.etkin(true); gosterge.durum = durum; gostergeYaz(); sonT = 0; return true;
 }
 function hayaletKur() { if (hayM) { hayM.sil(); hayM = null; } if (hayalet) { hayM = aracModeli(istek.arac, 0xcfe4ff, null, { ayr: 0, ortam: dunya.ortam, golge: false, hayalet: true }); hayM.g.visible = false; dunya.sahne.add(hayM.g); } }
@@ -102,7 +108,8 @@ function hedefler(plaka, mod, zorluk) {
 }
 
 /* ---------- Benzetim ---------- */
-function sirala() { const s = [...A].sort((a, b) => a.bitis && b.bitis ? a.bitis - b.bitis : a.bitis ? -1 : b.bitis ? 1 : b.toplam - a.toplam); for (let i = 0; i < s.length; i++) s[i].sira = i + 1; return s; }
+const _sira = [], siraKars = (a, b) => a.bitis && b.bitis ? a.bitis - b.bitis : a.bitis ? -1 : b.bitis ? 1 : b.toplam - a.toplam;
+function sirala() { const s = _sira; s.length = 0; for (const c of A) s.push(c); s.sort(siraKars); for (let i = 0; i < s.length; i++) s[i].sira = i + 1; return s; }
 function adim(dt) {
   if (durum === 'sayim') { const o = Math.ceil(geri); geri -= dt; const s = Math.ceil(geri); if (s !== o && s <= 3 && s >= 0) { sesle('bip', s <= 0); bildir('sayim', { n: Math.max(0, s) }); } if (geri <= 0) durum = 'yaris'; return; }
   if (durum === 'vitrin') return;
@@ -147,7 +154,7 @@ function bitir() {
   bildir('bitti', { plaka: il.plaka, mod: m, zorluk: istek.zorluk, sira, sure: ben.bitis || sure, enTur, carpma, driftPuan: puan, enHiz: enHiz * 3.6, nitroSure, temiz: carpma === 0, siralama: l, hayalet: enKayit });
 }
 function yolaDon() { if (durum !== 'yaris' || !ben) return; const c = ben; c.x = T.x[c.i]; c.z = T.z[c.i]; c.h = c.yon = Math.atan2(T.tx[c.i], T.tz[c.i]); c.sp = 8; c.drift = 0; c.takili = 0; yerBul(T, c); camIlk = true; }
-function duraklat(a) { if (durum !== 'yaris' && durum !== 'sayim' || dura === a) return; dura = a; Girdi.birak(); Girdi.etkin(!a); sesle('muzikAyar', !a); gosterge.dura = a; sonT = 0; bildir('duraklat', { acik: a }); }
+function duraklat(a) { if (yukluyor || durum !== 'yaris' && durum !== 'sayim' || dura === a) return; dura = a; Girdi.birak(); Girdi.etkin(!a); sesle('muzikAyar', !a); gosterge.dura = a; sonT = 0; bildir('duraklat', { acik: a }); }
 
 /* ---------- Görsel güncelleme ---------- */
 const rk = n => (Math.random() - .5) * n;
@@ -227,16 +234,18 @@ const sisIslev = U => sisGuncelle(U, dunya, kam, zaman, A);
 let uykuda = false, sonT = 0, hzO = [], kareS = 0;
 function dongu(t) {
   requestAnimationFrame(dongu); if (!dunya || yukluyor || uykuda || kayip || !ben || durum === 'bos' || durum === 'yukleme') { sonT = 0; return; }
-  if (sonT) { const h = t - sonH; if (h > 3 && h < 40) { hzO.push(h); if (hzO.length > 60) { hzO.sort((a, b) => a - b); hz = Math.max(hz, Math.min(144, Math.round(1000 / hzO[20]))); hzO = []; } } } sonH = t;
-  const sn = durum === 'vitrin' ? Math.min(60, Kalite.sinir) : Kalite.sinir; if (sonT && t - sonT < 1000 / sn - 2.2) return; // kare sınırı
+  if (sonT) { const h = t - sonH; if (h > 3 && h < 40) { hzO.push(h); if (hzO.length > 60) { hzO.sort((a, b) => a - b); hz = Math.max(dura || durum === 'vitrin' ? 60 : hz, Math.round(1000 / hzO[20])); hzO.length = 0; } } } sonH = t;
+  const sn = durum === 'vitrin' ? Math.min(60, Kalite.sinir) : Kalite.sinir; if (sonT && t - sonT < (kareBolen(sn) - .4) * 1000 / hz) return; // kare sınırı
   const ham = sonT ? (t - sonT) / 1000 : .016; sonT = t; const dt = Math.min(.05, ham);
-  if (dura) { if (!kareS++) sahneCiz(); return; } kareS = 0;
+  if (tazeGerek) tazele(); if (dura) { if (!kareS++) sahneCiz(); return; } kareS = 0;
   zaman += dt; const n = Math.ceil(dt * 91); for (let i = 0; i < n; i++) adim(dt / n);
-  if (Kalite.ayarci.olc(ham * 1000, hz)) { boyut(); dunya.gunes.golgeKur(Kalite.k.pcss && !Kalite.ayarci.ask.pcss); }
+  if (Kalite.ayarci.olc(ham * 1000, etkinHz(sn))) { boyut(); dunya.gunes.golgeKur(Kalite.k.pcss && !Kalite.ayarci.ask.pcss); }
   gorsel(dt); kamera(dt); dunya.guncelle(zaman, kam, innerHeight * ciz.getPixelRatio()); if (durum !== 'vitrin') gostergeYaz(); gosterge.kare = Kalite.ayarci.kare;
   const c = ben, ya = durum === 'yaris' || durum === 'sayim'; Ses.motor(c.sp, durum === 'sayim' ? 0 : !c.fren, Math.abs(c.kayma) > .2 && !c.disari ? Math.abs(c.kayma) * .5 : 0, c.nos || c.itis > 0, ya); Ses.muzik(); if (ya) { const z = !c.disari ? 'asfalt' : dunya.S.kar ? 'kar' : 'toprak'; if (z !== zeminS) sesle('zemin', zeminS = z); } if (ya && A.length > 1 && Ses.rakip) rakipSes();
   ciz.info.reset(); sahneCiz();
 }
+// Sınırlayıcı ekran karelerini tam sayı atlar; sınıra en yakın bölen seçilir: 60 sınırı 90 Hz'de 90, 120 Hz'de 60, 144 Hz'de 72 verir
+const kareBolen = sn => Math.max(1, Math.ceil(hz / sn - .51)), etkinHz = sn => hz / kareBolen(sn);
 let sonH = 0, zeminS = '';
 function rakipSes() { let en = 1e9, r = null; for (const c of A) if (!c.ben) { const u = (c.x - ben.x) ** 2 + (c.z - ben.z) ** 2; if (u < en) { en = u; r = c; } } if (r) { const dx = r.x - ben.x, dz = r.z - ben.z, u = Math.sqrt(en) || 1; Ses.rakip(u, -(dx * Math.cos(camYon) - dz * Math.sin(camYon)) / u, r.sp - ben.sp); } }
 
@@ -248,7 +257,7 @@ document.addEventListener('visibilitychange', () => document.hidden ? arka() : o
 try { if (window.Kopru) hz = Math.max(60, JSON.parse(window.Kopru.cihaz()).hz || 60); } catch (e) { hz = 60; }
 const O = { gosterge, uyu(v) { uykuda = !!v; if (!v) { kareS = 0; Kalite.ayarci.sifirla(); } }, // tuvalin görünmediği ekranlarda çizimi durdurur
    pist, basla, vitrin, duraklat, yolaDon, hedefler, dinle(ad, f) { (dinleyen[ad] = dinleyen[ad] || []).push(f); },
-  kaydir(x, y) { kayX = x; kayY = y; if (kam) kaydirUygula(); }, birak() { if (durum === 'bos') return; durum = 'bitti'; dura = false; Girdi.etkin(false); sesle('muzikAyar', false); gosterge.durum = durum; istek = { ...istek, mod: undefined }; },
+  kaydir(x, y) { kayX = x; kayY = y; if (kam) kaydirUygula(); }, birak() { if (durum === 'bos') return; yukNo++; durum = 'bitti'; dura = false; Girdi.etkin(false); sesle('muzikAyar', false); gosterge.durum = durum; istek = { ...istek, mod: undefined }; },
   kamera() { kamNo = (kamNo + 1) % 3; camIlk = true; return kamNo; }, kameraSec(n) { kamNo = n; camIlk = true; }, azHareket(v) { azHareket = v; }, pistAl: p => pistAl(ilBul(p)), get hz() { return hz; } };
 ciziciKur(); requestAnimationFrame(dongu);
 if (oto) window.__o = { get ben() { return ben; }, get A() { return A; }, get durum() { return durum; }, get dunya() { return dunya; }, get ciz() { return ciz; }, get T() { return T; }, adim, gorsel, kamera, sahneCiz, kam, boyut, bilgi: () => ciz.info.render, bellek: () => ciz.info.memory,

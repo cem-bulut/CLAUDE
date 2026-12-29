@@ -112,6 +112,8 @@ Kalite düzeltmesi `localStorage['ralli-kalite-duzelt']` içindedir (cihaza öze
 - **Kademe** (`kalite.js`): 0-1 Lambert, 2 fiziksel malzeme, 3 HDR + parlama + uzak gölge, 4 hepsi (SSAO, hacimsel sis, düzlemsel yansıma, PCSS).
   `Kalite.tahmin()` ekran kartı adından başlangıç kademesini seçer; bilinmeyen kart orta-alt sayılır. Yarışta `Kalite.ayarci` yalnız
   çözünürlüğü ve ekran geçişlerini oynatır; tabanda da yetişmezse kademe kalıcı olarak bir düşer ve sonraki pistte geçerli olur.
+  Kare sınırı ekran hızının tam bölenlerine oturur (`kareBolen`, oyun.js): 60 sınırı 90 Hz ekranda 90, 120 Hz'de 60 verir; 60 kareyi tutan cihaz kademe düşürmez.
+  WebGL1'de üst sınır kademe 2, yarım kayan hedef yoksa 1'dir.
   Android kabuğu çizim süreci çökünce sayfayı `?kurtarma` ile açar, kademe yine bir düşer.
 - **Tema** (`temalar.js`): vakit + biyom + hava birleşir; ile özel fark `TEMA_OZEL[id]` içine yazılır.
 - **Dünya** (`dunya.js`): `dunyaUret` bir üreteçtir, her `yield` yükleme çubuğunu ilerletir ve kareyi bırakır. Dekor örneklenir ve hücre hücre elenir (`serpme.js`).

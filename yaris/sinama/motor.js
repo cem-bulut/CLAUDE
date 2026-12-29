@@ -14,6 +14,13 @@ yukle(['iller', 'gurultu', 'geo', 'kalite', 'dekorlar', 'simgeler1', 'simgeler2'
   Kalite.kademe = 3; Kalite.oto = 3; A.kur(); assert.equal(sur(() => 16.6, 60), 0); assert.equal(A.satir, 0);
   A.kur(); const yuk = s => 6 + 18 * (s / 1080) ** 2, d = sur(yuk, 120); assert(yuk(A.satir) < 19, 'yetişemedi ' + A.satir); assert(d < 30, 'salınım ' + d);
   A.kur(); sur(() => 60, 60); assert.equal(A.satir, Kalite.k.satir[1]); assert.equal(+depo['ralli-kalite-duzelt'], -1);
+  // ekran hızı ve kare sınırı birleşimleri: yetişen cihaz tam çözünürlükte kalır; 90 Hz'e yetişemeyen ama 60'ı tutan cihaz kademe düşürmez
+  const kareBolen = (hz, s) => dene(hz).kareBolen(s), etkinHz = (hz, s) => dene(hz).etkinHz(s);
+  function dene(hz) { return new Function('hz', fs.readFileSync(yol + '/oyun.js', 'utf8').match(/const kareBolen[^;]*;/)[0] + 'return { kareBolen, etkinHz };')(hz); }
+  for (const [hz, s, fps] of [[60, 60, 60], [90, 60, 90], [120, 60, 60], [144, 60, 72], [120, 90, 120], [90, 90, 90], [120, 120, 120], [90, 30, 30], [60, 30, 30], [60, 120, 60]]) {
+    assert.equal(Math.round(etkinHz(hz, s)), fps, hz + '/' + s); depo['ralli-kalite-duzelt'] = 0; Kalite.sinir = s; A.kur(); let t = 0, son = 0; const b = kareBolen(hz, s), h = 1000 / hz; for (let i = 1; i < hz * 40; i++) { t = i * h; if (son && t - son < (b - .4) * h) continue; if (son) A.olc(t - son, etkinHz(hz, s)); son = t; } assert.equal(A.satir, 0, hz + '/' + s); assert.equal(+depo['ralli-kalite-duzelt'], 0);
+  }
+  Kalite.sinir = 60; A.kur(); for (let i = 0; i < 6000; i++) A.olc(16, 90); assert(A.satir >= Kalite.k.satir[0] * .74); assert.equal(+depo['ralli-kalite-duzelt'], 0);
   depo['ralli-kalite-duzelt'] = 0; location.search = '?kurtarma'; const once = Kalite.tahmin('', navigator.deviceMemory || 0, navigator.hardwareConcurrency || 0, true); Kalite.belirle(); assert.equal(Kalite.kademe, Math.max(0, once - 1)); Kalite.belirle(); assert.equal(Kalite.kademe, Math.max(0, once - 1), 'iki kez düştü');
 }
 const S = { ...SIMGELER1, ...SIMGELER2 }; for (const i of ILLER) { assert(S[i.id], 'simge yok: ' + i.id); assert(DEKORLAR[i.biyom], 'dekor yok: ' + i.biyom); }

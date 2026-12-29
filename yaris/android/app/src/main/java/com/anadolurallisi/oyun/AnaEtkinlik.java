@@ -51,7 +51,9 @@ public final class AnaEtkinlik extends ComponentActivity {
     /** Kayıt (localStorage) bu kökene bağlıdır: değiştirilirse bütün oyuncular ilerlemesini yitirir. */
     private static final String KOKEN = WebViewAssetLoader.DEFAULT_DOMAIN;
     private static final String SAYFA = "https://" + KOKEN + "/oyun/index.html";
-    private static final String WEBVIEW_PAKETI = "com.google.android.webview";
+    /** Android 7, 8 ve 9'da sistem WebView'unu Chrome sağlar. */
+    private static final String WEBVIEW_PAKETI =
+            Build.VERSION.SDK_INT < 29 ? "com.android.chrome" : "com.google.android.webview";
     private static final long EN_UZUN_ACILIS_MS = 4000;
     private static final long YANIT_BEKLEME_MS = 400;
 
@@ -267,7 +269,9 @@ public final class AnaEtkinlik extends ComponentActivity {
         public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail ayrinti) {
             if (v != web) return true;
             webKapat();
-            kurtarma = true;
+            // Arka planda bellek için kapatılması çökme değildir; kaliteyi düşürmesin, sayaca girmesin.
+            kurtarma = onde || (Build.VERSION.SDK_INT >= 26 && ayrinti.didCrash());
+            if (!kurtarma) return true;
             if (cokmeler.yenidenAcilsinMi(SystemClock.elapsedRealtime())) {
                 // Arka planda bellek için kapatıldıysa yeniden yüklemek için dönüşü bekle.
                 if (onde) oyunuAc();

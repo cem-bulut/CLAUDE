@@ -187,7 +187,7 @@ const Kariyer = (() => {
       if (mod === 'drift' && r.driftPuan > (m.p || 0)) { if (m.p) rekor.push('drift'); m.p = Math.round(r.driftPuan); }
       if (mod === 'drift' && yildiz === 3 && (m.y || 0) < 3) st.drift3++; if (yildiz > (m.y || 0)) m.y = yildiz;
       const yeniYildiz = Math.max(0, yildiz - eskiY); if (yeniYildiz) { e.y = yildiz; ekle(yeniYildiz > 1 ? `${yeniYildiz} yeni yıldız` : 'Yeni yıldız', yeniYildiz * DENGE.yildiz); }
-      let gun = null; if (gunluk && yildiz > 0) { gun = gunlukTamamla(); if (gun) ekle(`Günlük yarış, ${gun.seri}. gün`, gun.odul); }
+      let gun = null; if (gunluk && yildiz > 0) { gun = gunlukTamamla(gunluk); if (gun) ekle(`Günlük yarış, ${gun.seri}. gün`, gun.odul); }
       const acilan = bolgeAc(); ekle(acilan.length > 1 ? 'Yeni bölgeler' : 'Yeni bölge', acilan.length * DENGE.bolge);
       const para = kalem.reduce((n, q) => n + q.miktar, 0); k.para += para; st.kazanilan += para;
       if (mod === 'zaman' && r.hayalet && t > 0 && m.t === t) hayaletYaz(p, r.hayalet, t);
@@ -209,12 +209,14 @@ const Kariyer = (() => {
     function renkSec(id, r) { if (!k.araclar[id]) return false; k.araclar[id].renk = r; kaydet(); return true; }
 
     /* ---------- Günlük yarış ---------- */
-    function gunluk() {
-      const gun = gunAdi(saat()), h = ozet('ralli ' + gun), i = iller.length ? iller[h % iller.length] : { plaka: 1 }, dun = k.gunluk.gun === oncekiGun(gun), yapildi = k.gunluk.gun >= gun;
+    function gunluk(gun = gunAdi(saat())) {
+      const h = ozet('ralli ' + gun), i = iller.length ? iller[h % iller.length] : { plaka: 1 }, dun = k.gunluk.gun === oncekiGun(gun), ileri = Date.parse(k.gunluk.gun) - Date.parse(gun) > 30 * 864e5, // saat yanlışlıkla çok ileri gittiyse günlük yarış yıllarca kapalı kalmasın
+        yapildi = k.gunluk.gun >= gun && !ileri;
       const seri = yapildi ? k.gunluk.seri : dun ? k.gunluk.seri : 0;
       return { gun, plaka: i.plaka, mod: ['yaris', 'yaris', 'eleme', 'zaman', 'drift'][(h >>> 8) % 5], zorluk: 1, seri, yapildi, odul: DENGE.gunluk + DENGE.seri * Math.min(DENGE.enSeri, seri + (yapildi ? 0 : 1)) - DENGE.seri };
     }
-    function gunlukTamamla() { const g = gunluk(); if (g.yapildi) return null; k.gunluk = { gun: g.gun, seri: g.seri + 1, enSeri: Math.max(k.gunluk.enSeri, g.seri + 1) }; k.ist.gunluk++; return { seri: g.seri + 1, odul: g.odul }; }
+    // bas: yarışın başladığı gün. Gece yarısını aşan yarış başladığı güne yazılır, seri kopmaz
+    function gunlukTamamla(bas) { const bugun = gunAdi(saat()), g = gunluk(bas === oncekiGun(bugun) ? bas : bugun); if (g.yapildi) return null; k.gunluk = { gun: g.gun, seri: g.seri + 1, enSeri: Math.max(k.gunluk.enSeri, g.seri + 1) }; k.ist.gunluk++; return { seri: g.seri + 1, odul: g.odul }; }
 
     /* ---------- Hayalet ---------- */
     const enEski = () => { let e = null; for (const p in hy) if (!e || (hy[p].z || 0) < (hy[e].z || 0)) e = p; return e; };
@@ -228,7 +230,7 @@ const Kariyer = (() => {
     function disaAktar() { const g = kodla(JSON.stringify(k)); return `RALLI-${ozet(g).toString(36)}-${g}`; }
     function iceAktar(m) {
       const e = /^RALLI-([0-9a-z]+)-([A-Za-z0-9+/=]+)$/.exec(String(m).replace(/\s+/g, '')); if (!e) return 'bicim'; if (ozet(e[2]).toString(36) !== e[1]) return 'eksik';
-      let h; try { h = JSON.parse(coz(e[2])); } catch { return 'eksik'; } if (say(h.surum, 0) > SURUM) return 'yeni';
+      let h; try { h = nesne(JSON.parse(coz(e[2]))); } catch { return 'eksik'; } if (say(h.surum, 0) > SURUM) return 'yeni';
       yedeklendi = false; kaydet(); k = temizle(gocEt(h, depo), araclar); bolgeAc(); basarimTara(false); kaydet(); return '';
     }
     function sifirla() { const a = k.ayar; for (const q of [ANAHTAR, YEDEK, HAYALET, ANAHTAR + '-bozuk', 'ralli-ayar', 'ralli-ses', 'ralli-rekor-kapadokya', 'ralli-rekor-yayla', 'ralli-rekor-istanbul']) try { depo.removeItem(q); } catch {} hy = {}; k = temizle({ surum: SURUM, ayar: a }, araclar); bolgeAc(); yedeklendi = true; kaydet(); }
