@@ -211,6 +211,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Etiketler anlatımdaki sözcüğe bağlanır; çok etiket aynı anda kalırsa üst üste biner: her etikete `end` verin.
 - GitHub tek dosyada 100 MB sınırı koyar: 5 dakikalık 1080p crf 19 ≈ 250 MB. Depoya girecek kopyayı `-crf 25 -maxrate 2200k`
   ile (≈ 85 MB) yeniden kodlayın, yüksek kaliteli kopyayı ayrı tutun.
+- Koyu stüdyoda tam metal (`metal: 1`) büyük yüzeyler yansıtacak bir şey bulamaz ve kapkara görünür (V8 hava filtresi siyah disk gibiydi).
+  Motor parçalarında boyalı döküm/saten alüminyum (`metal` ≤0,6, clearcoat) kullanın; silindir başına ayrı kapak yerine sıra başına tek kapak.
 - Betikteki `console.log` render günlüğüne düşmez. Hata ayıklarken `console.error` kullanın.
 
 ## Regresyon testleri
