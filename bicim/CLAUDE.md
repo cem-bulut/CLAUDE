@@ -232,6 +232,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Işın izleyici artık `surf` kaplamalarını ve alan ışığını (`light('area')`, MIS) destekler. Gerçekçi vitrin karesi için
   ISIN.md › "Mimari görselleştirme gerçekçiliği" listesine uyun. Parıltı noktalarının kaynağını ışıkları tek tek kapatarak bulun:
   sıcak noktalar lamba içindeki büyük yarıçaplı nokta ışıktan, beyaz noktalar parlak yüzeyde alan ışığından geliyordu.
+- Opaklıkla taklit edilmiş camın (ampul, `opacity` 0,13) içinde yakın bir nokta ışık varsa ışın izleyicide camda turuncu gren
+  olur: opaklık yazı-tura ile örneklenir ve cam ara sıra opak parlak yüzeye dönüşür. Malzemeye `thin: true` verin (ince cam).
 - `surf: {type: 'paint'}` verniksiz (clearcoat yok) malzemede raster gölgelendiriciyi derleme hatasıyla bozuyordu
   (`clearcoatNormal` tanımsız): kabartı artık `#ifdef USE_CLEARCOAT` içinde.
 

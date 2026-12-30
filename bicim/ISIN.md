@@ -112,7 +112,12 @@ Yarışma birincisi lambanın "fotoğraf gibi" vitrin karesinden çıkanlar:
 8. **Parıltı noktası avı**: (a) nokta ışık yarıçapı (varsayılan 0,1 m) yakın parçalara göre büyükse 1/d² patlar → küçük
    yarıçap; (b) parlak yüzeylerde alan ışığı → MIS; (c) alan ışığı çerçeveye değmesin; (d) gölgesiz (`shadow: false`) ışık
    abajurun dışını da aydınlatır. Kaynağı bulmak için ışıkları tek tek kapatan `films/_dbg_*.js` sahneleri yazın.
-9. Süre (llvmpipe): 640×360 64 spp ≈ 100 sn; 1280×720 640 spp ≈ 70 dk.
+9. **İnce cam** (`thin: true`): raster için `opacity` ile taklit edilmiş cam (ampul kabuğu), ışın izleyicide opaklık
+   yazı-turasıyla örneklenirse örneklerin %13'ünde opak parlak yüzeye dönüşür ve içindeki 3 cm'lik nokta ışık keskin parıltı
+   noktaları (gren) yapar. `thin` malzemede ışın sapmadan geçer (`mix(1, color, opacity)` renk alır) ya da iki arayüzlü Fresnel
+   olasılığıyla (`2R/(1+R)`, `ior`) pürüzlülük kadar dağılarak yansır; ışıma `emissive × opacity`. Kaynağı bulmak için camı
+   gizleyen/ışımasını kapatan iki `_dbg` sahnesi yeterliydi.
+10. Süre (llvmpipe): 640×360 64 spp ≈ 100 sn; 1280×720 640 spp ≈ 78 dk, 512 spp yakın plan ≈ 60 dk.
 
 ## Kaynaklar
 

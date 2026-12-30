@@ -445,7 +445,8 @@ function applyMaterial(obj) {
   // dış hatlar belirgin. Yarı saydam gövdede iç katmanların buruşuk görünmesini önler.
   const rimKey = !skin && d.rim ? JSON.stringify(d.rim) : '';
   const surfKey = (!skin && d.surf ? JSON.stringify(d.surf) : '') + rimKey;
-  m.userData.surf = !skin && d.surf ? d.surf : null;   // ışın izleyici aynı kaplamayı kendi gölgelendiricisinde çizer
+  m.userData.surf = !skin && d.surf ? d.surf : null;
+  m.userData.thin = !!d.thin;   // ışın izleyicide ince cam (ampul): Fresnel yansıması + düz geçiş; raster'da opaklık   // ışın izleyici aynı kaplamayı kendi gölgelendiricisinde çizer
   if (!skin && ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor || (m.userData.surfKey || '') !== surfKey)) {
     m.userData.sss = sss; m.userData.sssColor = d.subsurfaceColor; m.userData.surfKey = surfKey;
     const surf = !skin && d.surf ? d.surf : null, rim = rimKey ? d.rim : null;
@@ -3406,7 +3407,7 @@ function applyCommon(o, opt) {
   return o;
 }
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
-const MAT_KEYS = ['side', 'receiveShadow', 'surf', 'rim', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
+const MAT_KEYS = ['side', 'receiveShadow', 'surf', 'rim', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin', 'thin'];
 
 const LIGHT_KEYS = ['color', 'power', 'angle', 'blend', 'shadow', 'radius', 'sunAngle', 'size', 'shadowSize', 'shadowNear', 'shadowFar', 'shadowBias', 'normalBias', 'shadowMap'];
 const COMMON_KEYS = ['name', 'p', 'rot', 's', 'target', 'parent', 'visible'];

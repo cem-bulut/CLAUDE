@@ -67,6 +67,7 @@ Mat getMat(float id){
 }
 bool isAdd(Mat m){ return mod(m.flags, 2.0) > 0.5; }
 bool noShadow(Mat m){ return mod(floor(m.flags / 2.0), 2.0) > 0.5; }
+bool isThin(Mat m){ return mod(floor(m.flags / 4.0), 2.0) > 0.5; }
 
 vec3 gObjP; uvec4 gFi; vec3 gBc;   // son isabetin üçgeni ve ağırlıkları (nesne uzayı konumu gerektiğinde okunur)
 bool trace(vec3 ro, vec3 rd, out float dist, out vec3 n, out vec3 gn, out float matId, out float side){
@@ -350,6 +351,20 @@ void main(){
     vec3 V = -rd;
     // Toplamalı (parıltı/huzme): yalnız ışık ekler, ışın sapmadan geçer
     if (isAdd(m)) { Lo += T * (m.emissive + m.color * 0.0) * m.opacity; ro = p + rd * 1e-3; continue; }
+    // İnce cam (thin): iki yüzlü ince kabuk (ampul). Işın sapmadan geçer ve renk alır, ya da Fresnel olasılığıyla yansır.
+    // Opaklıkla yazı-tura atılsaydı kabuk %13 olasılıkla opak parlak yüzey olur, içteki yakın nokta ışığı keskin parıltı noktaları yapardı.
+    if (isThin(m)) {
+      Lo += T * m.emissive * m.opacity;
+      vec3 nn = dot(n, V) < 0.0 ? -n : n;
+      float R = F_Diel(clamp(dot(V, nn), 0.0, 1.0), 1.0 / max(m.ior, 1.01)); R = 2.0 * R / (1.0 + R);   // iki arayüz
+      if (rand() < R) {
+        float a = max(m.rough * m.rough, 0.002); mat3 B = basis(nn);
+        vec3 H = B * vndf(transpose(B) * V, a, rand2()); rd = reflect(rd, H);
+        if (dot(rd, nn) <= 0.0) rd = reflect(-V, nn);
+        ro = p + nn * 1e-3;
+      } else { T *= mix(vec3(1.0), m.color, m.opacity); ro = p + rd * 1e-3; }
+      prevPdf = 0.0; bounce++; continue;
+    }
     // Opaklık: olasılıksal geçiş
     if (m.opacity < 1.0 && rand() > m.opacity) { ro = p + rd * 1e-3; continue; }
     // Işıma
@@ -518,7 +533,7 @@ export class PathTracer {
       const key = M.uuid + (m.castShadow ? 's' : 'n') + (sf ? m.uuid : '');
       if (matIndex.has(key)) return matIndex.get(key);
       const i = mats.length; matIndex.set(key, i);
-      const flags = (M.blending === THREE.AdditiveBlending ? 1 : 0) + (m.castShadow ? 0 : 2);
+      const flags = (M.blending === THREE.AdditiveBlending ? 1 : 0) + (m.castShadow ? 0 : 2) + (M.userData.thin ? 4 : 0);
       const em = M.emissive ? M.emissive.clone().multiplyScalar(M.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0);
       const sc = M.sheenColor || new THREE.Color(1, 1, 1);
       mats.push([M.color.r, M.color.g, M.color.b, M.transparent || M.blending === THREE.AdditiveBlending ? M.opacity : 1,

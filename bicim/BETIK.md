@@ -95,7 +95,7 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 (Euler, derece), `s` (sayı ya da `[x,y,z]`), `target` (bakılacak nokta), `parent`, `visible`.
 **Malzeme**: `side` (`'double'`: ince kabuk iki yüzden görünür, `'back'`), `receiveShadow` (false: gölge almaz), `color`, `metal`, `rough`, `emissive`, `emissiveStrength`, `opacity`,
 `blend: 'add'` (ışık huzmesi/parıltı için toplamalı karışım), `castShadow`, `smooth`,
-Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `sheenRough`, `transmission`, `ior`, `thickness`, `subsurface`, `subsurfaceColor`, `specular` (yansıma şiddeti, varsayılan 1; saç teli ve kirpikte 0–0,1),
+Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `sheenRough`, `transmission`, `ior`, `thickness`, `subsurface`, `subsurfaceColor`, `specular` (yansıma şiddeti, varsayılan 1; saç teli ve kirpikte 0–0,1), `thin` (ışın izleyicide ince cam kabuk: opaklıkla taklit edilen ampul camı yazı-tura yerine Fresnel yansıması + düz geçişle izlenir),
 `surf: {type, dust, dustTop, scale, axis, offset}` yordamsal kaplama (nesne uzayında gürültü, `fwidth` ile söner): `paint` (renk dalgası, alt kenarda toz,
 clearcoat normalinde portakal kabuğu), `wood` (damar halkaları), `leather` (gren), `fabric`, `rubber` (toz), `metal`/`iron` (oksit,
 pürüz), `chrome` (hafif lekelenme), `concrete` (ham beton: lekeler, kabarcık boşlukları), `marble` (damarlı; `vein` damar rengi),

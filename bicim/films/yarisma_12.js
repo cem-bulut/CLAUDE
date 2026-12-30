@@ -26,7 +26,7 @@ export function lamba(api) {
   const ENAMEL = { color: '#efe0bd', rough: 0.32, clearcoat: 0.5 };
   const CABLE = { color: '#4a2a1a', rough: 0.78, sheen: 0.6, sheenColor: '#a0704a', sheenRough: 0.6, specular: 0.3, surf: { type: 'fabric', scale: 1 } };
   const FACE = { color: '#d9cba6', rough: 0.6 };
-  const GLASS = { color: '#ffc070', opacity: 0.13, rough: 0.03, clearcoat: 1, emissive: '#ff8a2a', emissiveStrength: 0.18, castShadow: false };
+  const GLASS = { color: '#ffc070', opacity: 0.13, rough: 0.03, clearcoat: 1, emissive: '#ff8a2a', emissiveStrength: 0.18, castShadow: false, thin: true };
   const FIL = { color: '#000000', emissive: '#ffa040', emissiveStrength: 12, rough: 1, specular: 0.02 };
   const FELT = { color: '#1d1a17', rough: 0.95, specular: 0.2 };
 
