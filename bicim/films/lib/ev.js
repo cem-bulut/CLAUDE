@@ -13,7 +13,7 @@ export function kit(api) {
   // ---------------- malzemeler ----------------
   const M = {
     stone: { color: '#b39a78', rough: 0.85, surf: { type: 'stone', scale: 3.9, vein: '#a59d8d' } },
-    plaster: { color: '#eeebe4', rough: 0.9, surf: { type: 'plaster' } },
+    plaster: { color: '#eeebe4', rough: 0.9, surf: { type: 'plaster', dust: 0.35, dustTop: 0.5 } },
     plasterIn: { color: '#f2f0eb', rough: 0.92, surf: { type: 'plaster' } },
     frame: { color: '#2c2f32', rough: 0.4, metal: 0.25, clearcoat: 0.2, clearcoatRough: 0.3 },
     glass: { color: '#eef6f3', transmission: 1, ior: 1.5, rough: 0, castShadow: false },
@@ -340,6 +340,68 @@ export function kit(api) {
     }));
     api.mesh('cylinder', { name: 'Selvi gövdesi', params: { radius: 0.09, depth: 0.8 }, p: [x, y, z + 0.3], color: '#4c4036', rough: 1 });
   }
+  /** Uzak plan zeytini (ucuz): burgulu kısa gövde + gürültüyle kabartılmış 3–5 taç öbeği, gümüşi yeşil */
+  function farOlive(x, y, z, sc = 1, seed = 1) {
+    const R = rng(seed), h = (2.6 + R() * 1.2) * sc;
+    api.tube([[x, y, z - 0.1], [x + (R() - 0.5) * 0.3 * sc, y + (R() - 0.5) * 0.3 * sc, z + h * 0.35], [x + (R() - 0.5) * 0.5 * sc, y + (R() - 0.5) * 0.5 * sc, z + h * 0.6]],
+      t => 0.12 * sc * (1.2 - 0.6 * t), { name: 'Zeytin (uzak) gövde', segments: 7, caps: true, ...M.bark });
+    // taç: 7–11 küçük yaprak öbeği (tek büyük küre lolipop gibi okunur)
+    const nb = 7 + Math.floor(R() * 5), cz = z + h * 0.72;
+    for (let k = 0; k < nb; k++) {
+      const a = R() * 6.283, rr = (0.25 + R() * 0.95) * sc, r = (0.38 + R() * 0.3) * sc;
+      blob(x + Math.cos(a) * rr, y + Math.sin(a) * rr, cz + (R() - 0.35) * 0.9 * sc - rr * 0.25, [r, r * (0.8 + R() * 0.4), r * 0.7], R() < 0.55 ? 'farOliveA' : 'farOliveB', R() * 100);
+    }
+  }
+  /** Maki çalısı (sakız, katran ardıcı): koyu yeşil, yere basık kabarık öbek */
+  function maquis(x, y, z, r = 0.8, seed = 1) {
+    const R = rng(seed), n = 1 + Math.floor(R() * 3);
+    for (let k = 0; k < n; k++) {
+      const a = R() * 6.283, rr = r * 0.5 * R(), q = r * (0.6 + R() * 0.5);
+      blob(x + Math.cos(a) * rr, y + Math.sin(a) * rr, z + q * 0.35, [q, q * (0.8 + R() * 0.4), q * 0.7], ['maquisA', 'maquisB', 'maquisC'][Math.floor(R() * 3)], R() * 100);
+    }
+  }
+  /** Gürültülü elipsoit öbek (yaprak kütlesi). Toplu ağa eklenir. */
+  function blob(x, y, z, sc, key, ph, sub = 2) {
+    const ico = PM.makePrimitive('icosphere', { radius: 1, subdivisions: sub });
+    for (const v of ico.verts) {
+      // çok oktavlı kabartı: yaprak kümelerinin topaklı silueti
+      const n = 1 + 0.22 * Math.sin(v.x * 5 + ph) * Math.sin(v.y * 6 - ph * 0.7) * Math.sin(v.z * 5 + ph * 1.3)
+        + 0.16 * Math.sin(v.x * 13 + v.y * 11 + ph * 2.1) * Math.sin(v.z * 12 - v.y * 7 + ph)
+        + 0.1 * Math.sin(v.x * 29 + v.y * 23 + v.z * 31 + ph * 3.3);
+      v.set(x + v.x * sc[0] * n, y + v.y * sc[1] * n, z + v.z * sc[2] * n * (v.z < 0 ? 0.6 : 1));
+    }
+    addPM(key, ico);
+  }
+  /** Begonvil: pergola üstüne yayılan ve dikmeden sarkan kütle. pts: [x, y, z, yarıçap] küme merkezleri. Macenta braktler + koyu yaprak */
+  function bougainvillea(pts, n = 16000, seed = 9) {
+    const R = rng(seed);
+    for (let i = 0; i < n; i++) {
+      const c = pts[Math.floor(R() * pts.length)], r = c[3];
+      const u = R() * 6.283, v = Math.acos(2 * R() - 1), q = Math.cbrt(R()) * r;
+      const p = V(c[0] + Math.sin(v) * Math.cos(u) * q, c[1] + Math.sin(v) * Math.sin(u) * q * (c[4] ?? 1), c[2] + Math.cos(v) * q * (c[5] ?? 0.6));
+      const d = V(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), sd = V(-d.y, d.x, 0.3).normalize();
+      const fl = R() < 0.62;
+      leaf(fl ? (R() < 0.7 ? 'bougB1' : 'bougB2') : 'bougL', p, d, sd, fl ? 0.04 + R() * 0.015 : 0.05 + R() * 0.02, fl ? 0.02 : 0.017);
+    }
+  }
+  def('bougB1', { color: '#c42a7e', rough: 0.6, side: 'double', sheen: 0.5, sheenColor: '#ff9ad0', subsurface: 0.35, subsurfaceColor: '#ff5aa8' });
+  def('bougB2', { color: '#a81f6a', rough: 0.6, side: 'double', sheen: 0.4, sheenColor: '#f08ac0', subsurface: 0.3, subsurfaceColor: '#ff4a98' });
+  def('bougL', { color: '#3c5a2c', rough: 0.5, side: 'double', sheen: 0.3, sheenColor: '#b8d090', subsurface: 0.2, subsurfaceColor: '#90c050' });
+
+  /** Kuru ot tutamı / koyu yer örtüsü lekesi (çayır dokusu için, ucuz) */
+  function tuft(x, y, z, r, seed) {
+    const R = rng(seed);
+    blob(x, y, z + r * 0.12, [r, r * (0.6 + R() * 0.8), r * (0.25 + R() * 0.2)], ['tuftA', 'tuftB', 'tuftC', 'maquisC'][Math.floor(R() * 4)], R() * 100, 1);
+  }
+  def('tuftA', { smooth: true, color: '#b09d66', rough: 1, sheen: 0.6, sheenColor: '#f6e6b0' });
+  def('tuftB', { smooth: true, color: '#8a7c50', rough: 1, sheen: 0.5, sheenColor: '#e8d8a0' });
+  def('tuftC', { smooth: true, color: '#6d6a45', rough: 1, sheen: 0.4, sheenColor: '#d0d0a0' });
+  def('farOliveA', { smooth: true, color: '#5d6646', rough: 0.85, sheen: 0.5, sheenColor: '#c9d0b4' });
+  def('farOliveB', { smooth: true, color: '#75806a', rough: 0.85, sheen: 0.6, sheenColor: '#dfe4d4' });
+  def('maquisA', { smooth: true, color: '#34452a', rough: 0.9, sheen: 0.4, sheenColor: '#8aa070' });
+  def('maquisB', { smooth: true, color: '#44532f', rough: 0.9, sheen: 0.4, sheenColor: '#a0b080' });
+  def('maquisC', { smooth: true, color: '#555a36', rough: 0.9, sheen: 0.5, sheenColor: '#c0b890' });
+
   /** Lavanta öbekleri: ince gri-yeşil saplar, uçta mor başak */
   function lavender(cx, cy, z, n = 1, seed = 3, rad = 0.32) {
     const R = rng(seed);
@@ -402,5 +464,5 @@ export function kit(api) {
   }
 
   return { M, def, bx, rbx, frame, flush, wall, glazing, sofa, armchair, table, chair, stool, bed, lounger, shelf, artwork,
-    pendant, floorLamp, pot, olive, cypress, lavender, grassClump, broadPlant, ground, leaf, batch, addPM };
+    pendant, floorLamp, pot, olive, farOlive, maquis, blob, tuft, bougainvillea, cypress, lavender, grassClump, broadPlant, ground, leaf, batch, addPM };
 }

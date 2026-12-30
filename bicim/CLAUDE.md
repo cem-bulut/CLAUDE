@@ -29,7 +29,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - `films/kazan_vitrin.js`: **mimari görselleştirme gerçekçiliğinde ürün karesi** (yarışma birincisi lamba, mavi saat çalışma odası,
   ışın izleme). Gerçekçi durağan kare için buradan başlayın.
 - `films/ev.js` / `films/ev_aksam.js`: **mimari dış/iç mekân** (Zeytinli Ev: taş + sıva iki katlı Ege evi, havuz, pergola, zeytin,
-  dört kamera; altın saat ve mavi saat). Mimari kit `lib/ev.js` (toplu ağ, duvar/doğrama, mobilya, bitki). Bina sahnesine buradan başlayın.
+  dört kamera, 2,39:1; plan başına güneş yönü, altın saat ve mavi saat, film son işlemi). Mimari kit `lib/ev.js` (toplu ağ, duvar/doğrama,
+  mobilya, bitki, uzak plan peyzajı). Bina sahnesine buradan başlayın.
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
@@ -242,6 +243,17 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   görünür; iç katmanı dış katman kalınlığı kadar kısaltın, dik duvarın dış katmanını köşeye değdirin. Cephede serbest düşen iniş borusu
   konsol altında kolon gibi okunur. Işın izleyicide cam buzlu, karo derzi kesik ya da gök gri-kahve görünürse ISIN.md › 11–12.
   İç mekân karesinde pozlamayı `onFrame` ile kareye göre değiştirin (`api.post({exposure})`, `films/ev.js` `cameras`).
+- **Mimari kare "ruhsuz" görünüyorsa** (kullanıcı geri bildirimi, Zeytinli Ev): sırayla şunlara bakın.
+  1. **Güneş kameranın arkasındaysa** görünen her yüz aynı aydınlanır, gölgeler görünmeyen yere düşer: düz, katalog görüntüsü. Güneşi her plan
+     için ayrı kurun (`films/ev.js` `GUNES`, `onFrame` içinde `SUN.set`): görünen bir yüz ışıkta, öbürü gölgede; pergola/saçak gölgesi kadrajda.
+  2. **Güneş yönü konumdan değil nesnenin dönüşünden gelir** (yerel −Z hedefe bakar). Kare kancasında yalnız `position` değiştirmek hiçbir
+     şeyi değiştirmez; `quaternion`ı `Matrix4.lookAt(göz, hedef, Z)` ile yeniden kurun.
+  3. Gök gücü güneşe göre düşük olsun (gündüz ≈0,55, güneş 5,2); AgX beyaz sıvayı omuzda sıkıştırır, kontrastı `curve` ile geri verin.
+  4. Tek renkli yeşil tepe düzlemi en yapay öğedir: bakımlı çim yalnız bahçede, dışarısı kuru çayır + tutam/maki/zeytinlik/selvi (`lib/ev.js`).
+  5. Bulut (`sky.clouds`), uzak sis (`world({fog: 0,0009})`), 2,39:1 kadraj, ön plan öğesi (saksı, dal), renk vurgusu (begonvil),
+     yaşanmışlık (havlu, kitap, bardak, ekmek) ve film son işlemi (`curve`, `shadowTint`/`highlightTint`, `bloomTint`, `chroma` ≤0,3, gren).
+- Işık testinde `api.clear()` çağırmayan sahne varsayılan 1000 W nokta ışığı taşır: "dik yüz güneşte aydınlık" gibi sahte hata görürsünüz.
+  Önce `--info` ile ışık listesine bakın.
 
 ## Regresyon testleri
 

@@ -61,7 +61,7 @@ nesnenin kendisini, adını (`'Ada'`) ya da kimliğini kabul eder.
 | `onFrame(fn)` | Her kare (kesirli olabilir) çağrılır: prosedürel animasyon, rüzgâr |
 | `deform(nesne, (rest, out) => …)` | Hızlı köşe deformasyonu (genelde `onFrame` içinde) |
 | `world({color, strength, env, fog, fogColor, sky})` | Gökyüzü rengi, ortam ışığı, stüdyo yansıması, üstel sis; `sky` ile prosedürel gök (aşağıya bakın) |
-| `post({...})` | Sinematik son işlem: `samples` (MSAA), `motionBlur` (alt kare sayısı), `shutter`, `bloom`, `bloomThreshold`, `bloomRadius`, `exposure` (EV), `contrast`, `saturation`, `temperature`, `tint`, `lift`/`gain` (`[r,g,b]`), `vignette`, `grain`, `enabled`, `toneMap` (`'agx'` varsayılan: gerçekçi, parlak ışıkta doygun renkleri soldurur; `'neutral'`: canlı renkleri korur; `'aces'`) |
+| `post({...})` | Sinematik son işlem: `samples` (MSAA), `motionBlur` (alt kare sayısı), `shutter`, `bloom`, `bloomThreshold`, `bloomRadius`, `exposure` (EV), `contrast`, `saturation`, `temperature`, `tint`, `lift`/`gain` (`[r,g,b]`), `vignette`, `grain`, `enabled`, `toneMap` (`'agx'` varsayılan: gerçekçi, parlak ışıkta doygun renkleri soldurur; `'neutral'`: canlı renkleri korur; `'aces'`); film görünümü: `curve` (0–1 S eğrisi), `shadowTint`/`highlightTint` (`[r,g,b]`, gölge/ışık renk tonlaması, ≈±0,03), `bloomTint` (halasyon rengi, ör. `[1, 0.78, 0.62]`), `chroma` (kenarda yanal renk sapması, piksel; ≈0,3, 1 fazla), `grainSize` |
 | `dof(kamera, {focus, fstop})` | Alan derinliği; `focus` metre ya da takip edilecek nesne |
 | `shake(nesne, {pos, rot, freq, seed, start, end, fade})` | El kamerası titreşimi (Blender'ın F-eğrisi *Noise* düzenleyicisi gibi, anahtarların üstüne eklenir) |
 | `path(nesne, noktalar, f0, f1, {step, closed, speed, follow, bank, pitch, yawOffset})` | Catmull-Rom yol boyunca hareket; `follow` yöne döner, `bank` dönüşte yatar, `speed: 'ease'` yavaş başlar/biter |
@@ -272,8 +272,12 @@ tik, meşe parke, ceviz, çelik, pirinç, mermer, kumaşlar). `bx(x0,x1,y0,y1,z0
 malzemenin toplu ağına ekler; `flush()` her malzeme için tek ağ kurar (sahnede yüzlerce kutu = birkaç nesne). `wall(dir, a0, a1, n0, n1,
 z0, z1, delikler, anahtar)` boşluklu duvar, `glazing(dir, c, a0, a1, z0, z1, {panels, slide, door, out, face, inFace})` doğrama + kanat +
 cam + kol + denizlik. `frame(ox, oy, rot, oz)` mobilya için yerel çerçeve. Mobilya: `sofa`, `armchair`, `table`, `chair`, `stool`, `bed`,
-`lounger`, `shelf`, `artwork`, `pendant`, `floorLamp`, `pot`. Bitki: `olive`, `cypress`, `lavender`, `grassClump`, `broadPlant`, `leaf`.
-Arazi: `ground(x0,x1,y0,y1,nx,ny,yükseklik(x,y), malzeme)`.
+`lounger`, `shelf`, `artwork`, `pendant`, `floorLamp`, `pot`. Bitki: `olive`, `cypress`, `lavender`, `grassClump`, `broadPlant`, `leaf`,
+`bougainvillea(küme merkezleri [x,y,z,r,sy,sz], n)` (macenta braktli begonvil kütlesi). Uzak plan (ucuz, toplu ağ): `farOlive(x,y,z,ölçek)`
+(kısa gövde + 7–11 yaprak öbeği; tek büyük küre lolipop gibi okunur), `maquis(x,y,z,r)` (koyu maki çalısı), `tuft(x,y,z,r)` (çayır dokusu
+için ot tutamı/koyu leke), `blob(x,y,z,[sx,sy,sz],anahtar,faz)` (çok oktavlı kabartılı elipsoit).
+Arazi: `ground(x0,x1,y0,y1,nx,ny,yükseklik(x,y), malzeme)`. Bakımlı çimi bahçe sınırında bırakın; dışı kuru çayır + binlerce tutam/çalı
+(`films/ev.js` › arazi): tek renkli yeşil tepe düzlemi görüntünün en yapay yeridir.
 
 ### `lib/araba.js`: otomobiller (`tools/araba/`)
 

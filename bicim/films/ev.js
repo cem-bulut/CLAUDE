@@ -6,11 +6,12 @@
 // çatı döşemesi 6,55, parapet 6,8. Havuz 12 × 3,3 m (x −11…1, y −6,9…−3,6), su yüzü −0,05.
 import { kit } from './lib/ev.js';
 
+export const SUN = { set: null };
 export const PLAN = { H1: 3.0, F1: 3.35, H2: 6.25, RT: 6.55, PT: 6.8 };
 
 export function ev(api, { aksam = false } = {}) {
   api.clear();
-  const K = kit(api), { M, def, bx, frame, wall, glazing } = K;
+  const K = kit(api), { M, def, bx, rbx, frame, wall, glazing } = K;
   const { H1, F1, H2, RT, PT } = PLAN;
   const L = aksam ? 1 : 0;           // iç ışıklar
   def('sea', { color: '#294b68', rough: 0.05, specular: 1 });
@@ -238,20 +239,44 @@ export function ev(api, { aksam = false } = {}) {
   K.table(frame(-9.1, 1.9, 90), 2.4, 1.0, 0.75, 'teakY', 'teakZ', { inset: 0.1 });
   for (const c of [2.3, 3.1, 3.9]) { K.chair(frame(-10.72, c + 0.23, 270), { wood: 'teakZ', fabric: 'cushion' }); K.chair(frame(-8.48, c - 0.23, 90), { wood: 'teakZ', fabric: 'cushion' }); }
   api.lathe([[0, 0], [0.05, 0.002], [0.08, 0.06], [0.07, 0.07]], { name: 'Salata kâsesi', p: [-9.6, 3.1, 0.75], segments: 32, ...M.ceramic });
+  // masa üstü: su karafı, bardaklar, keten peçeteler, ekmek tahtası, limonlu kâse
+  def('glassware', { color: '#f4faf8', transmission: 1, ior: 1.5, rough: 0.02, castShadow: false, thin: true });
+  api.lathe([[0.0, 0], [0.06, 0.002], [0.075, 0.08], [0.05, 0.2], [0.035, 0.26], [0.04, 0.28]], { name: 'Karaf', p: [-9.55, 2.55, 0.75], segments: 32, side: 'double', ...M.glassware });
+  for (const [x, y] of [[-9.95, 2.25], [-9.95, 3.05], [-9.2, 2.65], [-9.2, 3.5], [-9.95, 3.85]]) {
+    api.lathe([[0.0, 0], [0.032, 0.002], [0.036, 0.1], [0.034, 0.105]], { name: 'Bardak', p: [x, y, 0.75], segments: 24, side: 'double', ...M.glassware });
+    bx(x - 0.12, x + 0.12, y - 0.16, y - 0.06, 0.75, 0.756, 'linen', { round: 0.002 });
+  }
+  bx(-9.75, -9.4, 3.55, 3.9, 0.75, 0.77, 'oak', { round: 0.005, seg: 2 });
+  api.mesh('uvsphere', { name: 'Ekmek', params: { radius: 0.09 }, p: [-9.58, 3.72, 0.8], s: [1.3, 0.8, 0.55], color: '#b9814a', rough: 0.85, smooth: true });
+  for (let i = 0; i < 4; i++) api.mesh('uvsphere', { name: 'Limon', params: { radius: 0.04 }, p: [-9.6 + Math.cos(i * 1.6) * 0.04, 3.1 + Math.sin(i * 1.6) * 0.04, 0.8 + (i > 2 ? 0.03 : 0)], s: [1, 1, 0.85], color: '#e8c040', rough: 0.55, smooth: true });
+  // begonvil: pergolanın güney yarısına yayılır, güneybatı dikmesinden sarkar
+  K.bougainvillea([
+    [-12.36, 0.1, 1.2, 0.35, 1, 3.2], [-12.36, 0.1, 2.3, 0.45, 1, 1.5], [-11.8, 0.3, 3.1, 0.7, 1.4, 0.35], [-10.7, 0.6, 3.12, 0.8, 1.6, 0.3],
+    [-9.4, 0.4, 3.12, 0.6, 1.2, 0.3], [-12.2, 1.6, 3.1, 0.6, 1.4, 0.35], [-11.2, -0.05, 2.85, 0.45, 0.4, 0.7], [-9.9, 0.0, 2.9, 0.35, 0.4, 0.5],
+  ], 18000, 21);
+  // havuz kenarında saksılar (havuz kamerasının sağ ön planı)
+  K.pot(-12.55, -6.95, -0.15, 0.32, 0.62, 'terracotta', (x, y, z) => K.lavender(x, y, z, 1, 501, 0.5));
+  K.pot(-11.95, -7.0, 0.0, 0.22, 0.42, 'terracotta', (x, y, z) => K.grassClump(x, y, z, 502, 0.55));
   // şezlonglar, yan sehpa, şemsiye
   for (const ox of [2.92, 4.12]) K.lounger(frame(ox, -4.55, 180));
   K.table(frame(3.08, -5.0, 0), 0.38, 0.38, 0.38, 'teakX', 'teakZ', { apron: false, leg: 0.03, inset: 0.02 });
   bx(5.55, 5.65, -5.85, -5.75, 0, 0.06, 'concrete', { round: 0.01 });
   api.mesh('cylinder', { name: 'Şemsiye direği', params: { radius: 0.025, depth: 2.45 }, p: [5.6, -5.8, 1.25], ...M.oakZ });
   api.lathe([[0.0, 0.32], [1.4, 0.0], [1.42, -0.06]], { name: 'Şemsiye', p: [5.6, -5.8, 2.15], segments: 8, side: 'double', smooth: false, ...M.cushion });
-  // havlu
-  bx(2.3, 2.75, -5.6, -5.0, 0.42, 0.44, 'terra', { round: 0.01, seg: 2 });
+  // havlu (şezlongun ayak ucunda katlı), açık bırakılmış kitap, hasır şapka
+  bx(2.3, 2.75, -5.6, -5.0, 0.42, 0.45, 'terra', { round: 0.012, seg: 2 });
+  for (let k = 0; k < 4; k++) bx(2.3, 2.75, -5.6 + k * 0.15 + 0.05, -5.6 + k * 0.15 + 0.08, 0.448, 0.452, 'cushion', { round: 0 });
+  rbx([3.05, -4.95, 0.39], [0.3, 0.21, 0.025], 18, 'book5', { round: 0.004 });
+  rbx([3.05, -4.95, 0.405], [0.31, 0.22, 0.006], 18, 'book1', { round: 0.002 });
+  api.lathe([[0.0, 0.07], [0.08, 0.07], [0.1, 0.03], [0.2, 0.01], [0.21, 0.0]], { name: 'Hasır şapka', p: [4.2, -5.5, 0.42], segments: 40, color: '#d2b57c', rough: 0.9, sheen: 0.4, surf: { type: 'fabric' } });
 
   // ======================= PEYZAJ =======================
   // çakıllı araç yolu (konsolun altı ve doğusu), giriş öbekleri
   bx(7.5, 16, 0, 9.5, -0.6, -0.1, 'gravel', { round: 0 });
   bx(7.5, 16, -0.02, 0.0, -0.6, -0.06, 'alu', { round: 0 });   // kenar profili
   for (const [x, y, s] of [[8.0, 5.4, 1], [8.1, 6.4, 2], [7.85, 7.3, 3], [8.1, 1.4, 4], [7.9, 0.6, 6]]) K.grassClump(x, y, -0.1, s, 0.75);
+  // giriş kapısının yanında saksıda genç zeytin
+  K.pot(9.2, 0.35, -0.1, 0.34, 0.7, 'terracotta', (x, y, z) => K.olive(x, y, z, { seed: 57, h: 1.9, spread: 0.8, leaves: 6000, trunkR: 0.04, trunks: 1 }));
   // çimenlik zeminin bitki yatakları
   bx(8.6, 15.5, -1.1, -0.15, -0.6, -0.11, 'mulch', { round: 0 });
   for (let i = 0; i < 11; i++) K.lavender(9.0 + i * 0.62, -0.62 + (i % 2) * 0.1, -0.11, 1, 30 + i);
@@ -277,35 +302,89 @@ export function ev(api, { aksam = false } = {}) {
   bx(-24, 24, 13.46, 14.04, 0.8, 0.86, 'coping', { round: 0.01, seg: 2 });
 
   // arazi: üst kot (−0,15) ve istinat duvarı altındaki alt kot. Birleşim istinat duvarının içinde (y = −7,35).
+  // Bakımlı çim yalnız bahçe duvarlarının içinde; dışarısı kuru Ege çayırı (sarı-boz ot), maki, zeytinlik ve selvi.
   const inR = (x, y, x0, x1, y0, y1) => x > x0 && x < x1 && y > y0 && y < y1;
-  K.ground(-45, 45, -7.35, 60, 180, 134, (x, y) => {
+  const sm = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+  const hill = y => { const q = Math.max(0, y - 16); return q < 45 ? 0.004 * q * q : 8.1 + 0.36 * (q - 45); };
+  const hUp = (x, y) => {
     if (inR(x, y, -11.75, 1.75, -7.4, -2.85)) return -2.6;          // havuz çanağının altı (çevre platform gizler)
     const far = Math.max(0, Math.hypot(x, y - 2) - 22);
-    return -0.15 + far * 0.02 * Math.sin(x * 0.13) * Math.sin(y * 0.11) + Math.max(0, y - 16) ** 2 * 0.004;
-  }, { name: 'Çimenlik', ...M.lawn });
-  K.ground(-160, 160, -150, -7.35, 160, 110, (x, y) => {
+    return -0.15 + far * 0.02 * Math.sin(x * 0.13) * Math.sin(y * 0.11) + hill(y) + 3.2 * Math.sin(x * 0.043 + 1.2) * sm(30, 80, y)
+      + 0.6 * Math.sin(x * 0.17 + y * 0.09) * sm(24, 40, Math.hypot(x, y - 2));
+  };
+  const hLo = (x, y) => {
     const d = Math.max(0, -7.62 - y);
-    return -1.75 - 0.05 * d - 0.0036 * d * d + 0.4 * Math.sin(x * 0.05) * Math.min(1, d / 30) + (y > -7.6 ? 0 : 0);
-  }, { name: 'Alt çimenlik', ...M.lawn });
-  // çimen telleri (yakın planda doku): doğu çimenliği ve alt çimenliğin yakın şeridi
-  // (D.grass yerine basit dağıtım: lib/doga.js grass rüzgâr kancası gerektirmez)
+    return -1.75 - 0.05 * d - 0.0036 * d * d + 0.4 * Math.sin(x * 0.05) * Math.min(1, d / 30) + 0.35 * Math.sin(x * 0.21 + y * 0.13) * Math.min(1, d / 12);
+  };
+  const hAt = (x, y) => (y > -7.35 ? hUp(x, y) : hLo(x, y));
+  def('meadow', { color: '#9b8b5a', rough: 1, sheen: 0.5, sheenColor: '#eadba4', surf: { type: 'concrete', scale: 0.12 } });
+  K.ground(-24, 24, -7.35, 13.75, 96, 42, hUp, { name: 'Çimenlik', ...M.lawn });
+  K.ground(-24, 24, 13.75, 150, 24, 68, hUp, { name: 'Çayır (kuzey)', ...M.meadow });
+  K.ground(-130, -24, -7.35, 150, 53, 79, hUp, { name: 'Çayır (batı)', ...M.meadow });
+  K.ground(24, 130, -7.35, 150, 53, 79, hUp, { name: 'Çayır (doğu)', ...M.meadow });
+  K.ground(-160, 160, -150, -7.35, 160, 110, hLo, { name: 'Alt çayır', ...M.meadow });
+  {
+    const R = (() => { let s = 777; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+    const garden = (x, y) => inR(x, y, -25, 25, -8.2, 14.6);
+    // alt yamaçta zeytinlik (sıra düzeninde, sapmalı): sonsuzluk havuzunun ötesinde, göz hizasının altında
+    for (let gy = -16; gy > -70; gy -= 7.5) for (let gx = -70; gx < 75; gx += 7.5) {
+      const x = gx + (R() - 0.5) * 2.5 + (gy % 15 ? 3.7 : 0), y = gy + (R() - 0.5) * 2.5;
+      if (R() < 0.12) continue;
+      K.farOlive(x, y, hLo(x, y), 0.85 + R() * 0.4, Math.floor(R() * 1e6));
+    }
+    // kuzey yamaçta taraça zeytinliği ve selvi öbekleri
+    for (let gy = 22; gy < 120; gy += 8) for (let gx = -110; gx < 110; gx += 8.5) {
+      const x = gx + (R() - 0.5) * 3, y = gy + (R() - 0.5) * 3;
+      if (garden(x, y) || R() < 0.35) continue;
+      K.farOlive(x, y, hUp(x, y), 0.9 + R() * 0.4, Math.floor(R() * 1e6));
+    }
+    for (let i = 0; i < 16; i++) {
+      const x = -100 + R() * 200, y = 24 + R() * 80; if (garden(x, y)) continue;
+      const n = 2 + Math.floor(R() * 4);
+      for (let k = 0; k < n; k++) K.cypress(x + k * 1.6 + R(), y + (R() - 0.5) * 2, hUp(x, y) - 0.1, 7 + R() * 5, 0.6 + R() * 0.25, 100 + i * 10 + k);
+    }
+    // maki çalıları: çayır boyunca dağınık, sınır duvarı ve yamaç diplerinde yoğun
+    for (let i = 0; i < 700; i++) {
+      const x = -130 + R() * 260, y = -90 + R() * 220;
+      if (garden(x, y) || (y < -7.35 && y > -9.5 && Math.abs(x) < 25)) continue;
+      const z = hAt(x, y); if (z < -44) continue;
+      K.maquis(x, y, z, 0.5 + R() * 1.1, Math.floor(R() * 1e6));
+    }
+    for (let i = 0; i < 40; i++) { const x = -24 + R() * 48, y = 14.3 + R() * 2.5; K.maquis(x, y, hUp(x, y), 0.5 + R() * 0.6, 5000 + i); }
+    // çayır dokusu: ot tutamları ve koyu yer örtüsü lekeleri (uzakta tek renk düzlem gibi okunmasın)
+    for (let i = 0; i < 6000; i++) {
+      const x = -110 + R() * 220, y = -60 + R() * 150;
+      if (garden(x, y) || (y < -7.35 && y > -8.8 && Math.abs(x) < 25)) continue;
+      const z = hAt(x, y); if (z < -40) continue;
+      K.tuft(x, y, z, 0.35 + R() * 0.7, Math.floor(R() * 1e6));
+    }
+  }
+  // çimen telleri (yakın planda doku): doğu çimenliği; kuru ot telleri: kameraya yakın çayır şeritleri
   {
     const R = (() => { let s = 12345; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
-    const cols = ['grassL1', 'grassL2', 'grassL3'];
+    const cols = ['grassL1', 'grassL2', 'grassL3'], dry = ['dryG1', 'dryG2', 'dryG3'];
     def('grassL1', { color: '#4f6b32', rough: 0.75, side: 'double', sheen: 0.5, sheenColor: '#d0e0a0', subsurface: 0.3, subsurfaceColor: '#a0d060', castShadow: false });
     def('grassL2', { color: '#627a3a', rough: 0.75, side: 'double', sheen: 0.5, sheenColor: '#d8e8a8', subsurface: 0.3, subsurfaceColor: '#a0d060', castShadow: false });
     def('grassL3', { color: '#7a844a', rough: 0.8, side: 'double', sheen: 0.5, sheenColor: '#e8e0b0', castShadow: false });
+    def('dryG1', { color: '#b8a46c', rough: 0.8, side: 'double', sheen: 0.6, sheenColor: '#fff0c0', subsurface: 0.3, subsurfaceColor: '#e0c070', castShadow: false });
+    def('dryG2', { color: '#9c8a58', rough: 0.8, side: 'double', sheen: 0.5, sheenColor: '#f0e0b0', castShadow: false });
+    def('dryG3', { color: '#7c7a4c', rough: 0.85, side: 'double', sheen: 0.4, sheenColor: '#d8d8a8', castShadow: false });
     const V = api.THREE.Vector3;
-    const sow = (x0, x1, y0, y1, z, n, skip) => {
+    const sow = (x0, x1, y0, y1, zf, n, skip, set = cols, len = [0.05, 0.07]) => {
       for (let i = 0; i < n; i++) {
         const x = x0 + (x1 - x0) * R(), y = y0 + (y1 - y0) * R();
         if (skip && skip(x, y)) continue;
         const a = R() * 6.283, tilt = 0.15 + R() * 0.5, d = new V(Math.cos(a) * tilt, Math.sin(a) * tilt, 1).normalize();
-        K.leaf(cols[Math.floor(R() * 3)], new V(x, y, z - 0.01), d, new V(-Math.sin(a), Math.cos(a), 0), 0.05 + R() * 0.07, 0.0035);
+        K.leaf(set[Math.floor(R() * 3)], new V(x, y, zf(x, y) - 0.01), d, new V(-Math.sin(a), Math.cos(a), 0), len[0] + R() * len[1], 0.0035);
       }
     };
-    sow(7.5, 24, -7.2, -1.1, -0.15, 160000, (x, y) => (y > -7.15 && y < -6.4 && x > 8 && x < 15) || Math.hypot(x - 18.2, y + 1.0) < 0.5);
-    sow(16, 24, -1.1, 9.5, -0.15, 40000);
+    sow(7.5, 24, -7.2, -1.1, () => -0.15, 160000, (x, y) => (y > -7.15 && y < -6.4 && x > 8 && x < 15) || Math.hypot(x - 18.2, y + 1.0) < 0.5);
+    sow(16, 24, -1.1, 9.5, () => -0.15, 40000);
+    // ön cephe kamerasının önündeki alt çayır ve doğu çayırı (uzun kuru ot)
+    sow(4, 30, -18, -8.6, hLo, 150000, null, dry, [0.12, 0.25]);
+    sow(24, 34, -7.3, 6, hUp, 50000, null, dry, [0.12, 0.25]);
+    // havuz kamerasının sağında, istinat duvarının ötesi
+    sow(-4, 6, -14, -8.6, hLo, 50000, null, dry, [0.12, 0.25]);
   }
 
   // uzak deniz ve adalar
@@ -318,14 +397,30 @@ export function ev(api, { aksam = false } = {}) {
 
   // ======================= IŞIK =======================
   if (!aksam) {
-    // altın saat: güneş batı-güneybatıdan, 17° yükseklik
-    const sd = [-0.8, -0.5, 0.33], n = Math.hypot(...sd), d = sd.map(v => v / n);
-    api.world({ strength: 1.15, sky: { zenith: '#3f6fbf', horizon: '#c4d2e4', ground: '#5c5448', curve: 0.42, glows: [{ dir: d, color: '#ffb36a', size: 5, power: 6, halo: 0.12 }, { dir: [d[0], d[1], 0.02], color: '#f0b890', size: 30, power: 0.35, halo: 0 }] } });
-    api.light('sun', { name: 'Güneş', p: d.map(v => v * 60), target: [0, 0, 0], power: 3.4, color: '#ffd2a0', shadow: true, sunAngle: 0.55, shadowSize: 40, shadowMap: 4096 });
+    // altın saat. Güneş yönü her plan için ayrı kurulur (cameras › GUNES): ışık cepheyi yandan ya da arkadan sıyırmalı,
+    // kameranın arkasından gelen ışık her yüzü aynı aydınlatır ve görüntüyü düzleştirir.
+    const sun = api.light('sun', { name: 'Güneş', p: [-25, -50, 22], target: [0, 0, 0], power: 5.2, color: '#ffcf98', shadow: true, sunAngle: 0.5, shadowSize: 40, shadowMap: 4096 });
+    SUN.set = sd => {
+      const n = Math.hypot(...sd), d = sd.map(v => v / n);
+      // güneşin yönü nesnenin dönüşünden gelir (yerel −Z hedefe bakar): konumla birlikte yeniden çevrilmeli
+      const T = api.THREE, eye = new T.Vector3(d[0] * 60, d[1] * 60, d[2] * 60);
+      sun.position.copy(eye);
+      sun.quaternion.setFromRotationMatrix(new T.Matrix4().lookAt(eye, new T.Vector3(0, 0, 0), new T.Vector3(0, 0, 1)));
+      sun.updateMatrixWorld(true);
+      api.world({
+        strength: 0.55, fog: 0.0009, fogColor: '#c9cfd6',
+        sky: {
+          zenith: '#3566b4', horizon: '#d3d6da', ground: '#5c5448', curve: 0.38,
+          clouds: { cover: 0.38, scale: 1.4, seed: 11, color: '#fff0dc', shade: '#8a8c9c', bright: 1.15, opacity: 0.9 },
+          glows: [{ dir: d, color: '#ffbd78', size: 3, power: 9, halo: 0.22 }, { dir: [d[0], d[1], 0.02], color: '#f3bf90', size: 28, power: 0.45, halo: 0 }],
+        },
+      });
+    };
+    SUN.set([-0.42, -0.84, 0.36]);
   } else {
     // mavi saat: güneş ufkun altında, batıda sıcak bant; içerde sıcak ışık
     const d = [-0.85, -0.5, 0.04];
-    api.world({ strength: 0.55, sky: { zenith: '#0e1a38', horizon: '#56688f', ground: '#15171c', curve: 0.5, glows: [{ dir: d, color: '#f09060', size: 12, power: 1.4, halo: 0.3 }, { dir: [d[0], d[1], 0.0], color: '#c07868', size: 35, power: 0.25, halo: 0 }] } });
+    api.world({ strength: 0.55, fog: 0.0007, fogColor: '#4a5878', sky: { zenith: '#0e1a38', horizon: '#56688f', ground: '#15171c', curve: 0.5, clouds: { cover: 0.32, scale: 1.3, seed: 5, color: '#e9a28c', shade: '#2e3550', bright: 0.55, opacity: 0.85 }, glows: [{ dir: d, color: '#f09060', size: 12, power: 1.4, halo: 0.3 }, { dir: [d[0], d[1], 0.0], color: '#c07868', size: 35, power: 0.25, halo: 0 }] } });
     const area = (name, p, size, power, color = '#ffcf96') => api.light('area', { name, p, size, power, color, shadow: true });
     area('Salon', [-4.2, 3.0, H1 - 0.05], [3.4, 2.8], 160);
     area('Yemek', [0.9, 3.2, H1 - 0.05], [2.6, 1.4], 90);
@@ -340,24 +435,36 @@ export function ev(api, { aksam = false } = {}) {
 }
 
 export function cameras(api) {
-  const c1 = api.camera({ name: 'Ön cephe', fov: 40, p: [22, -12.5, 2.1], target: [0.5, 1.5, 2.3] });
-  api.dof(c1, { focus: 20, fstop: 11 });
-  const c2 = api.camera({ name: 'Havuz', fov: 44, p: [-14.6, -7.1, 1.55], target: [1.5, 0.5, 2.3] });
-  api.dof(c2, { focus: 14, fstop: 11 });
-  const c3 = api.camera({ name: 'Salon', fov: 60, p: [-5.0, 7.15, 1.5], target: [1.0, -1.0, 1.0] });
-  api.dof(c3, { focus: 6, fstop: 8 });
-  const c4 = api.camera({ name: 'Giriş', fov: 44, p: [13.8, -0.4, 1.55], target: [7.0, 3.9, 2.15] });
-  api.dof(c4, { focus: 7.2, fstop: 8 });
+  // 2,39:1 sinema kadrajı; fov dikey açıdır
+  const c1 = api.camera({ name: 'Ön cephe', fov: 30, p: [22.5, -10.0, 1.2], target: [1.8, 2.0, 3.2] });
+  api.dof(c1, { focus: 24, fstop: 5.6 });
+  const c2 = api.camera({ name: 'Havuz', fov: 36, p: [-15.0, -6.9, 0.95], target: [1.5, 0.8, 3.0] });
+  api.dof(c2, { focus: 15, fstop: 5.6 });
+  const c3 = api.camera({ name: 'Salon', fov: 46, p: [-5.0, 7.15, 1.45], target: [1.0, -1.0, 1.0] });
+  api.dof(c3, { focus: 6, fstop: 5.6 });
+  const c4 = api.camera({ name: 'Giriş', fov: 34, p: [13.8, -0.4, 1.5], target: [7.0, 3.9, 1.72] });
+  api.dof(c4, { focus: 7.2, fstop: 5.6 });
   api.cut(1, c1); api.cut(2, c2); api.cut(3, c3); api.cut(4, c4);
   // iç mekân karesinde pozlama +1 EV (mimari fotoğrafta iç çekim, dış pencereler biraz yanık kalır)
-  api.onFrame(f => { const k = Math.round(f) === 3 ? 1 : 0; api.post({ exposure: (cameras.exp ?? 0.15) + k * 1.3 }); });
+  // plan başına güneş (gündüz): 1 güneybatıdan (güney cephe ışıkta, doğu yüzü gölgede), 2 güneyden (pergola çıtalarının gölgesi terasta,
+  // batı yüzü gölgede), 3 güneybatıdan içeri uzanan güneş lekeleri, 4 güneydoğudan (saçak gölgesi taş duvarda)
+  const GUNES = { 1: [-0.32, -0.88, 0.34], 2: [0.28, -0.9, 0.42], 3: [-0.5, -0.84, 0.3], 4: [0.72, -0.5, 0.42] };
+  api.onFrame(f => {
+    const fr = Math.round(f), k = fr === 3 ? 1 : 0;
+    api.post({ exposure: (cameras.exp ?? 0.15) + k * (cameras.inEV ?? 1.3) });
+    if (SUN.set && GUNES[fr] && SUN.cur !== fr) { SUN.cur = fr; SUN.set(GUNES[fr]); }
+  });
   return { c1, c2, c3, c4 };
 }
 
 export default function (api) {
   ev(api, { aksam: false });
-  api.scene({ start: 1, end: 4, fps: 24, w: 1280, h: 720, engine: 'path', spp: 256, bounces: 7, clamp: 2 });
-  api.post({ toneMap: 'agx', exposure: 0.15, bloom: 0.04, bloomThreshold: 3, saturation: 1.05, vignette: 0.14, grain: 0.003, dofScale: 1 });
-  cameras.exp = 0.15;
+  api.scene({ start: 1, end: 4, fps: 24, w: 1280, h: 536, engine: 'path', spp: 256, bounces: 7, clamp: 2 });
+  api.post({
+    toneMap: 'agx', exposure: 0.45, bloom: 0.05, bloomThreshold: 2.2, bloomRadius: 0.7, bloomTint: [1.0, 0.78, 0.62],
+    contrast: 1.06, curve: 0.45, saturation: 1.12, shadowTint: [-0.015, 0.0, 0.025], highlightTint: [0.025, 0.01, -0.02],
+    vignette: 0.24, grain: 0.02, chroma: 0.3, dofScale: 1,
+  });
+  cameras.exp = 0.45; cameras.inEV = -0.35;
   cameras(api);
 }

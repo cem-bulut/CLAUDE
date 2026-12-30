@@ -18,6 +18,9 @@ export const POST_DEFAULTS = {
   contrast: 1.05, saturation: 1.05, temperature: 0, tint: 0,
   lift: [0, 0, 0], gain: [1, 1, 1],
   vignette: 0.3, grain: 0.03,
+  // film görünümü: S eğrisi (0–1), gölge/ışık renk tonlaması (ekran uzayında eklenir), halasyon (bloom rengi),
+  // yanal renk sapması (kenarda piksel), gren boyutu
+  curve: 0, shadowTint: [0, 0, 0], highlightTint: [0, 0, 0], bloomTint: [1, 1, 1], chroma: 0, grainSize: 1,
   dof: false, focus: 10, fstop: 2.8, dofMax: 0.02, dofScale: 2,
 };
 
@@ -94,12 +97,19 @@ export class PostFX {
           wb: { value: new THREE.Vector3(1, 1, 1) }, contrast: { value: 1 }, saturation: { value: 1 },
           lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) },
           vignette: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, aspect: { value: 1 },
+          curve: { value: 0 }, shTint: { value: new THREE.Vector3() }, hiTint: { value: new THREE.Vector3() },
+          bTint: { value: new THREE.Vector3(1, 1, 1) }, chroma: { value: 0 }, res: { value: new THREE.Vector2(1, 1) }, gSize: { value: 1 },
         },
         fragmentShader: `uniform sampler2D t; uniform sampler2D tBloom; uniform float bloom, exposure, contrast, saturation, vignette, grain, seed, aspect;
-          uniform vec3 wb, lift, gain; varying vec2 vUv;
+          uniform float curve, chroma, gSize; uniform vec2 res; uniform vec3 wb, lift, gain, shTint, hiTint, bTint; varying vec2 vUv;
           float hash(vec2 p){ p = fract(p * vec2(443.897, 441.423) + seed); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
           void main(){
-            vec3 c = texture2D(t, vUv).rgb + texture2D(tBloom, vUv).rgb * bloom;
+            vec3 c = texture2D(t, vUv).rgb;
+            if (chroma > 0.0) {                                             // yanal renk sapması: kırmızı dışa, mavi içe
+              vec2 o = (vUv - 0.5) * chroma / res.y * 2.0 * length((vUv - 0.5) * vec2(aspect, 1.0));
+              c.r = texture2D(t, vUv + o).r; c.b = texture2D(t, vUv - o).b;
+            }
+            c += texture2D(tBloom, vUv).rgb * bloom * bTint;
             c *= exposure * wb;
             gl_FragColor = vec4(c, 1.0);
             #include <tonemapping_fragment>
@@ -107,11 +117,16 @@ export class PostFX {
             vec3 d = gl_FragColor.rgb;
             d = lift + (gain - lift) * d;                                  // kaldır / kazanç
             d = (d - 0.5) * contrast + 0.5;                                 // kontrast
+            d = clamp(d, 0.0, 1.0);
+            d = mix(d, d * d * (3.0 - 2.0 * d), curve);                     // film S eğrisi (uçları yumuşak)
             float l = dot(d, vec3(0.2126, 0.7152, 0.0722));
+            d += shTint * (1.0 - l) * (1.0 - l) + hiTint * l * l;           // gölge/ışık tonlaması
             d = mix(vec3(l), d, saturation);                                // doygunluk
             vec2 q = (vUv - 0.5) * vec2(aspect, 1.0);
             d *= 1.0 - vignette * smoothstep(0.25, 1.05, length(q) * 1.15); // vinyet
-            d += (hash(vUv * 1000.0) - 0.5) * grain;                        // film greni
+            vec2 gp = floor(vUv * res / gSize);
+            float g = hash(gp * 0.001) + hash(gp * 0.001 + 0.37) - 1.0;     // üçgen dağılımlı gren
+            d += g * grain * (0.35 + 1.3 * l * (1.0 - l) * 2.0);            // orta tonlarda daha belirgin
             gl_FragColor = vec4(clamp(d, 0.0, 1.0), 1.0);
           }`,
       }),
@@ -214,6 +229,8 @@ export class PostFX {
     f.wb.value.set(1 + tK * 0.25, 1 - tt * 0.15, 1 - tK * 0.25);
     f.contrast.value = P.contrast; f.saturation.value = P.saturation;
     f.lift.value.fromArray(P.lift); f.gain.value.fromArray(P.gain);
+    f.curve.value = P.curve; f.shTint.value.fromArray(P.shadowTint); f.hiTint.value.fromArray(P.highlightTint);
+    f.bTint.value.fromArray(P.bloomTint); f.chroma.value = P.chroma; f.res.value.set(w, h); f.gSize.value = P.grainSize;
     f.vignette.value = P.vignette; f.grain.value = P.grain; f.seed.value = (seed * 0.6180339) % 1; f.aspect.value = w / h;
     this.pass(this.mats.final, null);
     r.autoClear = prevAuto;
