@@ -147,7 +147,8 @@ export default function (api) {
   // ---- kamera: 40 mm'ye yakın, göz hizasının biraz altı, f/4 ----
   const c1 = api.camera({ name: 'Vitrin', fov: 30, p: [0.6, -1.05, 0.42], target: [-0.06, 0.05, 0.17] });
   api.dof(c1, { focus: 1.2, fstop: 4 });
-  const c2 = api.camera({ name: 'Yakın', fov: 22, p: [0.3, -0.62, 0.3], target: [-0.08, -0.05, 0.26] });
-  api.dof(c2, { focus: 0.66, fstop: 2.8 });
+  // yakın plan: ampule bakar (baş eklemi 0,−0,115,0,465; ampul ≈ 0,−0,13,0,36), odak ampulde
+  const c2 = api.camera({ name: 'Yakın', fov: 24, p: [0.34, -0.6, 0.31], target: [-0.02, -0.11, 0.33] });
+  api.dof(c2, { focus: 0.6, fstop: 4 });
   api.cut(1, c1); api.cut(2, c2);
 }
