@@ -569,11 +569,13 @@ function surfShader(sh, o) {
     // taş duvar: düzensiz yatık taşlar (Voronoi, yatayda uzun), taş başına renk, çukur derz (vein = derz rengi)
     const v = new THREE.Color(o.vein || '#b9b0a0'), vc = `vec3(${v.r.toFixed(3)}, ${v.g.toFixed(3)}, ${v.b.toFixed(3)})`;
     col = `vec3 sfV = sfVor((vSurfP + ${off}) * ${sc} * vec3(1.0, 1.0, 1.9)); float sfE = sfV.y - sfV.x;
-      float sfMo = 1.0 - smoothstep(0.022, 0.05, sfE);
-      vec3 sfSt = diffuseColor.rgb * (0.72 + 0.5 * sfV.z) * mix(vec3(1.0), vec3(1.08, 0.97, 0.84), sfH(vec3(sfV.z * 91.0, 3.0, 7.0))) * (0.86 + 0.28 * sfF(vSurfP * 30.0));
+      float sfMo = 1.0 - smoothstep(0.018, 0.04, sfE);
+      float sfH1 = sfH(vec3(sfV.z * 91.0, 3.0, 7.0)), sfH2 = sfH(vec3(sfV.z * 37.0, 11.0, 5.0));
+      vec3 sfSt = diffuseColor.rgb * (0.68 + 0.6 * sfV.z) * mix(vec3(1.0), mix(vec3(1.12, 0.98, 0.8), vec3(0.86, 0.9, 0.95), step(0.5, sfH2)), sfH1 * 0.8)
+        * (0.8 + 0.4 * sfF(vSurfP * 9.0)) * (0.9 + 0.2 * sfF(vSurfP * 45.0)) * mix(0.7, 1.0, smoothstep(0.03, 0.16, sfE));
       diffuseColor.rgb = mix(sfSt, ${vc} * (0.9 + 0.2 * sfF(vSurfP * 60.0)), sfMo);`;
     rgh = `roughnessFactor = clamp(mix(max(roughnessFactor, 0.7) + (sfV.z - 0.5) * 0.15, 0.95, sfMo), 0.3, 1.0);`;
-    nrm = `float sfW = (smoothstep(0.0, 0.22, sfE) * 0.008 + (sfF(vSurfP * 40.0) - 0.5) * 0.0015) * sfK(0.04);`;
+    nrm = `float sfW = (smoothstep(0.0, 0.3, sfE) * 0.012 + (sfF(vSurfP * 14.0) - 0.5) * 0.004 + (sfF(vSurfP * 40.0) - 0.5) * 0.0015) * sfK(0.04);`;
   } else if (T === 'tile') {
     // karo: axis karonun normal eksenidir (zemin 'z', y'ye bakan duvar 'y'); scale = metrede karo sayısı; vein = derz rengi
     const v = new THREE.Color(o.vein || '#9d978d'), vc = `vec3(${v.r.toFixed(3)}, ${v.g.toFixed(3)}, ${v.b.toFixed(3)})`;

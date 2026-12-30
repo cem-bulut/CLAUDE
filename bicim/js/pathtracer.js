@@ -117,7 +117,7 @@ float surfHeight(Mat m, vec3 P){
   if (T == 6) return (sfF(P * 70.0) - 0.5) * 0.0004;
   if (T == 8) { vec3 sq = P * sc; return (sfF(sq * 55.0) - 0.5) * 0.0005 - smoothstep(0.82, 0.9, sfN(sq * 160.0)) * 0.0008; }
   if (T == 10) return (sfN(sfAX(m, P) * sc * vec3(3.0, 1400.0, 1400.0)) - 0.5) * 0.00008;
-  if (T == 12) { vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); return smoothstep(0.0, 0.22, V.y - V.x) * 0.008 + (sfF(P * 40.0) - 0.5) * 0.0015; }
+  if (T == 12) { vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); return smoothstep(0.0, 0.3, V.y - V.x) * 0.012 + (sfF(P * 14.0) - 0.5) * 0.004 + (sfF(P * 40.0) - 0.5) * 0.0015; }
   if (T == 13) { float h; float G = sfTile(m, P, h); return -G * 0.0015 + (h - 0.5) * 0.0004; }
   if (T == 14) return (sfN(P * 700.0) - 0.5) * 0.00025 + (sfF(P * 22.0) - 0.5) * 0.0008;
   if (T == 15) { float B, h; float G = sfParq(m, P, B, h); return -G * 0.0008 + B * 0.0002; }
@@ -158,8 +158,11 @@ void applySurfColor(inout Mat m, vec3 P){
     m.color *= 0.93 + 0.1 * L; m.rough += (L - 0.5) * 0.16;
   } else if (T == 11) {
     m.color *= 0.9 + 0.1 * sfN(P * 420.0) + 0.06 * (sfF(P * 6.0) - 0.5);  } else if (T == 12) {
-    vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); float E = V.y - V.x, Mo = 1.0 - smoothstep(0.022, 0.05, E);
-    vec3 St = m.color * (0.72 + 0.5 * V.z) * mix(vec3(1.0), vec3(1.08, 0.97, 0.84), sfH(vec3(V.z * 91.0, 3.0, 7.0))) * (0.86 + 0.28 * sfF(P * 30.0));
+    vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); float E = V.y - V.x, Mo = 1.0 - smoothstep(0.018, 0.04, E);
+    // taş başına parlaklık ve ton (sıcak pas / soğuk gri), iki ölçekte benek, kenara doğru koyulaşma (yuvarlak taş yüzü)
+    float h1 = sfH(vec3(V.z * 91.0, 3.0, 7.0)), h2 = sfH(vec3(V.z * 37.0, 11.0, 5.0));
+    vec3 St = m.color * (0.68 + 0.6 * V.z) * mix(vec3(1.0), mix(vec3(1.12, 0.98, 0.8), vec3(0.86, 0.9, 0.95), step(0.5, h2)), h1 * 0.8)
+      * (0.8 + 0.4 * sfF(P * 9.0)) * (0.9 + 0.2 * sfF(P * 45.0)) * mix(0.7, 1.0, smoothstep(0.03, 0.16, E));
     m.color = mix(St, m.sVein * (0.9 + 0.2 * sfF(P * 60.0)), Mo);
     m.rough = mix(max(m.rough, 0.7) + (V.z - 0.5) * 0.15, 0.95, Mo);
   } else if (T == 13) {

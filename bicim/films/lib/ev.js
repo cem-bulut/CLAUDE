@@ -12,7 +12,7 @@ export function kit(api) {
 
   // ---------------- malzemeler ----------------
   const M = {
-    stone: { color: '#b39a78', rough: 0.85, surf: { type: 'stone', scale: 3.9, vein: '#8f877a' } },
+    stone: { color: '#b39a78', rough: 0.85, surf: { type: 'stone', scale: 3.9, vein: '#a59d8d' } },
     plaster: { color: '#eeebe4', rough: 0.9, surf: { type: 'plaster' } },
     plasterIn: { color: '#f2f0eb', rough: 0.92, surf: { type: 'plaster' } },
     frame: { color: '#2c2f32', rough: 0.4, metal: 0.25, clearcoat: 0.2, clearcoatRough: 0.3 },
@@ -35,7 +35,7 @@ export function kit(api) {
     oakY: { color: '#b98f63', rough: 0.45, clearcoat: 0.2, surf: { type: 'wood', axis: 'y', scale: 1.4, offset: [0.21, 0.33, 0.4] } },
     walnut: { color: '#5a3d29', rough: 0.4, clearcoat: 0.3, surf: { type: 'wood', axis: 'x', scale: 1.3, offset: [0.3, 0.16, 0.42] } },
     concrete: { color: '#aaa59d', rough: 0.85, surf: { type: 'concrete', scale: 1 } },
-    gravel: { color: '#c3b8a5', rough: 1, surf: { type: 'concrete', scale: 5 } },
+    gravel: { color: '#bdb2a0', rough: 1, surf: { type: 'stone', scale: 55, vein: '#6d665c' } },
     steel: { color: '#2a2c2e', rough: 0.38, metal: 0.55, clearcoat: 0.2 },
     alu: { color: '#a3a6a8', rough: 0.3, metal: 0.9, surf: { type: 'brushed', axis: 'x' } },
     brass: { color: '#c8a062', rough: 0.25, metal: 1 },
