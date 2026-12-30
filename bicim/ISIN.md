@@ -29,9 +29,19 @@ post.finish ─► bloom, pozlama, AgX ton eşleme, renk derecelendirme, vinyet,
   bölünür. Nokta/spot ışıklar küçük küre (`radius`, yumuşak gölge), güneş açısal disk (`sunAngle`,
   derece). Şiddetler three.js ile aynı: renk×güç, 1/d^bozulma, spot için smoothstep. Işıyan yüzeyler
   BSDF örneklemeyle bulunur.
+- **Alan ışığı** (`light('area', {size})`): dikdörtgen, tek yüzlü Lambert yayıcı. Işıma = 0,8·P / A (aynı güçteki nokta ışıkla
+  aynı toplam akı). Işık örneklemesi (alan üzerinde düzgün) ile BSDF örneklemesi **çoklu önem örneklemesiyle** (MIS, güç sezgisi;
+  Veach 1997) birleşir: BSDF ışını bir alan ışığını sahne isabetinden önce keserse ışıması MIS ağırlığıyla eklenir. Parlak
+  yüzeylerde (vernik, metal, mermer) pencere yansıması böylece parıltı noktası yapmaz. Kameraya görünmez.
+- **Yordamsal kaplamalar** (`surf`): raster `surfShader`'ın GLSL eşi. Üçgen başına nesne uzayı konumu ayrı bir öznitelik
+  dokusunda (`posTex`) taşınır; renk ve pürüzlülük orada değerlendirilir, kabartı yükseklik alanının sonlu farkla eğimiyle
+  (nesnenin normal matrisi kovektörü dünyaya doğru taşır). G-buffer albedosu da kaplamalı renktir, bu yüzden gürültü süzgeci
+  ahşap damarını silmez. Kaplamalı malzeme nesneye özgüdür (malzeme dokusunda normal matrisi).
 - **Ortam**: prosedürel gök dokusu (eşdikdörtgen, `backgroundRotation` ile aynı dönüş) ya da yarıküre ışığı.
 - **Sis**: birincil ışında FogExp2 (raster ile aynı yoğunluk), sis rengi gökten.
-- **Rus ruleti** 2. sıçramadan sonra. **Dolaylı ışık kırpma** (`clamp`) ateş böceği (firefly) piksellerini keser.
+- **Rus ruleti** 2. sıçramadan sonra. **Dolaylı ışık kırpma** (`clamp`) ateş böceği (firefly) piksellerini keser. Cycles gibi
+  yalnız dolaylıya uygulanır: yüzey saçılma sayısı `nB` ile sayılır, cam kırılması sayılmaz. Camın ardındaki gök ve ilk yüzeyin
+  BSDF ile gördüğü gök/alan ışığı kırpılmaz (önceden pencereden bakan gök kırpılıp kararıyordu).
 - **Alan derinliği**: mercek yarıçapı = (12 / tan(fov/2)) / 1000 / (2·f) · dofScale. Odak, kameranın
   DOF ayarından (nesne ya da mesafe) gelir.
 - **Hareket bulanıklığı**: video render'ında örnekler hareket bulanıklığı alt karelerine bölünür
@@ -77,7 +87,7 @@ Gerçek bir GPU'da aynı işler 10–100 kat hızlıdır.
 
 ## Sınırlamalar ve yol haritası
 
-- Doku haritaları yok (malzeme başına düz değerler). Prosedürel renk çeşitliliği için nesneleri parçalara bölün.
+- Doku haritaları yok; yordamsal `surf` kaplamaları var. Doku haritalı (`setMaps`) malzemeler düz renk görünür.
 - Hacim saçılımı yok: sis yalnız birincil ışında, ışık huzmeleri raster yolunda `blend:'add'` hilesiyle yapılır.
 - SSS gerçek rastgele yürüyüş değil, geçirgenlik yaklaşımıdır.
 - Animasyonda geometri değişirse (rüzgâr, deform) BVH her kare yeniden kurulur. Büyük sahnelerde
@@ -86,7 +96,27 @@ Gerçek bir GPU'da aynı işler 10–100 kat hızlıdır.
 - Sonraki adımlar: ReSTIR DI (çok ışıklı sahneler), zamansal birikim + SVGF (gerçek zamanlı hareketli
   görüntü), çok önemli örnekleme (MIS) ile ışıyan yüzeyler, HDRI ortam önem örneklemesi.
 
+## Mimari görselleştirme gerçekçiliği (`films/kazan_vitrin.js`)
+
+Yarışma birincisi lambanın "fotoğraf gibi" vitrin karesinden çıkanlar:
+
+1. **Kapalı oda**: ışık yalnız pencereden girer ve duvarlardan seker. Açık sahnede ortam her yönden doldurur ve düz görünür.
+2. **Tutarlı ışık**: pencere alan ışığı gökle aynı renkte ve gücü gök parlaklığına uygun. Mavi saat (soğuk pencere) ile sıcak
+   lamba havuzunun karşıtlığı. Oda karanlık, lamba baskın; pozlama lambaya göre.
+3. **Her kenar yuvarlatılmış** (`api.box` round 2–6 mm): ışık kenarda parlar, keskin CG kenarı kalmaz.
+4. **Fiziksel metal rengi**: metalde `color` yansıma rengidir (f0). Bakır f0 ≈ #b5683f (eskimiş); #8e3f1c gibi koyu değer
+   boyalı ve pembe görünür. Pirinç ≈ #c9a050.
+5. **Ahşap**: özü (pith) tablanın dışına kaydırın (`surf.offset`) — düz biçilmiş katedral damar. Öz merkezdeyse eş aralıklı zebra çizgileri çıkar.
+6. **Kamera**: 35–50 mm (fov 22–31°), göz hizasının biraz altı, fiziksel alan derinliği (`post({dofScale: 1})`, f/2,8–4).
+7. **Ton eşleme AgX**; `neutral` sıcak lamba ışığını turuncu-pembe ve aşırı doygun yapıyordu.
+8. **Parıltı noktası avı**: (a) nokta ışık yarıçapı (varsayılan 0,1 m) yakın parçalara göre büyükse 1/d² patlar → küçük
+   yarıçap; (b) parlak yüzeylerde alan ışığı → MIS; (c) alan ışığı çerçeveye değmesin; (d) gölgesiz (`shadow: false`) ışık
+   abajurun dışını da aydınlatır. Kaynağı bulmak için ışıkları tek tek kapatan `films/_dbg_*.js` sahneleri yazın.
+9. Süre (llvmpipe): 640×360 64 spp ≈ 100 sn; 1280×720 640 spp ≈ 70 dk.
+
 ## Kaynaklar
+
+- Veach, *Robust Monte Carlo Methods for Light Transport Simulation* (1997), bölüm 9 (MIS, güç sezgisi)
 
 - three-gpu-pathtracer: <https://github.com/gkjohnson/three-gpu-pathtracer>
 - three-mesh-bvh: <https://github.com/gkjohnson/three-mesh-bvh>

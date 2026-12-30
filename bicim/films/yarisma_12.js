@@ -6,6 +6,11 @@ import { kit } from './lib/mekanizma.js';
 
 export default function (api) {
   sahne(api);
+  lamba(api);
+}
+
+/** Lambayı kurar (başlangıç noktasında, masa üstü z = 0). Vitrin sahnesi (kazan_vitrin.js) de bunu kullanır. */
+export function lamba(api) {
   const { THREE } = api;
   const root = api.empty({ name: 'Lamba' });
   const K = kit(api, root);
@@ -337,7 +342,7 @@ export default function (api) {
   // NOT: Biçim'de spot ışığın three.js çocuğu yerel (0,0,1)'de durur (SpotLight yapıcısı position = DEFAULT_UP),
   // yani gerçek ışık nesnenin 1 m gerisindedir. Telafi: nesneyi ekseni boyunca 1 m ileri koy.
   const SP = api.light('spot', { name: 'Lamba ışığı', power: 45, color: '#ffb468', p: LP.clone().toArray(), /* 1 m telafi kaldırıldı (hata düzeltildi) */ target: LP.clone().add(d.clone().multiplyScalar(2)).toArray(), angle: 80, blend: 0.6, shadow: true, radius: 0.02 });
-  api.light('point', { name: 'Ampul parıltısı', power: 0.6, color: '#ffa04a', shadow: false, p: bp(0, 0, 0.035).toArray() });
+  api.light('point', { name: 'Ampul parıltısı', power: 0.6, color: '#ffa04a', shadow: false, radius: 0.006, p: bp(0, 0, 0.035).toArray() });   // ışın izleyicide küçük yarıçap: 0,1 m'lik küre çevresindeki parçalarda parıltı noktaları yapıyordu
 
   // ==== KABLO (örgülü kumaş) ====
   {

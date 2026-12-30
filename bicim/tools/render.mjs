@@ -132,7 +132,7 @@ try {
   }
   if (args.info) console.log(await page.evaluate(() => window.bicim.api.info()));
   const ov = {};
-  for (const [k, n] of [['start', 'start'], ['end', 'end'], ['fps', 'fps'], ['width', 'w'], ['height', 'h'], ['scale', 'scale'], ['mbps', 'mbps'], ['out-fps', 'outFps'], ['spp', 'spp'], ['bounces', 'bounces']]) if (args[k] != null) ov[n] = +args[k];
+  for (const [k, n] of [['start', 'start'], ['end', 'end'], ['fps', 'fps'], ['width', 'w'], ['height', 'h'], ['scale', 'scale'], ['mbps', 'mbps'], ['out-fps', 'outFps'], ['spp', 'spp'], ['bounces', 'bounces'], ['clamp', 'clamp']]) if (args[k] != null) ov[n] = +args[k];
   for (const [k, w, h] of [['4k', 3840, 2160], ['1440p', 2560, 1440], ['1080p', 1920, 1080], ['720p', 1280, 720]]) if (args[k]) { ov.w = w; ov.h = h; }
   if (args.engine) ov.engine = args.engine;
   if (args['no-denoise']) ov.denoise = false;

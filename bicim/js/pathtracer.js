@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { MeshBVH, MeshBVHUniformStruct, FloatVertexAttributeTexture, SAH, BVHShaderGLSL } from '../vendor/three-mesh-bvh.module.js';
 
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-const MAT_TEXELS = 7, LIGHT_TEXELS = 4, TEX_W = 1024;
+const MAT_TEXELS = 13, LIGHT_TEXELS = 6, TEX_W = 1024;
 
 export const PT_DEFAULTS = { spp: 64, bounces: 5, denoise: true, clamp: 8, dofScale: 2 };
 
@@ -31,6 +31,7 @@ ${BVHShaderGLSL.bvh_ray_functions}
 #define PI 3.14159265359
 uniform BVH bvh;
 uniform sampler2D attrTex;   // xyz: normal, w: materyal kimliği
+uniform sampler2D posTex;    // xyz: nesne uzayı konumu (yordamsal kaplama deseni yüzeye yapışık kalır)
 uniform sampler2D matTex;
 uniform sampler2D lightTex;
 uniform int lightCount;
@@ -49,25 +50,104 @@ vec2 rand2(){ return vec2(rand(), rand()); }
 float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 struct Mat { vec3 color; float opacity; vec3 emissive; float rough; float metal; float flags; float ior; float transmission;
-             float clearcoat; float ccRough; float sheen; float sheenRough; vec3 sheenColor; float thickness; vec3 sssColor; float sss; float spec; };
+             float clearcoat; float ccRough; float sheen; float sheenRough; vec3 sheenColor; float thickness; vec3 sssColor; float sss; float spec;
+             float sType, sScale, sDust, sTop, sAxis; vec3 sOff, sVein; mat3 sNM; };
 Mat getMat(float id){
   uint b = uint(id + 0.5) * ${MAT_TEXELS}u; Mat m;
   vec4 a = texelFetch1D(matTex, b), c = texelFetch1D(matTex, b + 1u), d = texelFetch1D(matTex, b + 2u), e = texelFetch1D(matTex, b + 3u), f = texelFetch1D(matTex, b + 4u), g = texelFetch1D(matTex, b + 5u), k = texelFetch1D(matTex, b + 6u);
   m.color = a.rgb; m.opacity = a.a; m.emissive = c.rgb; m.rough = c.a; m.metal = d.x; m.flags = d.y; m.ior = d.z; m.transmission = d.w;
   m.clearcoat = e.x; m.ccRough = e.y; m.sheen = e.z; m.sheenRough = e.w; m.sheenColor = f.rgb; m.thickness = f.a; m.sssColor = g.rgb; m.sss = g.a; m.spec = k.x;
+  vec4 s0 = texelFetch1D(matTex, b + 7u); m.sType = s0.x; m.sScale = s0.y; m.sDust = s0.z; m.sTop = s0.w;
+  if (m.sType > 0.5) {
+    vec4 s1 = texelFetch1D(matTex, b + 8u), s2 = texelFetch1D(matTex, b + 9u);
+    m.sAxis = s1.x; m.sOff = s1.yzw; m.sVein = s2.rgb;
+    m.sNM = mat3(texelFetch1D(matTex, b + 10u).xyz, texelFetch1D(matTex, b + 11u).xyz, texelFetch1D(matTex, b + 12u).xyz);
+  }
   return m;
 }
 bool isAdd(Mat m){ return mod(m.flags, 2.0) > 0.5; }
 bool noShadow(Mat m){ return mod(floor(m.flags / 2.0), 2.0) > 0.5; }
 
+vec3 gObjP; uvec4 gFi; vec3 gBc;   // son isabetin üçgeni ve ağırlıkları (nesne uzayı konumu gerektiğinde okunur)
 bool trace(vec3 ro, vec3 rd, out float dist, out vec3 n, out vec3 gn, out float matId, out float side){
   uvec4 fi; vec3 fn, bc; float sd, d;
   if (!bvhIntersectFirstHit(bvh, ro, rd, fi, fn, bc, sd, d)) return false;
-  dist = d; gn = fn; side = sd;
+  dist = d; gn = fn; side = sd; gFi = fi; gBc = bc;
   n = normalize(textureSampleBarycoord(attrTex, bc, fi.xyz).xyz) * sd;
   matId = texelFetch1D(attrTex, fi.x).w;
   if (dot(n, gn) < 0.2) n = normalize(n + gn * (0.2 - dot(n, gn)));   // gölgelendirme normali geometriden çok sapmasın
   return true;
+}
+
+
+// ---- Yordamsal kaplama (raster surfShader'ın eşi; desenler nesne uzayında, kabartı sonlu farkla) ----
+float sfH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float sfN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(sfH(i), sfH(i + vec3(1,0,0)), f.x), mix(sfH(i + vec3(0,1,0)), sfH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(sfH(i + vec3(0,0,1)), sfH(i + vec3(1,0,1)), f.x), mix(sfH(i + vec3(0,1,1)), sfH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float sfF(vec3 p) { float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * sfN(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+vec3 sfAX(Mat m, vec3 P) { vec3 q = P + m.sOff; return m.sAxis < 0.5 ? q : m.sAxis < 1.5 ? q.yxz : q.zxy; }
+// tür: 1 boya, 2 ahşap, 3 deri, 4 kauçuk, 5 metal, 6 demir, 7 krom, 8 beton, 9 mermer, 10 fırçalanmış, 11 kumaş
+float sfWood(vec3 sq){ float r = fract(length(sq.yz) * 26.0 + sfF(sq * vec3(1.2, 7.0, 7.0)) * 3.5 + sq.x * 0.6);
+  return smoothstep(0.0, 0.12, r) * smoothstep(0.7, 0.3, r); }
+float surfHeight(Mat m, vec3 P){
+  int T = int(m.sType + 0.5); float sc = m.sScale;
+  if (T == 1) return (sfF(P * 4.5 * sc) - 0.5) * 0.0006;
+  if (T == 2) return sfWood(sfAX(m, P) * sc) * 0.0005;
+  if (T == 3) return (sfN(P * 330.0 * sc) - 0.5) * 0.00022 + (sfF(P * 45.0) - 0.5) * 0.0006;
+  if (T == 6) return (sfF(P * 70.0) - 0.5) * 0.0004;
+  if (T == 8) { vec3 sq = P * sc; return (sfF(sq * 55.0) - 0.5) * 0.0005 - smoothstep(0.82, 0.9, sfN(sq * 160.0)) * 0.0008; }
+  if (T == 10) return (sfN(sfAX(m, P) * sc * vec3(3.0, 1400.0, 1400.0)) - 0.5) * 0.00008;
+  return 0.0;
+}
+void applySurfColor(inout Mat m, vec3 P){
+  int T = int(m.sType + 0.5); float sc = m.sScale;
+  if (T == 1) {
+    float D = m.sDust * smoothstep(m.sTop, m.sTop * 0.2, P.z) * (0.55 + 0.45 * sfF(P * 5.0));
+    m.color *= 0.975 + 0.05 * sfF(P * 1.7); m.color = mix(m.color, vec3(0.42, 0.37, 0.31), D * 0.55);
+    m.rough += D * 0.45 + (sfF(P * 3.1) - 0.5) * 0.06;
+  } else if (T == 2) {
+    vec3 sq = sfAX(m, P) * sc; float B = sfWood(sq);
+    m.color *= mix(0.72, 1.12, B) * (0.88 + 0.24 * sfF(sq * vec3(0.7, 16.0, 16.0)));
+    m.rough += (1.0 - B) * 0.12;
+  } else if (T == 3) {
+    float G = sfN(P * 330.0 * sc), C = sfF(P * 22.0);
+    m.color *= 0.86 + 0.2 * C; m.rough += (G - 0.5) * 0.18 - (C - 0.5) * 0.1;
+  } else if (T == 4) {
+    float D = sfF(P * 9.0);
+    m.color = mix(m.color, vec3(0.24, 0.225, 0.21), clamp(m.sDust * (0.08 + D * 0.3), 0.0, 0.35)); m.rough += (D - 0.5) * 0.1 + m.sDust * 0.08;
+  } else if (T == 5 || T == 6) {
+    float t = smoothstep(0.42, 0.78, sfF(P * 6.0 * sc));
+    vec3 ox = T == 6 ? vec3(0.2, 0.15, 0.12) : m.color * vec3(0.55, 0.5, 0.38);
+    m.color = mix(m.color, ox, t * (T == 6 ? 0.16 : 0.3)); m.rough += t * 0.22 + (sfF(P * 28.0) - 0.5) * 0.06;
+  } else if (T == 7) {
+    m.rough += smoothstep(0.55, 0.82, sfF(P * 3.5)) * 0.07;
+  } else if (T == 8) {
+    vec3 sq = P * sc; float M = sfF(sq * 3.0), V = smoothstep(0.82, 0.9, sfN(sq * 160.0));
+    m.color *= (0.84 + 0.26 * M) * (1.0 - 0.45 * V) * (0.94 + 0.08 * sfF(sq * 40.0));
+    m.rough = clamp(max(m.rough, 0.78) + (M - 0.5) * 0.12, 0.3, 1.0);
+  } else if (T == 9) {
+    vec3 sq = sfAX(m, P) * sc; float t = sfF(sq * 2.2) * 6.0 + sfF(sq * 9.0) * 1.2;
+    float V = pow(1.0 - abs(sin(sq.x * 7.0 + sq.y * 3.0 + t)), 9.0);
+    m.color = mix(m.color * (0.95 + 0.06 * sfF(sq * 5.0)), m.sVein, V * 0.8); m.rough += V * 0.05;
+  } else if (T == 10) {
+    float L = sfN(sfAX(m, P) * sc * vec3(3.0, 1400.0, 1400.0));
+    m.color *= 0.93 + 0.1 * L; m.rough += (L - 0.5) * 0.16;
+  } else if (T == 11) {
+    m.color *= 0.9 + 0.1 * sfN(P * 420.0) + 0.06 * (sfF(P * 6.0) - 0.5);
+  }
+  m.rough = clamp(m.rough, 0.02, 1.0);
+}
+vec3 objPos(){ return textureSampleBarycoord(posTex, gBc, gFi.xyz).xyz; }
+// Kabartı: yükseklik alanının nesne uzayı eğimi → dünya (normal matrisi kovektörü doğru taşır) → yüzeye teğet kısım
+vec3 applySurfBump(Mat m, vec3 P, vec3 n){
+  int T = int(m.sType + 0.5);
+  if (!(T == 1 || T == 2 || T == 3 || T == 6 || T == 8 || T == 10)) return n;
+  float e = T == 10 ? 0.00005 : T == 3 ? 0.0002 : 0.0004;
+  float h0 = surfHeight(m, P);
+  vec3 g = vec3(surfHeight(m, P + vec3(e, 0, 0)) - h0, surfHeight(m, P + vec3(0, e, 0)) - h0, surfHeight(m, P + vec3(0, 0, e)) - h0) / e;
+  g = m.sNM * g; g -= n * dot(g, n);
+  return normalize(n - g);
 }
 
 vec3 envRadiance(vec3 d){
@@ -103,10 +183,21 @@ vec3 shadowT(vec3 ro, vec3 rd, float maxD){
 }
 
 // Işık dokusu: t0 = (tür, konum/yön), t1 = (renk·şiddet, yarıçap/açısal yarıçap), t2 = (spot yönü, cos dış), t3 = (cos iç, mesafe, azalma, gölge)
+float gLightPdf;   // son örneklenen alan ışığının katı açı olasılığı (MIS için; nokta/spot/güneşte 0)
 void sampleLight(int i, vec3 p, out vec3 L, out float dist, out vec3 rad, out bool shadow){
+  gLightPdf = 0.0;
   uint b = uint(i) * ${LIGHT_TEXELS}u;
   vec4 t0 = texelFetch1D(lightTex, b), t1 = texelFetch1D(lightTex, b + 1u), t2 = texelFetch1D(lightTex, b + 2u), t3 = texelFetch1D(lightTex, b + 3u);
   shadow = t3.w > 0.5;
+  if (t0.x > 2.5) {               // dikdörtgen alan ışığı: tek yüzlü Lambert yayıcı, alanı düzgün örneklenir
+    vec3 U = texelFetch1D(lightTex, b + 4u).xyz, Vv = texelFetch1D(lightTex, b + 5u).xyz;
+    vec2 u = rand2(); vec3 lp = t0.yzw + U * (2.0 * u.x - 1.0) + Vv * (2.0 * u.y - 1.0);
+    vec3 v = lp - p; dist = length(v); L = v / max(dist, 1e-5);
+    float cl = dot(-L, t2.xyz); float A = 4.0 * length(U) * length(Vv);
+    rad = cl > 0.0 ? t1.rgb * cl * A / max(dist * dist, 1e-4) : vec3(0.0);
+    gLightPdf = cl > 0.0 ? dist * dist / (cl * A) : 0.0;
+    return;
+  }
   if (t0.x < 0.5) {               // güneş: küçük açısal yarıçaplı koni (yumuşak gölge)
     vec3 dir = normalize(t0.yzw);
     vec3 tt = normalize(abs(dir.z) < 0.9 ? cross(dir, vec3(0, 0, 1)) : cross(dir, vec3(1, 0, 0))), bb = cross(dir, tt);
@@ -121,6 +212,25 @@ void sampleLight(int i, vec3 p, out vec3 L, out float dist, out vec3 rad, out bo
   if (t3.y > 0.0) { float q = clamp(1.0 - pow(dist / t3.y, 4.0), 0.0, 1.0); fall *= q * q; }
   if (t0.x > 1.5) fall *= smoothstep(t2.w, t3.x, dot(-L, normalize(t2.xyz)));   // spot konisi
   rad = t1.rgb * fall;
+}
+
+// BSDF örneklemesiyle bulunan alan ışıkları (MIS'in ikinci yarısı): ışın, sahne isabetinden önce bir alan ışığını keserse
+// ışıması güç sezgisel ağırlığıyla eklenir. Parlak (düşük pürüzlü) yüzeylerde pencere yansıması böylece gürültüsüz çıkar.
+vec3 hitAreaLights(vec3 ro, vec3 rd, float tmax, float pdfB){
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 32; i++) {
+    if (i >= lightCount) break;
+    uint b = uint(i) * ${LIGHT_TEXELS}u; vec4 t0 = texelFetch1D(lightTex, b);
+    if (t0.x < 2.5) continue;
+    vec3 n = texelFetch1D(lightTex, b + 2u).xyz; float dn = dot(rd, n);
+    if (dn >= 0.0) continue;
+    float t = dot(t0.yzw - ro, n) / dn; if (t <= 1e-4 || t >= tmax) continue;
+    vec3 U = texelFetch1D(lightTex, b + 4u).xyz, Vv = texelFetch1D(lightTex, b + 5u).xyz, q = ro + rd * t - t0.yzw;
+    if (abs(dot(q, U)) > dot(U, U) || abs(dot(q, Vv)) > dot(Vv, Vv)) continue;
+    float A = 4.0 * length(U) * length(Vv), pl = t * t / (-dn * A) / float(lightCount);
+    sum += texelFetch1D(lightTex, b + 1u).rgb * pdfB * pdfB / (pdfB * pdfB + pl * pl);
+  }
+  return sum;
 }
 
 // ---- BSDF ----
@@ -206,6 +316,7 @@ void main(){
       if (!trace(ro, rd, d, n, gn, id, sd)) { gl_FragColor = mode == 1 ? vec4(-rd, 1e6) : vec4(1.0); return; }
       Mat m = getMat(id);
       if (isAdd(m) || m.opacity < 0.5) { ro += rd * (d + 1e-3); continue; }
+      if (m.sType > 0.5 && mode == 2) applySurfColor(m, objPos());   // gürültü süzgeci dokuyu albedo olarak korusun
       float camZ = dot(ro + rd * d - cameraWorld[3].xyz, -normalize(cameraWorld[2].xyz));
       if (mode == 1) gl_FragColor = vec4(n, camZ);
       else gl_FragColor = vec4(lum(m.emissive) > 0.5 ? vec3(1.0) : clamp(mix(m.color, vec3(0.5), m.transmission * 0.8), 0.04, 1.0), 1.0);
@@ -215,18 +326,26 @@ void main(){
   }
 
   vec3 Lo = vec3(0.0), T = vec3(1.0);
-  float primaryDist = -1.0;
-  int bounce = 0;
+  float primaryDist = -1.0, prevPdf = 0.0;   // prevPdf > 0: ışın BSDF örneklemesinden geldi (alan ışığı MIS)
+  int bounce = 0, nB = 0;   // nB: yüzeyde saçılma sayısı (cam kırılması sayılmaz). Kırpma Cycles gibi yalnız dolaylıda:
+                            // camın ardındaki gök ve ilk yüzeyin gördüğü gök/alan ışığı (doğrudan ışık) kırpılmaz
   for (int it = 0; it < 24; it++) {
     if (bounce > maxBounces) break;
     float d, id, sd; vec3 n, gn;
-    if (!trace(ro, rd, d, n, gn, id, sd)) {
+    bool hit = trace(ro, rd, d, n, gn, id, sd);
+    if (prevPdf > 0.0) {
+      vec3 c = T * hitAreaLights(ro, rd, hit ? d : 1e20, prevPdf);
+      if (nB > 1) { float lc = lum(c); if (lc > clampIndirect) c *= clampIndirect / lc; }
+      Lo += c;
+    }
+    if (!hit) {
       vec3 e = bounce == 0 ? background(rd) : envRadiance(rd);
-      vec3 c = T * e; if (bounce > 0) { float lc = lum(c); if (lc > clampIndirect) c *= clampIndirect / lc; }
+      vec3 c = T * e; if (nB > 1) { float lc = lum(c); if (lc > clampIndirect) c *= clampIndirect / lc; }
       Lo += c; break;
     }
     if (primaryDist < 0.0) primaryDist = d;
     Mat m = getMat(id);
+    if (m.sType > 0.5) { vec3 P = objPos(); applySurfColor(m, P); n = applySurfBump(m, P, n); if (dot(n, gn) < 0.05) n = normalize(n + gn * (0.05 - dot(n, gn))); }
     vec3 p = ro + rd * d;
     vec3 V = -rd;
     // Toplamalı (parıltı/huzme): yalnız ışık ekler, ışın sapmadan geçer
@@ -234,7 +353,7 @@ void main(){
     // Opaklık: olasılıksal geçiş
     if (m.opacity < 1.0 && rand() > m.opacity) { ro = p + rd * 1e-3; continue; }
     // Işıma
-    if (lum(m.emissive) > 0.0) { vec3 c = T * m.emissive; if (bounce > 0) { float lc = lum(c); if (lc > clampIndirect) c *= clampIndirect / lc; } Lo += c; }
+    if (lum(m.emissive) > 0.0) { vec3 c = T * m.emissive; if (nB > 0) { float lc = lum(c); if (lc > clampIndirect) c *= clampIndirect / lc; } Lo += c; }
     // Dielektrik geçirgenlik (cam, su, göz korneası)
     float pT = m.transmission * (1.0 - m.metal);
     if (pT > 0.0 && rand() < pT) {
@@ -242,6 +361,7 @@ void main(){
       float a = max(m.rough * m.rough, 0.002);
       mat3 B = basis(n); vec3 H = B * vndf(transpose(B) * V, a, rand2());
       float cosi = clamp(dot(V, H), 0.0, 1.0), Fr = F_Diel(cosi, eta);
+      prevPdf = 0.0;
       if (rand() < Fr) { rd = reflect(rd, H); ro = p + gn * 1e-3; }
       else {
         vec3 t = refract(rd, H, eta);
@@ -259,7 +379,8 @@ void main(){
       if (max(f.r, max(f.g, f.b)) > 0.0 && dot(L, gn) > 0.0) {
         vec3 vis = sh ? shadowT(p + gn * 1e-3, L, ld - 2e-3) : vec3(1.0);
         vec3 c = T * f * rad * vis * float(lightCount);
-        if (bounce > 0) { float lc = lum(c); if (lc > clampIndirect) c *= clampIndirect / lc; }
+        if (gLightPdf > 0.0) { float pl = gLightPdf / float(lightCount); c *= pl * pl / (pl * pl + pdf * pdf); }   // MIS (güç sezgisi)
+        if (nB > 0) { float lc = lum(c); if (lc > clampIndirect) c *= clampIndirect / lc; }
         Lo += c;
       }
     }
@@ -267,14 +388,14 @@ void main(){
     if (m.sss > 0.0 && rand() < m.sss * 0.5 * (1.0 - m.metal)) {
       vec2 r = rand2(); float s = sqrt(r.x), ph = 2.0 * PI * r.y;
       rd = basis(-gn) * vec3(s * cos(ph), s * sin(ph), sqrt(max(0.0, 1.0 - r.x)));
-      ro = p - gn * 2e-3; T *= m.color * m.sssColor; bounce++; continue;
+      ro = p - gn * 2e-3; T *= m.color * m.sssColor; prevPdf = 0.0; bounce++; nB++; continue;
     }
     // Sonraki yön
     vec3 L = sampleBSDF(m, n, V);
     vec3 f; float pdf; evalBSDF(m, n, V, L, f, pdf);
     if (pdf <= 1e-6 || dot(L, gn) <= 0.0) break;
-    T *= f / pdf;
-    bounce++;
+    T *= f / pdf; prevPdf = pdf;
+    bounce++; nB++;
     if (bounce > 2) { float q = clamp(max(T.r, max(T.g, T.b)), 0.05, 0.95); if (rand() > q) break; T /= q; }
     ro = p + gn * 1e-3; rd = L;
   }
@@ -331,13 +452,13 @@ export class PathTracer {
     const gl = renderer.getContext();
     this.rtType = gl.getExtension('EXT_color_buffer_float') ? THREE.FloatType : THREE.HalfFloatType;
     this.bvh = new MeshBVHUniformStruct();
-    this.attr = new FloatVertexAttributeTexture();
+    this.attr = new FloatVertexAttributeTexture(); this.posAttr = new FloatVertexAttributeTexture();
     this.matTex = dataTex([], 1); this.lightTex = dataTex([], 1);
     this.blackEnv = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); this.blackEnv.needsUpdate = true;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: QUAD_VS, fragmentShader: PT_FS, depthTest: false, depthWrite: false,
       uniforms: {
-        bvh: { value: this.bvh }, attrTex: { value: this.attr }, matTex: { value: this.matTex }, lightTex: { value: this.lightTex }, lightCount: { value: 0 },
+        bvh: { value: this.bvh }, attrTex: { value: this.attr }, posTex: { value: this.posAttr }, matTex: { value: this.matTex }, lightTex: { value: this.lightTex }, lightCount: { value: 0 },
         envMap: { value: this.blackEnv }, useEnvMap: { value: false }, envRot: { value: new THREE.Matrix3() }, envIntensity: { value: 1 }, bgIntensity: { value: 1 },
         hemiSky: { value: new THREE.Color() }, hemiGround: { value: new THREE.Color() }, hemiUp: { value: new THREE.Vector3(0, 0, 1) }, ambient: { value: new THREE.Color() },
         bgColor: { value: new THREE.Color() }, bgFromEnv: { value: false },
@@ -389,8 +510,12 @@ export class PathTracer {
     for (const m of meshes) { const e = m.matrixWorld.elements; sig += m.geometry.uuid + (m.geometry.attributes.position?.version | 0) + ':' + e[0].toFixed(5) + e[1].toFixed(5) + e[5].toFixed(5) + e[10].toFixed(5) + e[12].toFixed(5) + e[13].toFixed(5) + e[14].toFixed(5) + e[2].toFixed(5) + e[6].toFixed(5) + ';'; }
     // Malzemeler
     const mats = [], matIndex = new Map();
+    const SURF_T = { paint: 1, wood: 2, leather: 3, rubber: 4, metal: 5, iron: 6, chrome: 7, concrete: 8, marble: 9, brushed: 10, fabric: 11 };
+    const nmS = new THREE.Matrix3();
     const matOf = m => {
-      const M = m.material, key = M.uuid + (m.castShadow ? 's' : 'n');
+      const M = m.material, sf = M.userData.surf && SURF_T[M.userData.surf.type] ? M.userData.surf : null;
+      // kaplamalı malzeme nesneye özgü (desen nesne uzayında, eğim nesnenin normal matrisiyle dünyaya taşınır)
+      const key = M.uuid + (m.castShadow ? 's' : 'n') + (sf ? m.uuid : '');
       if (matIndex.has(key)) return matIndex.get(key);
       const i = mats.length; matIndex.set(key, i);
       const flags = (M.blending === THREE.AdditiveBlending ? 1 : 0) + (m.castShadow ? 0 : 2);
@@ -403,6 +528,12 @@ export class PathTracer {
         sc.r, sc.g, sc.b, M.thickness ?? 0,
         ...new THREE.Color(M.userData.sssColor || '#ff6a4a').toArray(), M.userData.sss || 0,
         M.specularIntensity ?? 1, 0, 0, 0]);
+      if (sf) {
+        nmS.getNormalMatrix(m.matrixWorld); const e = nmS.elements, vein = new THREE.Color(sf.vein || '#6d6a66'), off = sf.offset || [0, 0, 0];
+        mats[i].push(SURF_T[sf.type], sf.scale ?? 1, sf.dust ?? 0, sf.dustTop ?? 0.62,
+          { x: 0, y: 1, z: 2 }[sf.axis || 'x'] ?? 0, off[0], off[1], off[2], vein.r, vein.g, vein.b, 0,
+          e[0], e[1], e[2], 0, e[3], e[4], e[5], 0, e[6], e[7], e[8], 0);
+      } else mats[i].push(...new Array(24).fill(0));
       return i;
     };
     const matIds = meshes.map(matOf);
@@ -429,14 +560,22 @@ export class PathTracer {
       const c = l.color.clone().multiplyScalar(l.intensity);
       if (l.isDirectionalLight) {
         l.getWorldPosition(v); l.target.getWorldPosition(t); v.sub(t).normalize();
-        L.push(0, v.x, v.y, v.z, c.r, c.g, c.b, l.userData.angularRadius ?? 0.012, 0, 0, 0, 0, 0, 0, 0, l.castShadow ? 1 : 0);
+        L.push(0, v.x, v.y, v.z, c.r, c.g, c.b, l.userData.angularRadius ?? 0.012, 0, 0, 0, 0, 0, 0, 0, l.castShadow ? 1 : 0, 0, 0, 0, 0, 0, 0, 0, 0);
       } else {
         l.getWorldPosition(v);
         const r = l.userData.radius ?? 0.05;
-        if (l.isSpotLight) {
+        const ar = l.userData.area;
+        if (ar) {
+          // alan ışığı: nesnenin yerel −Z'sine bakar, X boyunca w, Y boyunca h; ışıma = 0,8·P / A (nokta ışıkla aynı akı)
+          const mw = l.matrixWorld, ux = new THREE.Vector3().setFromMatrixColumn(mw, 0).normalize(), uy = new THREE.Vector3().setFromMatrixColumn(mw, 1).normalize();
+          const nz = new THREE.Vector3().setFromMatrixColumn(mw, 2).normalize().negate();
+          const rad = l.color.clone().multiplyScalar(0.8 * ar.power / (ar.w * ar.h));
+          L.push(3, v.x, v.y, v.z, rad.r, rad.g, rad.b, 0, nz.x, nz.y, nz.z, 0, 0, 0, 0, l.castShadow ? 1 : 0,
+            ux.x * ar.w / 2, ux.y * ar.w / 2, ux.z * ar.w / 2, 0, uy.x * ar.h / 2, uy.y * ar.h / 2, uy.z * ar.h / 2, 0);
+        } else if (l.isSpotLight) {
           l.target.getWorldPosition(t); t.sub(v).normalize();
-          L.push(2, v.x, v.y, v.z, c.r, c.g, c.b, r, t.x, t.y, t.z, Math.cos(l.angle), Math.cos(l.angle * (1 - l.penumbra)), l.distance, l.decay, l.castShadow ? 1 : 0);
-        } else L.push(1, v.x, v.y, v.z, c.r, c.g, c.b, r, 0, 0, 0, 0, 0, l.distance, l.decay, l.castShadow ? 1 : 0);
+          L.push(2, v.x, v.y, v.z, c.r, c.g, c.b, r, t.x, t.y, t.z, Math.cos(l.angle), Math.cos(l.angle * (1 - l.penumbra)), l.distance, l.decay, l.castShadow ? 1 : 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        } else L.push(1, v.x, v.y, v.z, c.r, c.g, c.b, r, 0, 0, 0, 0, 0, l.distance, l.decay, l.castShadow ? 1 : 0, 0, 0, 0, 0, 0, 0, 0, 0);
       }
     }
     if (this.lightTex.image.data.length < L.length) { this.lightTex.dispose(); this.lightTex = dataTex(L, L.length / 4); this.mat.uniforms.lightTex.value = this.lightTex; }
@@ -474,7 +613,7 @@ export class PathTracer {
     let nv = 0;
     for (const m of meshes) nv += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count;
     nv = Math.max(nv, 3);
-    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 4);
+    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 4), opos = new Float32Array(nv * 4);
     const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
     let k = 0;
     meshes.forEach((m, mi) => {
@@ -483,7 +622,8 @@ export class PathTracer {
       const cnt = I ? I.count : P.count;
       for (let j = 0; j < cnt; j++) {
         const vi = I ? I.getX(j) : j;
-        v.fromBufferAttribute(P, vi).applyMatrix4(m.matrixWorld);
+        v.fromBufferAttribute(P, vi); opos[k * 4] = v.x; opos[k * 4 + 1] = v.y; opos[k * 4 + 2] = v.z;
+        v.applyMatrix4(m.matrixWorld);
         pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
         if (N) n.fromBufferAttribute(N, vi).applyMatrix3(nm).normalize(); else n.set(0, 0, 1);
         nrm[k * 4] = n.x; nrm[k * 4 + 1] = n.y; nrm[k * 4 + 2] = n.z; nrm[k * 4 + 3] = matIds[mi];
@@ -504,6 +644,7 @@ export class PathTracer {
     const bvh = new MeshBVH(geom, { strategy: SAH, maxLeafSize: 4 });
     this.bvh.updateFrom(bvh);
     this.attr.updateFrom(new THREE.BufferAttribute(nrm, 4));
+    this.posAttr.updateFrom(new THREE.BufferAttribute(opos, 4));
     this.stats.tris = k / 3;
     // Kamera ve ışık değişiminden bağımsız olarak örnekleme baştan
   }
@@ -569,7 +710,7 @@ export class PathTracer {
 
   dispose() {
     for (const t of [this.a, this.b, this.nd, this.alb, this.d1, this.d2]) t?.dispose();
-    this.bvh.dispose(); this.attr.dispose(); this.matTex.dispose(); this.lightTex.dispose();
+    this.bvh.dispose(); this.attr.dispose(); this.posAttr.dispose(); this.matTex.dispose(); this.lightTex.dispose();
     this.mat.dispose(); this.atrous.dispose(); this.copy.dispose();
   }
 }

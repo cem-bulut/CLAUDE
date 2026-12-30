@@ -224,6 +224,7 @@ function makeOutlineMat() {
 
 /* ======================= Nesneler ======================= */
 const W2CD = 0.2; // Blender watt → three.js candela yaklaşık dönüşümü
+const lightIntensity = L => L.type === 'sun' ? L.power : L.type === 'area' ? 0.8 * L.power : L.power * W2CD;
 const MAT_DEFAULT = { color: '#cccccc', metal: 0, rough: 0.5, emissive: '#000000', emissiveStrength: 1, opacity: 1,
   clearcoat: 0, clearcoatRough: 0.05, sheen: 0, sheenColor: '#ffffff', sheenRough: 0.5, transmission: 0, ior: 1.45, thickness: 0.5, subsurface: 0, subsurfaceColor: '#ff6a4a' };
 
@@ -325,6 +326,15 @@ function buildLight(obj) {
     light.position.set(0, 0, 0);
     light.target.position.set(0, 0, -1);
     light.add(light.target);
+  } else if (L.type === 'area') {
+    // Dikdörtgen alan ışığı (yerel −Z'ye bakar, size: [X genişliği, Y yüksekliği] m). Işın izleyici gerçek alan olarak örnekler;
+    // raster yaklaşımı geniş, yumuşak kenarlı bir spot (normal yönündeki şiddet = 0,8·P: nokta ışıkla aynı toplam akı).
+    const [aw, ah] = L.size || [1, 1];
+    light = new THREE.SpotLight(col, lightIntensity(L), 0, 80 * DEG, 1, 2);
+    light.position.set(0, 0, 0);
+    light.target.position.set(0, 0, -1);
+    light.add(light.target);
+    light.userData.area = { w: aw, h: ah, power: L.power };
   } else {
     light = new THREE.PointLight(col, L.power * W2CD, 0, 2);
   }
@@ -359,6 +369,10 @@ function buildLight(obj) {
     const r = Math.tan((L.angle * DEG) / 2) * 1.5;
     for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; pts.push(0, 0, 0, Math.cos(a) * r, Math.sin(a) * r, -1.5); }
     circle(r, -1.5);
+  }
+  if (L.type === 'area') {
+    const [aw, ah] = L.size || [1, 1], x = aw / 2, y = ah / 2;
+    pts.push(-x, -y, 0, x, -y, 0, x, -y, 0, x, y, 0, x, y, 0, -x, y, 0, -x, y, 0, -x, -y, 0, 0, 0, 0, 0, 0, -0.5);
   }
   if (L.type === 'point') pts.push(0, 0, 0, 0, 0, 0);
   const icon = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), icMat);
@@ -431,6 +445,7 @@ function applyMaterial(obj) {
   // dış hatlar belirgin. Yarı saydam gövdede iç katmanların buruşuk görünmesini önler.
   const rimKey = !skin && d.rim ? JSON.stringify(d.rim) : '';
   const surfKey = (!skin && d.surf ? JSON.stringify(d.surf) : '') + rimKey;
+  m.userData.surf = !skin && d.surf ? d.surf : null;   // ışın izleyici aynı kaplamayı kendi gölgelendiricisinde çizer
   if (!skin && ((m.userData.sss || 0) !== sss || m.userData.sssColor !== d.subsurfaceColor || (m.userData.surfKey || '') !== surfKey)) {
     m.userData.sss = sss; m.userData.sssColor = d.subsurfaceColor; m.userData.surfKey = surfKey;
     const surf = !skin && d.surf ? d.surf : null, rim = rimKey ? d.rim : null;
@@ -494,7 +509,9 @@ function surfShader(sh, o) {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.37, 0.31), sfD * 0.55);`;
     rgh = `roughnessFactor = clamp(roughnessFactor + sfD * 0.45 + (sfF(vSurfP * 3.1) - 0.5) * 0.06, 0.02, 1.0);`;
     nrm = `float sfW = (sfF(vSurfP * 4.5 * ${sc}) - 0.5) * 0.0006 * sfK(0.12);`;
-    cc = `clearcoatNormal = sfBump(clearcoatNormal, sfW, vViewPosition);`;
+    cc = `#ifdef USE_CLEARCOAT
+    clearcoatNormal = sfBump(clearcoatNormal, sfW, vViewPosition);
+    #endif`;   // vernik yoksa clearcoatNormal tanımsız (derleme hatası)
   } else if (T === 'wood') {
     col = `vec3 sq = ${AX} * ${sc}; float sfR = fract(length(sq.yz) * 26.0 + sfF(sq * vec3(1.2, 7.0, 7.0)) * 3.5 + sq.x * 0.6);
       float sfB = smoothstep(0.0, 0.12, sfR) * smoothstep(0.7, 0.3, sfR);
@@ -1688,7 +1705,7 @@ function writeChannel(o, ch, v) {
   } else if (ch === 'l' && ud.kind === 'light') {
     const L = ud.lightData;
     if (v.color != null) { L.color = v.color; ud.light.color.set(v.color); }
-    if (v.power != null) { L.power = v.power; ud.light.intensity = L.type === 'sun' ? L.power : L.power * W2CD; }
+    if (v.power != null) { L.power = v.power; ud.light.intensity = lightIntensity(L); if (ud.light.userData.area) ud.light.userData.area.power = L.power; }
   } else if (ch === 'c' && ud.kind === 'camera' && v.fov != null) {
     ud.camData.fov = v.fov; ud.cam.fov = v.fov; ud.cam.updateProjectionMatrix();
   }
@@ -2331,6 +2348,7 @@ function menuItems(name) {
       { label: 'Örnek Film: Otomobilin Hikâyesi (belgesel)', icon: '🚗', action: () => loadFilm('films/otomobil.js') },
       { label: 'Örnek Film: Nasıl Çalışır — otomobil mekanizmaları', icon: '⚙', action: () => loadFilm('films/otomobil_mekanizma.js') },
       { label: 'Örnek Model: Kazan Dairesi — yarışma birincisi masa lambası', icon: '💡', action: () => loadFilm('films/yarisma_12.js') },
+      { label: 'Örnek Model: Kazan Dairesi — gerçekçi vitrin (ışın izleme)', icon: '📷', action: () => loadFilm('films/kazan_vitrin.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];
@@ -2712,14 +2730,14 @@ function renderProps() {
       body.append(el('div', 'ph', `💡 Işık — ${esc(o.name)}`));
       body.append(section('Işık', b => {
         const typeRow = el('div', 'group');
-        for (const [t, l] of [['point', 'Nokta'], ['sun', 'Güneş'], ['spot', 'Spot']]) {
+        for (const [t, l] of [['point', 'Nokta'], ['sun', 'Güneş'], ['spot', 'Spot'], ['area', 'Alan']]) {
           const bt = el('button', L.type === t ? 'on' : '', l);
           bt.onclick = () => { L.type = t; if (t === 'sun' && L.power > 100) L.power = 3; if (t !== 'sun' && L.power < 50) L.power = 1000; buildLight(o); changed(); pushUndo('Işık türü'); };
           typeRow.append(bt);
         }
         b.append(row('Tür', typeRow));
         b.append(row('Renk', colorInput(() => L.color, v => { L.color = v; o.userData.light.color.set(v); }, 'Işık rengi')));
-        const upd = () => { o.userData.light.intensity = L.type === 'sun' ? L.power : L.power * W2CD; };
+        const upd = () => { o.userData.light.intensity = lightIntensity(L); if (o.userData.light.userData.area) o.userData.light.userData.area.power = L.power; };
         b.append(row(L.type === 'sun' ? 'Güç' : 'Güç (W)', numField(() => L.power, v => { L.power = v; upd(); }, { min: 0, step: L.type === 'sun' ? 0.05 : 10, prec: L.type === 'sun' ? 2 : 0, commit: () => pushUndo('Işık gücü') })));
         if (L.type === 'spot') {
           b.append(row('Açı', numField(() => L.angle, v => { L.angle = v; }, { min: 1, max: 180, step: 0.5, prec: 1, unit: '°', live: () => { o.userData.light.angle = L.angle * DEG / 2; }, commit: () => { buildLight(o); pushUndo('Spot açısı'); } })));
@@ -3390,7 +3408,7 @@ function applyCommon(o, opt) {
 function findObj(x) { return typeof x === 'string' ? S.objects.find(o => o.name === x) : typeof x === 'number' ? S.objects.find(o => o.userData.id === x) : x; }
 const MAT_KEYS = ['side', 'receiveShadow', 'surf', 'rim', 'color', 'metal', 'rough', 'emissive', 'emissiveStrength', 'opacity', 'blend', 'clearcoat', 'clearcoatRough', 'sheen', 'sheenColor', 'sheenRough', 'transmission', 'ior', 'thickness', 'subsurface', 'subsurfaceColor', 'specular', 'skin'];
 
-const LIGHT_KEYS = ['color', 'power', 'angle', 'blend', 'shadow', 'radius', 'sunAngle', 'shadowSize', 'shadowNear', 'shadowFar', 'shadowBias', 'normalBias', 'shadowMap'];
+const LIGHT_KEYS = ['color', 'power', 'angle', 'blend', 'shadow', 'radius', 'sunAngle', 'size', 'shadowSize', 'shadowNear', 'shadowFar', 'shadowBias', 'normalBias', 'shadowMap'];
 const COMMON_KEYS = ['name', 'p', 'rot', 's', 'target', 'parent', 'visible'];
 const MESH_KEYS = [...COMMON_KEYS, ...MAT_KEYS, 'smooth', 'mods', 'castShadow', 'params', 'maps', 'shaderHook', 'shaderKey'];
 /** Tanınmayan seçenek sessizce yok sayılmasın: render günlüğüne (console.error) bir kez uyarı düşer. */
@@ -3509,7 +3527,7 @@ const api = {
     for (const k of LIGHT_KEYS) if (opt[k] != null) L[k] = opt[k];
     warnUnknown('light', opt, LIGHT_KEYS);
     if (L.power == null) L.power = type === 'sun' ? 3 : 1000;
-    const o = createObject({ kind: 'light', name: uniqueName(opt.name || { point: 'Nokta Işık', sun: 'Güneş', spot: 'Spot Işık' }[type]), light: L });
+    const o = createObject({ kind: 'light', name: uniqueName(opt.name || { point: 'Nokta Işık', sun: 'Güneş', spot: 'Spot Işık', area: 'Alan Işık' }[type]), light: L });
     return applyCommon(o, opt);
   },
   /** Kamera: p, target (bakılan nokta), fov (derece, dikey) */

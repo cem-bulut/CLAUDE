@@ -26,6 +26,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   sürüş). Zaman yolu, dönem donatıları, yandan kayan bilgi paneli (`title({panel: true, year, lines})`).
   Her bölümün ardından `films/otomobil_mekanizma.js`: aracın nasıl çalıştığı (röntgen gövde, `lib/mekanizma.js`, 3B etiketler,
   Türkçe anlatım). Kurgu `otomobil_kurgu.js`, ses `otomobil_ses.mjs`, birleştirme `tools/ses/kurgu.mjs` (BETIK.md › Ses).
+- `films/kazan_vitrin.js`: **mimari görselleştirme gerçekçiliğinde ürün karesi** (yarışma birincisi lamba, mavi saat çalışma odası,
+  ışın izleme). Gerçekçi durağan kare için buradan başlayın.
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
@@ -227,6 +229,11 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Yarışma deneyimi: 20 ajandan 6'sı kuyruk dışı tek kare render'a kaçtı, çünkü teşhis için üç kare beklemek pahalıydı. Teşhis araçlarını
   (`--kare`, `--kirp`, `--info`) baştan verin; aynı hatayı her ajan ayrı ayrı 4–7 render harcayarak buldu: ortak bir "bilinen sorunlar"
   kanalı olsaydı ilk bulan haber verebilirdi.
+- Işın izleyici artık `surf` kaplamalarını ve alan ışığını (`light('area')`, MIS) destekler. Gerçekçi vitrin karesi için
+  ISIN.md › "Mimari görselleştirme gerçekçiliği" listesine uyun. Parıltı noktalarının kaynağını ışıkları tek tek kapatarak bulun:
+  sıcak noktalar lamba içindeki büyük yarıçaplı nokta ışıktan, beyaz noktalar parlak yüzeyde alan ışığından geliyordu.
+- `surf: {type: 'paint'}` verniksiz (clearcoat yok) malzemede raster gölgelendiriciyi derleme hatasıyla bozuyordu
+  (`clearcoatNormal` tanımsız): kabartı artık `#ifdef USE_CLEARCOAT` içinde.
 
 ## Regresyon testleri
 
@@ -235,7 +242,7 @@ Her test ağın kapalı kaldığını (her kenar iki yüzde, ters yönde), Euler
 Yeni ağ işlemi eklerken buraya test ekleyin. Şekil üreteçleri (torna, boru, yay, yuvarlatılmış kutu, otomatik yumuşatma):
 `node --import ./tools/test/kanca.mjs tools/test/sekil_test.mjs`. Işıkların gerçek konumu (spot 1 m hatası): `node tools/test/isik_test.mjs`. `kanca.mjs`, Node'da `three` içe aktarımını `vendor/`a yönlendirir.
 
-`films/test/pt_test.js` Cornell kutusu ışın izleme testidir: cam, altın, kadife ve ışıyan panel içerir.
+`films/test/pt_test.js` Cornell kutusu ışın izleme testidir: cam, altın, kadife ve ışıyan panel içerir. `films/test/pt_surf_test.js`: ışın izleyicide yordamsal kaplamalar ve alan ışığı (raster ile karşılaştırın).
 
 ```bash
 node tools/render.mjs films/test/pt_test.js --engine path --spp 64 --width 640 --height 480 --frame 1 -o pt.png
