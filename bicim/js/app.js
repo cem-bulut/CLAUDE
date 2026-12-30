@@ -2330,6 +2330,7 @@ function menuItems(name) {
       { label: 'Örnek Film: Anı — mimik ve jest (60 fps)', icon: '🙂', action: () => loadFilm('films/ani.js') },
       { label: 'Örnek Film: Otomobilin Hikâyesi (belgesel)', icon: '🚗', action: () => loadFilm('films/otomobil.js') },
       { label: 'Örnek Film: Nasıl Çalışır — otomobil mekanizmaları', icon: '⚙', action: () => loadFilm('films/otomobil_mekanizma.js') },
+      { label: 'Örnek Model: Kazan Dairesi — yarışma birincisi masa lambası', icon: '💡', action: () => loadFilm('films/yarisma_12.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];

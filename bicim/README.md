@@ -80,6 +80,11 @@ elektrik motoru, lidar). Türkçe seslendirme, sözcüğe bağlı 3B etiketler v
 içerir. Araçlar `tools/araba/` ile SDF'den üretilir; kurgu `films/otomobil_kurgu.js`, ses `films/otomobil_ses.mjs`,
 birleştirme `tools/ses/kurgu.mjs`. İşlenmiş hâli: `films/otomobil.mp4` (1080p30), kontak sayfası `films/otomobil_kontak.jpg`.
 
+## Tasarım yarışması: masa lambası
+
+20 ajan aynı nesneyi farklı üsluplarda modelledi; raporları uygulamayı iyileştirmek için kullanıldı. Birinci:
+`films/yarisma_12.js` **Kazan Dairesi** (steampunk). Sonuçlar, karşılaştırma ve çıkan düzeltmeler: [YARISMA.md](YARISMA.md).
+
 ## Kod yapısı
 
 - `index.html`, `style.css` — arayüz düzeni (üst menü, araç çubuğu, görünüm, sahne ağacı, özellikler, zaman çizelgesi)

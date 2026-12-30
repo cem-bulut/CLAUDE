@@ -12,6 +12,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 | [ISIN.md](ISIN.md) | Işın izleme motoru: mimari, BSDF, NEE, gürültü giderme, kullanım, llvmpipe/SwiftShader bulgusu, sınırlamalar, yol haritası |
 | [BETIK.md](BETIK.md) | Betik API'si başvurusu, komut satırı render, `films/lib` kütüphaneleri, ses üretimi (`tools/ses/`) |
 | [README.md](README.md) | Özellik listesi ve kod yapısı |
+| [YARISMA.md](YARISMA.md) | 20 ajanlı masa lambası tasarım yarışması: sonuç, raporlardan çıkan uygulama düzeltmeleri, açık kalanlar |
 
 Örnek filmler (betik + işlenmiş çıktı):
 
