@@ -99,7 +99,11 @@ Gelişmiş katmanlar: `clearcoat`, `clearcoatRough`, `sheen`, `sheenColor`, `she
 `surf: {type, dust, dustTop, scale, axis, offset}` yordamsal kaplama (nesne uzayında gürültü, `fwidth` ile söner): `paint` (renk dalgası, alt kenarda toz,
 clearcoat normalinde portakal kabuğu), `wood` (damar halkaları), `leather` (gren), `fabric`, `rubber` (toz), `metal`/`iron` (oksit,
 pürüz), `chrome` (hafif lekelenme), `concrete` (ham beton: lekeler, kabarcık boşlukları), `marble` (damarlı; `vein` damar rengi),
-`brushed` (fırçalanmış metal; çizgiler `axis` boyunca). `axis` (`'x'`/`'y'`/`'z'`): ahşap damarı ve fırça yönü; `offset` [x,y,z]: desen
+`brushed` (fırçalanmış metal; çizgiler `axis` boyunca). Mimari kaplamalar: `stone` (düzensiz taş örgü, Voronoi; `vein` derz harcı rengi, `scale` ≈ metrede taş sayısı),
+`tile` (kare karo; `scale` metrede karo, `vein` derz rengi; 60 cm traverten ≈1,67, mozaik ≈40), `plaster` (sıva: lekeler, alt kenarda
+`dust`/`dustTop` kirlenme), `parquet` (şaşırtmalı tahta, tahta başına ton; `scale` metrede tahta sırası, boy 1,4 m). `tile` ve
+`parquet` için `axis` yüzeyin **normal** eksenidir (zemin `'z'`, güneye bakan duvar `'y'`). Bu kaplamalar nesne uzayında çalışır:
+dünya hizalı desen için parçaları dünya başlangıcında tek ağda birleştirin (`lib/ev.js` `bx` toplu ağları böyle kurar). `axis` (`'x'`/`'y'`/`'z'`): ahşap damarı ve fırça yönü; `offset` [x,y,z]: desen
 merkezi (ör. ahşap halka merkezini kaydırıp düz damar elde etmek). `dustTop`: tozun bittiği yükseklik (m, varsayılan 0,62 — araç
 ölçeği; masa nesnesinde ≈0,05 ya da `dust: 0`). Araç malzemeleri `tools/araba/arabalar.mjs` `MAT` içinde tanımlı (`uret.mjs --teker` yeniler).
 `rim: {min, pow}` röntgen kenarı: saydamlık bakış açısıyla değişir (`opacity × mix(min, 1, (1−|N·V|)^pow)`). Kameraya dönük
@@ -260,6 +264,16 @@ yazar. Kaynak: <https://github.com/makehumancommunity/makehuman>.
 
 Varlıktaki `meta`: `nBody`, `subdivOffset` (−1: kafes sık olduğu için bir düzey az bölünür), `eye`, `eyeRad`,
 `mouthZ`, `lipUp`, `lipLo`, `mouthW`, `noseTip`, `jawPivot`, `mouthIsland` (0: MH ağız adası koyulaştırması kapalı), `eyeRim` (göz kenarı maske yarıçapı, MH 0,016, kendi taban 0,014). `gercek.js` bunlar varsa kullanır, yoksa MH değerleri geçerlidir.
+
+### `lib/ev.js`: mimari kit (`films/ev.js`)
+
+`kit(api)` → `{ M, def, bx, rbx, frame, wall, glazing, flush, ... }`. `M` malzeme paleti (taş, sıva, doğrama, cam, traverten, mozaik, su,
+tik, meşe parke, ceviz, çelik, pirinç, mermer, kumaşlar). `bx(x0,x1,y0,y1,z0,z1, anahtar, {round, seg})` yuvarlatılmış kutuyu o
+malzemenin toplu ağına ekler; `flush()` her malzeme için tek ağ kurar (sahnede yüzlerce kutu = birkaç nesne). `wall(dir, a0, a1, n0, n1,
+z0, z1, delikler, anahtar)` boşluklu duvar, `glazing(dir, c, a0, a1, z0, z1, {panels, slide, door, out, face, inFace})` doğrama + kanat +
+cam + kol + denizlik. `frame(ox, oy, rot, oz)` mobilya için yerel çerçeve. Mobilya: `sofa`, `armchair`, `table`, `chair`, `stool`, `bed`,
+`lounger`, `shelf`, `artwork`, `pendant`, `floorLamp`, `pot`. Bitki: `olive`, `cypress`, `lavender`, `grassClump`, `broadPlant`, `leaf`.
+Arazi: `ground(x0,x1,y0,y1,nx,ny,yükseklik(x,y), malzeme)`.
 
 ### `lib/araba.js`: otomobiller (`tools/araba/`)
 

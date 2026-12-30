@@ -117,6 +117,11 @@ Yarışma birincisi lambanın "fotoğraf gibi" vitrin karesinden çıkanlar:
    noktaları (gren) yapar. `thin` malzemede ışın sapmadan geçer (`mix(1, color, opacity)` renk alır) ya da iki arayüzlü Fresnel
    olasılığıyla (`2R/(1+R)`, `ior`) pürüzlülük kadar dağılarak yansır; ışıma `emissive × opacity`. Kaynağı bulmak için camı
    gizleyen/ışımasını kapatan iki `_dbg` sahnesi yeterliydi.
+11. **Albedo G-arabelleği birikimli**: tek, piksel merkezli albedo örneği ince derzleri (karo, taş) testere dişi/kesik çizgiye çevirir;
+    albedo ilk 32 örnekte titreşimli ve mercekli ortalanır (`ALB_N`). **Pürüzsüz cam ve su G-arabelleğinde geçilir**: yoksa süzgeç cam
+    düzlemini tek yüzey sanıp ardındaki her şeyi buzlu cam gibi bulandırır (pencereden görünen manzara, havuz tabanı).
+12. Yordamsal gök dokusu (`flipY` yok) ışın izleyicide baş aşağıydı: gök rengi zeminden, zemin rengi tepeden geliyordu (`envFlip`).
+    Belirti: raster gökyüzü mavi, ışın izlenmiş gri-kahve. Ev sahnesi: `films/ev.js` (gündüz), `films/ev_aksam.js` (mavi saat).
 10. Süre (llvmpipe): 640×360 64 spp ≈ 100 sn; 1280×720 640 spp ≈ 78 dk, 512 spp yakın plan ≈ 60 dk.
 
 ## Kaynaklar

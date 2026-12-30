@@ -28,6 +28,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   Türkçe anlatım). Kurgu `otomobil_kurgu.js`, ses `otomobil_ses.mjs`, birleştirme `tools/ses/kurgu.mjs` (BETIK.md › Ses).
 - `films/kazan_vitrin.js`: **mimari görselleştirme gerçekçiliğinde ürün karesi** (yarışma birincisi lamba, mavi saat çalışma odası,
   ışın izleme). Gerçekçi durağan kare için buradan başlayın.
+- `films/ev.js` / `films/ev_aksam.js`: **mimari dış/iç mekân** (Zeytinli Ev: taş + sıva iki katlı Ege evi, havuz, pergola, zeytin,
+  dört kamera; altın saat ve mavi saat). Mimari kit `lib/ev.js` (toplu ağ, duvar/doğrama, mobilya, bitki). Bina sahnesine buradan başlayın.
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
@@ -236,6 +238,10 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   olur: opaklık yazı-tura ile örneklenir ve cam ara sıra opak parlak yüzeye dönüşür. Malzemeye `thin: true` verin (ince cam).
 - `surf: {type: 'paint'}` verniksiz (clearcoat yok) malzemede raster gölgelendiriciyi derleme hatasıyla bozuyordu
   (`clearcoatNormal` tanımsız): kabartı artık `#ifdef USE_CLEARCOAT` içinde.
+- Ev sahnesi dersleri: iki katmanlı duvarda (taş + iç sıva) iç katman köşeye kadar uzarsa dış cephede ince açık renkli dikey çizgi
+  görünür; iç katmanı dış katman kalınlığı kadar kısaltın, dik duvarın dış katmanını köşeye değdirin. Cephede serbest düşen iniş borusu
+  konsol altında kolon gibi okunur. Işın izleyicide cam buzlu, karo derzi kesik ya da gök gri-kahve görünürse ISIN.md › 11–12.
+  İç mekân karesinde pozlamayı `onFrame` ile kareye göre değiştirin (`api.post({exposure})`, `films/ev.js` `cameras`).
 
 ## Regresyon testleri
 

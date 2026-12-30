@@ -2395,6 +2395,8 @@ function menuItems(name) {
       { label: 'Örnek Film: Nasıl Çalışır — otomobil mekanizmaları', icon: '⚙', action: () => loadFilm('films/otomobil_mekanizma.js') },
       { label: 'Örnek Model: Kazan Dairesi — yarışma birincisi masa lambası', icon: '💡', action: () => loadFilm('films/yarisma_12.js') },
       { label: 'Örnek Model: Kazan Dairesi — gerçekçi vitrin (ışın izleme)', icon: '📷', action: () => loadFilm('films/kazan_vitrin.js') },
+      { label: 'Örnek Model: Zeytinli Ev — mimari (gündüz, ışın izleme)', icon: '🏡', action: () => loadFilm('films/ev.js') },
+      { label: 'Örnek Model: Zeytinli Ev — mavi saat', icon: '🌆', action: () => loadFilm('films/ev_aksam.js') },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];

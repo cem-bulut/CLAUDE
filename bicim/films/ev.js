@@ -25,8 +25,10 @@ export function ev(api, { aksam = false } = {}) {
   // ======================= ZEMİN KAT =======================
   // Duvarlar: dışta 24 cm taş, içte 6 cm sıva (aynı boşluklarla)
   const twoLayer = (dir, a0, a1, outA, outB, inA, inB, holes) => {
-    wall(dir, a0, a1, outA, outB, -0.35, H1, holes, 'stone');
-    wall(dir, a0, a1, inA, inB, 0, H1, holes.map(h => ({ ...h, z0: Math.max(0, h.z0) })), 'plasterIn');
+    // doğu/batı taş duvarı köşede güney/kuzey taşına değmeli (0,24…7,76), sıva içte 0,3…7,7
+    if (dir === 'y') wall(dir, 0.24, 7.76, outA, outB, -0.35, H1, holes, 'stone');
+    else wall(dir, a0, a1, outA, outB, -0.35, H1, holes, 'stone');
+    wall(dir, dir === 'x' ? a0 + 0.24 : a0, dir === 'x' ? a1 - 0.24 : a1, inA, inB, 0, H1, holes.map(h => ({ ...h, z0: Math.max(0, h.z0) })), 'plasterIn');
   };
   const hS = [{ a0: -6.5, a1: 2.9, z0: 0, z1: 2.75 }, { a0: 3.6, a1: 6.4, z0: 1.0, z1: 2.4 }];
   const hN = [{ a0: -2.9, a1: -1.6, z0: 0.9, z1: 2.4 }, { a0: 3.6, a1: 5.6, z0: 1.1, z1: 2.2 }];
