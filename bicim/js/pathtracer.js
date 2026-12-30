@@ -356,13 +356,21 @@ void main(){
   // G-arabelleği: 1 = normal + derinlik, 2 = albedo (gürültü süzgeci için)
   if (mode > 0) {
     float d, id, sd; vec3 n, gn;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
       if (!trace(ro, rd, d, n, gn, id, sd)) { gl_FragColor = mode == 1 ? vec4(-rd, 1e6) : albAcc(vec3(1.0)); return; }
       Mat m = getMat(id);
       if (isAdd(m) || m.opacity < 0.5) { ro += rd * (d + 1e-3); continue; }
       // pürüzsüz cam/su: G-arabelleği camın ardındakini göstersin, yoksa süzgeç cam düzlemini tek yüzey sanıp
-      // ardındaki her şeyi buzlu cam gibi bulandırır
-      if (i < 3 && m.transmission > 0.5 && m.rough < 0.05 && m.metal < 0.5) { ro += rd * (d + 1e-3); continue; }
+      // ardındaki her şeyi buzlu cam gibi bulandırır. Işın Snell ile kırılır: düz camda iki kırılma birbirini
+      // götürür, eğri kalın camda (küre) görüntü renk arabelleğiyle aynı ters dönmüş görüntü olur.
+      if (i < 5 && m.transmission > 0.5 && m.rough < 0.05 && m.metal < 0.5) {
+        vec3 hp = ro + rd * d;
+        if (isThin(m)) { ro = hp + rd * 1e-3; continue; }
+        bool into = sd > 0.0;                       // izleyiciyle aynı: sd > 0 ise cama giriyor
+        vec3 nn = dot(n, rd) < 0.0 ? n : -n;
+        vec3 t = refract(rd, nn, into ? 1.0 / max(m.ior, 1.0) : max(m.ior, 1.0));
+        if (dot(t, t) > 0.0) { rd = normalize(t); ro = hp + rd * 1e-3; continue; }
+      }
       if (m.sType > 0.5 && mode == 2) applySurfColor(m, objPos());   // gürültü süzgeci dokuyu albedo olarak korusun
       float camZ = dot(ro + rd * d - cameraWorld[3].xyz, -normalize(cameraWorld[2].xyz));
       if (mode == 1) gl_FragColor = vec4(n, camZ);
