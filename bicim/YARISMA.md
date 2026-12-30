@@ -17,6 +17,11 @@ kullanıldı; ardından bütün girişler düzeltilmiş uygulamayla aynı koşul
 | 4 | 16 | Kamara | Denizcilik: zeytin yeşili, pirinç kafes (masada kafes gölgesi) |
 | 5 | 19 | Zanaatkâr | El zanaatı: ceviz, dikişli deri sargılar, pirinç menteşe |
 
+Kazananın ışın izlenmiş karesi (1280×720, 128 örnek, llvmpipe'ta 17 dk; ışın izleyici `surf` dokularını değil temel rengi
+kullandığı için masa düz görünür, abajurdaki parıltı noktaları gürültüdür):
+
+![Kazan Dairesi, ışın izleme](docs/yarisma/kazanan_isin.png)
+
 Diğer girişler: 01 Dökümhane, 02 Kreis, 03 Lys, 04 Comet, 06 Çizgi, 07 Pergel (mimar), 08 Tezgâh, 10 Take-no-akari,
 11 Hale, 13 Kalıp, 14 Kemik, 15 Aurelia, 17 Zikzak, 18 Lupa, 20 PERGEL. Betikler `films/yarisma_NN.js`; kazanan Render menüsünde
 "Örnek Model" olarak açılır.
