@@ -35,7 +35,7 @@ uniform sampler2D posTex;    // xyz: nesne uzayı konumu (yordamsal kaplama dese
 uniform sampler2D matTex;
 uniform sampler2D lightTex;
 uniform int lightCount;
-uniform sampler2D envMap; uniform bool useEnvMap; uniform mat3 envRot; uniform float envIntensity, bgIntensity;
+uniform sampler2D envMap; uniform bool useEnvMap, envFlip; uniform mat3 envRot; uniform float envIntensity, bgIntensity;
 uniform vec3 hemiSky, hemiGround, hemiUp, ambient, bgColor; uniform bool bgFromEnv;
 uniform vec3 fogColor; uniform float fogDensity;
 uniform mat4 cameraWorld, invProj; uniform bool ortho; uniform float lensRadius, focusDist;
@@ -88,7 +88,25 @@ float sfN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f)
              mix(mix(sfH(i + vec3(0,0,1)), sfH(i + vec3(1,0,1)), f.x), mix(sfH(i + vec3(0,1,1)), sfH(i + vec3(1,1,1)), f.x), f.y), f.z); }
 float sfF(vec3 p) { float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * sfN(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
 vec3 sfAX(Mat m, vec3 P) { vec3 q = P + m.sOff; return m.sAxis < 0.5 ? q : m.sAxis < 1.5 ? q.yxz : q.zxy; }
-// tür: 1 boya, 2 ahşap, 3 deri, 4 kauçuk, 5 metal, 6 demir, 7 krom, 8 beton, 9 mermer, 10 fırçalanmış, 11 kumaş
+vec3 sfH3(vec3 p) { return vec3(sfH(p), sfH(p + vec3(31.7, 4.1, 7.3)), sfH(p + vec3(5.3, 17.9, 23.1))); }
+vec3 sfVor(vec3 x) { vec3 i = floor(x), f = fract(x); float d1 = 8.0, d2 = 8.0, h = 0.0;
+  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) {
+    vec3 g = vec3(a, b, c), r = g + 0.15 + 0.7 * sfH3(i + g) - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; h = sfH(i + g + vec3(0.37, 0.11, 0.73)); } else if (d < d2) d2 = d; }
+  return vec3(sqrt(d1), sqrt(d2), h); }
+// karo: derz (G) ve karo karması (h)
+float sfTile(Mat m, vec3 P, out float h){ vec2 g = sfAX(m, P).yz * m.sScale, c = floor(g), f = fract(g);
+  float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)), w = 0.0028 * m.sScale; h = sfH(vec3(c, 1.3));
+  return 1.0 - smoothstep(w * 0.55, w, e); }
+float sfWood(vec3 sq);
+// parke: derz (G), damar (B), tahta karması (h)
+float sfParq(Mat m, vec3 P, out float B, out float h){ vec3 q = sfAX(m, P); float sc = m.sScale;
+  float row = floor(q.z * sc), u = q.y + sfH(vec3(row, 4.0, 1.0)) * 1.4, seg = floor(u / 1.4), fu = fract(u / 1.4) * 1.4, fv = fract(q.z * sc) / sc;
+  float e = min(min(fu, 1.4 - fu), min(fv, 1.0 / sc - fv)); h = sfH(vec3(row, seg, 2.1));
+  B = sfWood(vec3(u * 0.8, q.z + 0.3 + h * 0.4, q.x - 0.25 - h * 0.3));
+  return 1.0 - smoothstep(0.0006, 0.0013, e); }
+// tür: 1 boya, 2 ahşap, 3 deri, 4 kauçuk, 5 metal, 6 demir, 7 krom, 8 beton, 9 mermer, 10 fırçalanmış, 11 kumaş,
+//      12 taş duvar, 13 karo, 14 sıva, 15 parke
 float sfWood(vec3 sq){ float r = fract(length(sq.yz) * 26.0 + sfF(sq * vec3(1.2, 7.0, 7.0)) * 3.5 + sq.x * 0.6);
   return smoothstep(0.0, 0.12, r) * smoothstep(0.7, 0.3, r); }
 float surfHeight(Mat m, vec3 P){
@@ -99,6 +117,10 @@ float surfHeight(Mat m, vec3 P){
   if (T == 6) return (sfF(P * 70.0) - 0.5) * 0.0004;
   if (T == 8) { vec3 sq = P * sc; return (sfF(sq * 55.0) - 0.5) * 0.0005 - smoothstep(0.82, 0.9, sfN(sq * 160.0)) * 0.0008; }
   if (T == 10) return (sfN(sfAX(m, P) * sc * vec3(3.0, 1400.0, 1400.0)) - 0.5) * 0.00008;
+  if (T == 12) { vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); return smoothstep(0.0, 0.22, V.y - V.x) * 0.008 + (sfF(P * 40.0) - 0.5) * 0.0015; }
+  if (T == 13) { float h; float G = sfTile(m, P, h); return -G * 0.0015 + (h - 0.5) * 0.0004; }
+  if (T == 14) return (sfN(P * 700.0) - 0.5) * 0.00025 + (sfF(P * 22.0) - 0.5) * 0.0008;
+  if (T == 15) { float B, h; float G = sfParq(m, P, B, h); return -G * 0.0008 + B * 0.0002; }
   return 0.0;
 }
 void applySurfColor(inout Mat m, vec3 P){
@@ -135,7 +157,22 @@ void applySurfColor(inout Mat m, vec3 P){
     float L = sfN(sfAX(m, P) * sc * vec3(3.0, 1400.0, 1400.0));
     m.color *= 0.93 + 0.1 * L; m.rough += (L - 0.5) * 0.16;
   } else if (T == 11) {
-    m.color *= 0.9 + 0.1 * sfN(P * 420.0) + 0.06 * (sfF(P * 6.0) - 0.5);
+    m.color *= 0.9 + 0.1 * sfN(P * 420.0) + 0.06 * (sfF(P * 6.0) - 0.5);  } else if (T == 12) {
+    vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); float E = V.y - V.x, Mo = 1.0 - smoothstep(0.022, 0.05, E);
+    vec3 St = m.color * (0.72 + 0.5 * V.z) * mix(vec3(1.0), vec3(1.08, 0.97, 0.84), sfH(vec3(V.z * 91.0, 3.0, 7.0))) * (0.86 + 0.28 * sfF(P * 30.0));
+    m.color = mix(St, m.sVein * (0.9 + 0.2 * sfF(P * 60.0)), Mo);
+    m.rough = mix(max(m.rough, 0.7) + (V.z - 0.5) * 0.15, 0.95, Mo);
+  } else if (T == 13) {
+    float h; float G = sfTile(m, P, h);
+    m.color = mix(m.color * (0.93 + 0.12 * h) * (0.97 + 0.06 * sfF(P * 7.0)), m.sVein, G);
+    m.rough = mix(m.rough + (h - 0.5) * 0.08, 0.95, G);
+  } else if (T == 14) {
+    float D = m.sDust * smoothstep(m.sTop, m.sTop * 0.2, (P + m.sOff).z) * (0.5 + 0.5 * sfF(P * vec3(9.0, 9.0, 1.5)));
+    vec3 Q = P + m.sOff; m.color *= (0.955 + 0.07 * sfF(Q * 0.9)) * (0.985 + 0.03 * sfF(Q * 14.0));
+    m.color = mix(m.color, vec3(0.45, 0.41, 0.36), D * 0.5); m.rough = max(m.rough, 0.8) + D * 0.1;
+  } else if (T == 15) {
+    float B, h; float G = sfParq(m, P, B, h);
+    m.color *= mix(0.72, 1.12, B) * (0.8 + 0.35 * h) * (1.0 - G * 0.6); m.rough += (1.0 - B) * 0.1 + G * 0.3;
   }
   m.rough = clamp(m.rough, 0.02, 1.0);
 }
@@ -143,8 +180,8 @@ vec3 objPos(){ return textureSampleBarycoord(posTex, gBc, gFi.xyz).xyz; }
 // Kabartı: yükseklik alanının nesne uzayı eğimi → dünya (normal matrisi kovektörü doğru taşır) → yüzeye teğet kısım
 vec3 applySurfBump(Mat m, vec3 P, vec3 n){
   int T = int(m.sType + 0.5);
-  if (!(T == 1 || T == 2 || T == 3 || T == 6 || T == 8 || T == 10)) return n;
-  float e = T == 10 ? 0.00005 : T == 3 ? 0.0002 : 0.0004;
+  if (!(T == 1 || T == 2 || T == 3 || T == 6 || T == 8 || T == 10 || T >= 12)) return n;
+  float e = T == 10 ? 0.00005 : T == 3 ? 0.0002 : T == 12 ? 0.001 : T == 14 ? 0.0003 : 0.0004;
   float h0 = surfHeight(m, P);
   vec3 g = vec3(surfHeight(m, P + vec3(e, 0, 0)) - h0, surfHeight(m, P + vec3(0, e, 0)) - h0, surfHeight(m, P + vec3(0, 0, e)) - h0) / e;
   g = m.sNM * g; g -= n * dot(g, n);
@@ -154,7 +191,8 @@ vec3 applySurfBump(Mat m, vec3 P, vec3 n){
 vec3 envRadiance(vec3 d){
   if (useEnvMap) {
     vec3 t = envRot * d;
-    vec2 uv = vec2(atan(t.z, t.x) * (0.5 / PI) + 0.5, asin(clamp(t.y, -1.0, 1.0)) / PI + 0.5);
+    float v = asin(clamp(t.y, -1.0, 1.0)) / PI;
+    vec2 uv = vec2(atan(t.z, t.x) * (0.5 / PI) + 0.5, envFlip ? 0.5 - v : 0.5 + v);   // flipY'siz veri dokusunda (yordamsal gök) satır 0 = başucu
     return texture(envMap, uv).rgb * envIntensity;
   }
   float k = 0.5 * dot(d, hemiUp) + 0.5;
@@ -291,10 +329,12 @@ vec3 sampleBSDF(Mat m, vec3 n, vec3 V){
   return reflect(-V, H);
 }
 
+// albedo örneklerinin yürüyen ortalaması (alan derinliği ve kenar yumuşatma süzgeçte de doğru olsun)
+vec4 albAcc(vec3 a){ return vec4(mix(texture(prevTex, vUv).rgb, a, 1.0 / (sampleIndex + 1.0)), 1.0); }
 void main(){
   rng = pcg(uint(gl_FragCoord.x) + uint(gl_FragCoord.y) * 8191u) ^ pcg(uint(seed));
   // Kamera ışını (ince mercek)
-  vec2 jit = mode == 0 ? rand2() : vec2(0.5);
+  vec2 jit = mode == 1 ? vec2(0.5) : rand2();   // albedo (2) da titreşimli: ince derz/çizgi testere dişi olmasın
   vec2 ndc = ((gl_FragCoord.xy - 0.5 + jit) / resolution) * 2.0 - 1.0;
   vec3 ro, rd;
   if (ortho) {
@@ -303,7 +343,7 @@ void main(){
   } else {
     vec4 p = invProj * vec4(ndc, -1.0, 1.0); vec3 dir = normalize(p.xyz / p.w);
     vec3 lens = vec3(0.0);
-    if (lensRadius > 0.0 && mode == 0) {
+    if (lensRadius > 0.0 && mode != 1) {
       vec2 r = rand2(); float s = sqrt(r.x) * lensRadius, ph = 2.0 * PI * r.y; lens = vec3(s * cos(ph), s * sin(ph), 0.0);
       vec3 fp = dir * (focusDist / max(-dir.z, 1e-4)); dir = normalize(fp - lens);
     }
@@ -314,16 +354,19 @@ void main(){
   if (mode > 0) {
     float d, id, sd; vec3 n, gn;
     for (int i = 0; i < 4; i++) {
-      if (!trace(ro, rd, d, n, gn, id, sd)) { gl_FragColor = mode == 1 ? vec4(-rd, 1e6) : vec4(1.0); return; }
+      if (!trace(ro, rd, d, n, gn, id, sd)) { gl_FragColor = mode == 1 ? vec4(-rd, 1e6) : albAcc(vec3(1.0)); return; }
       Mat m = getMat(id);
       if (isAdd(m) || m.opacity < 0.5) { ro += rd * (d + 1e-3); continue; }
+      // pürüzsüz cam/su: G-arabelleği camın ardındakini göstersin, yoksa süzgeç cam düzlemini tek yüzey sanıp
+      // ardındaki her şeyi buzlu cam gibi bulandırır
+      if (i < 3 && m.transmission > 0.5 && m.rough < 0.05 && m.metal < 0.5) { ro += rd * (d + 1e-3); continue; }
       if (m.sType > 0.5 && mode == 2) applySurfColor(m, objPos());   // gürültü süzgeci dokuyu albedo olarak korusun
       float camZ = dot(ro + rd * d - cameraWorld[3].xyz, -normalize(cameraWorld[2].xyz));
       if (mode == 1) gl_FragColor = vec4(n, camZ);
-      else gl_FragColor = vec4(lum(m.emissive) > 0.5 ? vec3(1.0) : clamp(mix(m.color, vec3(0.5), m.transmission * 0.8), 0.04, 1.0), 1.0);
+      else gl_FragColor = albAcc(lum(m.emissive) > 0.5 ? vec3(1.0) : clamp(mix(m.color, vec3(0.5), m.transmission * 0.8), 0.04, 1.0));
       return;
     }
-    gl_FragColor = mode == 1 ? vec4(-rd, 1e6) : vec4(1.0); return;
+    gl_FragColor = mode == 1 ? vec4(-rd, 1e6) : albAcc(vec3(1.0)); return;
   }
 
   vec3 Lo = vec3(0.0), T = vec3(1.0);
@@ -461,6 +504,7 @@ function dataTex(arr, texels) {
   t.needsUpdate = true; return t;
 }
 
+const ALB_N = 32;   // albedo ortalaması için örnek sayısı
 export class PathTracer {
   constructor(renderer) {
     this.r = renderer;
@@ -474,7 +518,7 @@ export class PathTracer {
       vertexShader: QUAD_VS, fragmentShader: PT_FS, depthTest: false, depthWrite: false,
       uniforms: {
         bvh: { value: this.bvh }, attrTex: { value: this.attr }, posTex: { value: this.posAttr }, matTex: { value: this.matTex }, lightTex: { value: this.lightTex }, lightCount: { value: 0 },
-        envMap: { value: this.blackEnv }, useEnvMap: { value: false }, envRot: { value: new THREE.Matrix3() }, envIntensity: { value: 1 }, bgIntensity: { value: 1 },
+        envMap: { value: this.blackEnv }, useEnvMap: { value: false }, envRot: { value: new THREE.Matrix3() }, envFlip: { value: false }, envIntensity: { value: 1 }, bgIntensity: { value: 1 },
         hemiSky: { value: new THREE.Color() }, hemiGround: { value: new THREE.Color() }, hemiUp: { value: new THREE.Vector3(0, 0, 1) }, ambient: { value: new THREE.Color() },
         bgColor: { value: new THREE.Color() }, bgFromEnv: { value: false },
         fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 },
@@ -500,9 +544,9 @@ export class PathTracer {
   setSize(w, h) {
     if (this.size[0] === w && this.size[1] === h) return;
     this.size = [w, h];
-    for (const t of [this.a, this.b, this.nd, this.alb, this.d1, this.d2]) t?.dispose();
+    for (const t of [this.a, this.b, this.nd, this.alb, this.alb2, this.d1, this.d2]) t?.dispose();
     const T = this.rtType;
-    this.a = floatRT(w, h, T); this.b = floatRT(w, h, T); this.nd = floatRT(w, h, T); this.alb = floatRT(w, h, T);
+    this.a = floatRT(w, h, T); this.b = floatRT(w, h, T); this.nd = floatRT(w, h, T); this.alb = floatRT(w, h, T); this.alb2 = floatRT(w, h, T);
     this.d1 = floatRT(w, h, T); this.d2 = floatRT(w, h, T);
     this.reset();
   }
@@ -525,7 +569,7 @@ export class PathTracer {
     for (const m of meshes) { const e = m.matrixWorld.elements; sig += m.geometry.uuid + (m.geometry.attributes.position?.version | 0) + ':' + e[0].toFixed(5) + e[1].toFixed(5) + e[5].toFixed(5) + e[10].toFixed(5) + e[12].toFixed(5) + e[13].toFixed(5) + e[14].toFixed(5) + e[2].toFixed(5) + e[6].toFixed(5) + ';'; }
     // Malzemeler
     const mats = [], matIndex = new Map();
-    const SURF_T = { paint: 1, wood: 2, leather: 3, rubber: 4, metal: 5, iron: 6, chrome: 7, concrete: 8, marble: 9, brushed: 10, fabric: 11 };
+    const SURF_T = { paint: 1, wood: 2, leather: 3, rubber: 4, metal: 5, iron: 6, chrome: 7, concrete: 8, marble: 9, brushed: 10, fabric: 11, stone: 12, tile: 13, plaster: 14, parquet: 15 };
     const nmS = new THREE.Matrix3();
     const matOf = m => {
       const M = m.material, sf = M.userData.surf && SURF_T[M.userData.surf.type] ? M.userData.surf : null;
@@ -544,7 +588,7 @@ export class PathTracer {
         ...new THREE.Color(M.userData.sssColor || '#ff6a4a').toArray(), M.userData.sss || 0,
         M.specularIntensity ?? 1, 0, 0, 0]);
       if (sf) {
-        nmS.getNormalMatrix(m.matrixWorld); const e = nmS.elements, vein = new THREE.Color(sf.vein || '#6d6a66'), off = sf.offset || [0, 0, 0];
+        nmS.getNormalMatrix(m.matrixWorld); const e = nmS.elements, vein = new THREE.Color(sf.vein || { stone: '#b9b0a0', tile: '#9d978d' }[sf.type] || '#6d6a66'), off = sf.offset || [0, 0, 0];
         mats[i].push(SURF_T[sf.type], sf.scale ?? 1, sf.dust ?? 0, sf.dustTop ?? 0.62,
           { x: 0, y: 1, z: 2 }[sf.axis || 'x'] ?? 0, off[0], off[1], off[2], vein.r, vein.g, vein.b, 0,
           e[0], e[1], e[2], 0, e[3], e[4], e[5], 0, e[6], e[7], e[8], 0);
@@ -604,6 +648,7 @@ export class PathTracer {
     const bg = scene.background;
     const envTex = bg && bg.isTexture && bg.mapping === THREE.EquirectangularReflectionMapping ? bg : null;
     U.useEnvMap.value = !!envTex; U.envMap.value = envTex || this.blackEnv;
+    U.envFlip.value = !!envTex && !envTex.flipY;
     U.bgFromEnv.value = !!envTex; U.bgIntensity.value = scene.backgroundIntensity ?? 1;
     U.envIntensity.value = envTex ? (scene.environmentIntensity ?? 1) : 1;
     // Dünya yönü → eşdikdörtgen doku yönü (Biçim'in Z-yukarı göğü için backgroundRotation = (−90°, 0, 0))
@@ -689,11 +734,16 @@ export class PathTracer {
     const prevAuto = this.r.autoClear; this.r.autoClear = true;
     if (!this.gbufValid) {
       U.mode.value = 1; U.seed.value = 1; this.pass(this.mat, this.nd);
-      U.mode.value = 2; this.pass(this.mat, this.alb);
-      this.gbufValid = true;
+      this.gbufValid = true; this.albN = 0;
     }
-    U.mode.value = 0;
     for (let i = 0; i < n; i++) {
+      // albedo: ilk ALB_N örnekte titreşimli/mercekli ışınlarla ortalanır
+      if (this.albN < ALB_N) {
+        U.mode.value = 2; U.prevTex.value = this.alb.texture; U.sampleIndex.value = this.albN;
+        U.seed.value = (this.albN * 7741 + 911) % 4294967295; this.pass(this.mat, this.alb2);
+        [this.alb, this.alb2] = [this.alb2, this.alb]; this.albN++;
+      }
+      U.mode.value = 0;
       U.prevTex.value = this.a.texture; U.sampleIndex.value = this.samples;
       U.seed.value = ((opt.seedBase ?? 0) * 7919 + this.samples * 104729 + 17) % 4294967295;
       this.pass(this.mat, this.b);

@@ -486,6 +486,15 @@ float sfN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f)
   return mix(mix(mix(sfH(i), sfH(i + vec3(1,0,0)), f.x), mix(sfH(i + vec3(0,1,0)), sfH(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(sfH(i + vec3(0,0,1)), sfH(i + vec3(1,0,1)), f.x), mix(sfH(i + vec3(0,1,1)), sfH(i + vec3(1,1,1)), f.x), f.y), f.z); }
 float sfF(vec3 p) { float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * sfN(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+vec3 sfH3(vec3 p) { return vec3(sfH(p), sfH(p + vec3(31.7, 4.1, 7.3)), sfH(p + vec3(5.3, 17.9, 23.1))); }
+// Voronoi hücresi: x = en yakın, y = ikinci yakın uzaklık, z = hücre karması (taş başına renk)
+vec3 sfVor(vec3 x) { vec3 i = floor(x), f = fract(x); float d1 = 8.0, d2 = 8.0, h = 0.0;
+  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) {
+    vec3 g = vec3(a, b, c), r = g + 0.15 + 0.7 * sfH3(i + g) - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; h = sfH(i + g + vec3(0.37, 0.11, 0.73)); } else if (d < d2) d2 = d; }
+  return vec3(sqrt(d1), sqrt(d2), h); }
+float sfWoodG(vec3 sq) { float r = fract(length(sq.yz) * 26.0 + sfF(sq * vec3(1.2, 7.0, 7.0)) * 3.5 + sq.x * 0.6);
+  return smoothstep(0.0, 0.12, r) * smoothstep(0.7, 0.3, r); }
 float sfK(float lam) { return clamp(1.0 - length(fwidth(vSurfP)) / (lam * 0.35), 0.0, 1.0); }
 vec3 sfBump(vec3 n, float h, vec3 vpos) {
   vec3 sx = dFdx(-vpos), sy = dFdy(-vpos), r1 = cross(sy, n), r2 = cross(n, sx);
@@ -556,6 +565,42 @@ function surfShader(sh, o) {
       diffuseColor.rgb *= 0.93 + 0.1 * sfL;`;
     rgh = `roughnessFactor = clamp(roughnessFactor + (sfL - 0.5) * 0.16, 0.04, 1.0);`;
     nrm = `float sfW = (sfL - 0.5) * 0.00008 * sfK(0.0015);`;
+  } else if (T === 'stone') {
+    // taş duvar: düzensiz yatık taşlar (Voronoi, yatayda uzun), taş başına renk, çukur derz (vein = derz rengi)
+    const v = new THREE.Color(o.vein || '#b9b0a0'), vc = `vec3(${v.r.toFixed(3)}, ${v.g.toFixed(3)}, ${v.b.toFixed(3)})`;
+    col = `vec3 sfV = sfVor((vSurfP + ${off}) * ${sc} * vec3(1.0, 1.0, 1.9)); float sfE = sfV.y - sfV.x;
+      float sfMo = 1.0 - smoothstep(0.022, 0.05, sfE);
+      vec3 sfSt = diffuseColor.rgb * (0.72 + 0.5 * sfV.z) * mix(vec3(1.0), vec3(1.08, 0.97, 0.84), sfH(vec3(sfV.z * 91.0, 3.0, 7.0))) * (0.86 + 0.28 * sfF(vSurfP * 30.0));
+      diffuseColor.rgb = mix(sfSt, ${vc} * (0.9 + 0.2 * sfF(vSurfP * 60.0)), sfMo);`;
+    rgh = `roughnessFactor = clamp(mix(max(roughnessFactor, 0.7) + (sfV.z - 0.5) * 0.15, 0.95, sfMo), 0.3, 1.0);`;
+    nrm = `float sfW = (smoothstep(0.0, 0.22, sfE) * 0.008 + (sfF(vSurfP * 40.0) - 0.5) * 0.0015) * sfK(0.04);`;
+  } else if (T === 'tile') {
+    // karo: axis karonun normal eksenidir (zemin 'z', y'ye bakan duvar 'y'); scale = metrede karo sayısı; vein = derz rengi
+    const v = new THREE.Color(o.vein || '#9d978d'), vc = `vec3(${v.r.toFixed(3)}, ${v.g.toFixed(3)}, ${v.b.toFixed(3)})`;
+    col = `vec2 sfG2 = ${AX}.yz * ${sc}; vec2 sfC = floor(sfG2), sfFr = fract(sfG2);
+      float sfEd = min(min(sfFr.x, 1.0 - sfFr.x), min(sfFr.y, 1.0 - sfFr.y)), sfWg = 0.0028 * ${sc};
+      float sfGr = mix(min(sfWg * 3.0, 1.0), 1.0 - smoothstep(sfWg * 0.55, sfWg, sfEd), sfK(0.006 / ${sc} * 1.67)), sfTh = sfH(vec3(sfC, 1.3));
+      diffuseColor.rgb = mix(diffuseColor.rgb * (0.93 + 0.12 * sfTh) * (0.97 + 0.06 * sfF(vSurfP * 7.0)), ${vc}, sfGr);`;
+    rgh = `roughnessFactor = clamp(mix(roughnessFactor + (sfTh - 0.5) * 0.08, 0.95, sfGr), 0.02, 1.0);`;
+    nrm = `float sfW = (-sfGr * 0.0015 + (sfTh - 0.5) * 0.0004) * sfK(0.004);`;
+  } else if (T === 'plaster') {
+    // dış sıva: mala lekeleri, ince kum taneleri, alt kenarda yağmur kiri (dust, dustTop: kir yüksekliği; offset ile taban)
+    col = `float sfD = ${dust} * smoothstep(${dTop}, ${dTop} * 0.2, (vSurfP + ${off}).z) * (0.5 + 0.5 * sfF(vSurfP * vec3(9.0, 9.0, 1.5)));
+      vec3 sfQp = vSurfP + ${off};
+      diffuseColor.rgb *= (0.955 + 0.07 * sfF(sfQp * 0.9)) * (0.985 + 0.03 * sfF(sfQp * 14.0));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.45, 0.41, 0.36), sfD * 0.5);`;
+    rgh = `roughnessFactor = clamp(max(roughnessFactor, 0.8) + sfD * 0.1, 0.3, 1.0);`;
+    nrm = `float sfW = (sfN(vSurfP * 700.0) - 0.5) * 0.00025 * sfK(0.0015) + (sfF(vSurfP * 22.0) - 0.5) * 0.0008 * sfK(0.05);`;
+  } else if (T === 'parquet') {
+    // parke: axis = zemin normali ('z'); tahtalar ikinci eksen boyunca, scale = metrede tahta sırası; şaşırtmalı ekler, tahta başına ton
+    col = `vec3 sfQ = ${AX}; float sfRow = floor(sfQ.z * ${sc}), sfU = sfQ.y + sfH(vec3(sfRow, 4.0, 1.0)) * 1.4;
+      float sfSeg = floor(sfU / 1.4), sfFu = fract(sfU / 1.4) * 1.4, sfFv = fract(sfQ.z * ${sc}) / ${sc};
+      float sfEd2 = min(min(sfFu, 1.4 - sfFu), min(sfFv, 1.0 / ${sc} - sfFv)), sfPh = sfH(vec3(sfRow, sfSeg, 2.1));
+      float sfGr = mix(0.004 * ${sc}, 1.0 - smoothstep(0.0006, 0.0013, sfEd2), sfK(0.004));
+      float sfB = sfWoodG(vec3(sfU * 0.8, sfQ.z + 0.3 + sfPh * 0.4, sfQ.x - 0.25 - sfPh * 0.3));
+      diffuseColor.rgb *= mix(0.72, 1.12, sfB) * (0.8 + 0.35 * sfPh) * (1.0 - sfGr * 0.6);`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + (1.0 - sfB) * 0.1 + sfGr * 0.3, 0.02, 1.0);`;
+    nrm = `float sfW = (-sfGr * 0.0008 + sfB * 0.0002) * sfK(0.004);`;
   } else if (T === 'fabric') {
     col = `diffuseColor.rgb *= 0.9 + 0.1 * mix(0.5, sfN(vSurfP * 420.0), sfK(0.003)) + 0.06 * (sfF(vSurfP * 6.0) - 0.5);`;
   }
