@@ -44,6 +44,18 @@ node tools/render.mjs films/filiz.js --engine path --spp 256 --frame 900 -o k.pn
 SwiftShader'da yanlış derleniyor, bkz. [ISIN.md](ISIN.md)). GPU'lu makinede `--gl gpu` kullanın.
 Uzun işleri `--start/--end` ile parçalara bölüp `ffmpeg -f concat -c copy` ile birleştirebilirsiniz.
 
+**Döşemeli (tile) yüksek çözünürlük:** tek bir ışın izlenmiş kare arka plan iş süresini (2 saat) aşıyorsa kareyi
+örtüşen dikdörtgenlere bölün. `--tile x,y,w,h` tam karenin (genişlik/yükseklik × `--scale`) yalnız o dikdörtgenini,
+kamera izdüşümünü kaydırarak işler; alan derinliği ve ışık aynıdır. Ekran konumuna bağlı son işlem (vinyet, renk
+sapması, gren) döşemede kapalıdır, birleştirici tam karede uygular:
+
+```bash
+python3 tools/doseme.py plan 2560 1072 2 1 48          # → 0,0,1328,1072 ve 1232,0,1328,1072
+node tools/render.mjs films/ev.js --frame 3 --spp 192 --scale 200 --tile 0,0,1328,1072 -o a.png
+node tools/render.mjs films/ev.js --frame 3 --spp 192 --scale 200 --tile 1232,0,1328,1072 -o b.png
+python3 tools/doseme.py birlestir kare.png 2560 1072 --ov 48 --vignette 0.24 --chroma 0.3 --grain 0.02 a.png@0,0 b.png@1232,0
+```
+
 Gerekenler: Node 18+, Playwright (`npm i -D playwright && npx playwright install chromium`),
 MP4 için `ffmpeg`. Araç kendi küçük HTTP sunucusunu açar; ayrıca sunucu gerekmez.
 Video, tarayıcının WebCodecs kodlayıcısıyla kare kare (gerçek zamandan bağımsız) üretilir;
@@ -101,7 +113,9 @@ clearcoat normalinde portakal kabuğu), `wood` (damar halkaları), `leather` (gr
 pürüz), `chrome` (hafif lekelenme), `concrete` (ham beton: lekeler, kabarcık boşlukları), `marble` (damarlı; `vein` damar rengi),
 `brushed` (fırçalanmış metal; çizgiler `axis` boyunca). Mimari kaplamalar: `stone` (düzensiz taş örgü, Voronoi; `vein` derz harcı rengi, `scale` ≈ metrede taş sayısı),
 `tile` (kare karo; `scale` metrede karo, `vein` derz rengi; 60 cm traverten ≈1,67, mozaik ≈40), `plaster` (sıva: lekeler, alt kenarda
-`dust`/`dustTop` kirlenme), `parquet` (şaşırtmalı tahta, tahta başına ton; `scale` metrede tahta sırası, boy 1,4 m). `tile` ve
+`dust`/`dustTop` kirlenme), `parquet` (şaşırtmalı tahta, tahta başına ton ve farklı lif/halka; `scale` metrede tahta sırası, boy 1,4 m),
+`foliage` (yaprak kütlesi: Voronoi küme hücreleri, aralarında koyu boşluk, `vein` yaprak altı rengi; `scale` ≈ 1/küme boyu, zeytin 7, selvi 11),
+`meadow` (geniş arazi: saman / koyu örtü (`vein`) / kızıl toprak lekeleri; `scale` ≈0,09; sheen'i düşük tutun). `tile` ve
 `parquet` için `axis` yüzeyin **normal** eksenidir (zemin `'z'`, güneye bakan duvar `'y'`). Bu kaplamalar nesne uzayında çalışır:
 dünya hizalı desen için parçaları dünya başlangıcında tek ağda birleştirin (`lib/ev.js` `bx` toplu ağları böyle kurar). `axis` (`'x'`/`'y'`/`'z'`): ahşap damarı ve fırça yönü; `offset` [x,y,z]: desen
 merkezi (ör. ahşap halka merkezini kaydırıp düz damar elde etmek). `dustTop`: tozun bittiği yükseklik (m, varsayılan 0,62 — araç
@@ -275,7 +289,8 @@ cam + kol + denizlik. `frame(ox, oy, rot, oz)` mobilya için yerel çerçeve. Mo
 `lounger`, `shelf`, `artwork`, `pendant`, `floorLamp`, `pot`. Bitki: `olive`, `cypress`, `lavender`, `grassClump`, `broadPlant`, `leaf`,
 `bougainvillea(küme merkezleri [x,y,z,r,sy,sz], n)` (macenta braktli begonvil kütlesi). Uzak plan (ucuz, toplu ağ): `farOlive(x,y,z,ölçek)`
 (kısa gövde + 7–11 yaprak öbeği; tek büyük küre lolipop gibi okunur), `maquis(x,y,z,r)` (koyu maki çalısı), `tuft(x,y,z,r)` (çayır dokusu
-için ot tutamı/koyu leke), `blob(x,y,z,[sx,sy,sz],anahtar,faz)` (çok oktavlı kabartılı elipsoit).
+için saman rengi ot telleri), `blob(x,y,z,[sx,sy,sz],anahtar,faz,alt bölüm,sprig)` (çok oktavlı kabartılı elipsoit;
+`sprig: {key, key2, n, len, wid}` yüzeyden taşan dal kartları ekler, silüeti parçalar). Öbek malzemeleri `foliage` kaplamalıdır.
 Arazi: `ground(x0,x1,y0,y1,nx,ny,yükseklik(x,y), malzeme)`. Bakımlı çimi bahçe sınırında bırakın; dışı kuru çayır + binlerce tutam/çalı
 (`films/ev.js` › arazi): tek renkli yeşil tepe düzlemi görüntünün en yapay yeridir.
 

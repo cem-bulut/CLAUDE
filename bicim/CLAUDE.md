@@ -252,6 +252,13 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   4. Tek renkli yeşil tepe düzlemi en yapay öğedir: bakımlı çim yalnız bahçede, dışarısı kuru çayır + tutam/maki/zeytinlik/selvi (`lib/ev.js`).
   5. Bulut (`sky.clouds`), uzak sis (`world({fog: 0,0009})`), 2,39:1 kadraj, ön plan öğesi (saksı, dal), renk vurgusu (begonvil),
      yaşanmışlık (havlu, kitap, bardak, ekmek) ve film son işlemi (`curve`, `shadowTint`/`highlightTint`, `bloomTint`, `chroma` ≤0,3, gren).
+- **Foto-gerçekçilik turu (Zeytinli Ev, 2560×1072)**: uzaktaki pürüzsüz gürültülü küre yaprak kütlesi "lolipop", yassı öbek ot
+  tutamı "çakıl taşı" gibi okunur. Küreye `surf: {type: 'foliage'}` (yaprak kümesi hücreleri, arada koyu boşluk) ve silüeti
+  parçalayan dal kartları (`blob(..., sprig)`) verin; ot tutamını tellerle kurun. Geniş arazide **sheen** sıyırma açısında bütün
+  renk lekelerini sarıya boğar: çayırda `sheen` ≤0,12, lekeler `surf: {type: 'meadow'}`. Taş duvarda derzi açık renk değil
+  geride ve gölgede tutun. Küçük ölçekli (%25–50) ışın izleme önizlemesinde gürültü giderici güneş şeridi gölgelerini yayar:
+  "güneş kayboldu" demeden tam ölçekte bakın ya da raster ile karşılaştırın (raster gölge haritası yalnız `shadowSize`
+  içinde, uzak engeller ışın izleyicide görünür). Yüksek çözünürlük için `--tile` + `tools/doseme.py` (BETIK.md).
 - Işık testinde `api.clear()` çağırmayan sahne varsayılan 1000 W nokta ışığı taşır: "dik yüz güneşte aydınlık" gibi sahte hata görürsünüz.
   Önce `--info` ile ışık listesine bakın.
 
