@@ -317,7 +317,9 @@ export function ev(api, { aksam = false } = {}) {
     return -1.75 - 0.05 * d - 0.0036 * d * d + 0.4 * Math.sin(x * 0.05) * Math.min(1, d / 30) + 0.35 * Math.sin(x * 0.21 + y * 0.13) * Math.min(1, d / 12);
   };
   const hAt = (x, y) => (y > -7.35 ? hUp(x, y) : hLo(x, y));
-  def('meadow', { color: '#9b8b5a', rough: 1, sheen: 0.5, sheenColor: '#eadba4', surf: { type: 'concrete', scale: 0.12 } });
+  def('meadow', { color: '#a39160', rough: 1, sheen: 0.12, sheenColor: '#eadba4', surf: { type: 'meadow', scale: 0.09, vein: '#4d5634' } });
+  def('rock', { color: '#b7b1a4', rough: 0.9, surf: { type: 'concrete', scale: 0.6 } });
+  def('rock2', { color: '#9d968a', rough: 0.9, surf: { type: 'concrete', scale: 0.5 } });
   K.ground(-24, 24, -7.35, 13.75, 96, 42, hUp, { name: 'Çimenlik', ...M.lawn });
   K.ground(-24, 24, 13.75, 150, 24, 68, hUp, { name: 'Çayır (kuzey)', ...M.meadow });
   K.ground(-130, -24, -7.35, 150, 53, 79, hUp, { name: 'Çayır (batı)', ...M.meadow });
@@ -351,6 +353,21 @@ export function ev(api, { aksam = false } = {}) {
       K.maquis(x, y, z, 0.5 + R() * 1.1, Math.floor(R() * 1e6));
     }
     for (let i = 0; i < 40; i++) { const x = -24 + R() * 48, y = 14.3 + R() * 2.5; K.maquis(x, y, hUp(x, y), 0.5 + R() * 0.6, 5000 + i); }
+    // kireçtaşı kaya çıkıntıları: yassı, köşeli, yarı gömülü (Ege yamacının ayırt edici öğesi)
+    for (let i = 0; i < 520; i++) {
+      const x = -120 + R() * 240, y = -70 + R() * 190;
+      if (garden(x, y) || (y < -7.35 && y > -9.5 && Math.abs(x) < 26)) continue;
+      const z = hAt(x, y); if (z < -42) continue;
+      const r = 0.25 + Math.pow(R(), 2.2) * 1.6, ph = R() * 100;
+      const ico = api.PM.makePrimitive('icosphere', { radius: 1, subdivisions: 1 });
+      const yaw = R() * 6.283, cy = Math.cos(yaw), sy = Math.sin(yaw), sx = r * (1 + R() * 0.8), syy = r * (0.6 + R() * 0.6), sz = r * (0.35 + R() * 0.3);
+      for (const v of ico.verts) {
+        const n = 1 + 0.25 * Math.sin(v.x * 3 + ph) * Math.sin(v.y * 4 - ph) + 0.12 * Math.sin(v.z * 7 + v.x * 5 + ph);
+        const lx = v.x * sx * n, ly = v.y * syy * n;
+        v.set(x + lx * cy - ly * sy, y + lx * sy + ly * cy, z - sz * 0.35 + Math.max(v.z, -0.3) * sz * n);
+      }
+      K.addPM(R() < 0.6 ? 'rock' : 'rock2', ico);
+    }
     // çayır dokusu: ot tutamları ve koyu yer örtüsü lekeleri (uzakta tek renk düzlem gibi okunmasın)
     for (let i = 0; i < 6000; i++) {
       const x = -110 + R() * 220, y = -60 + R() * 150;

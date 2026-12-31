@@ -27,6 +27,7 @@ const USAGE = `Kullanım: node tools/render.mjs <sahne.js | proje.json> [seçene
   --4k | --1440p | --1080p | --720p   Hazır çözünürlükler (3840×2160 …)
   --engine path|raster Render motoru (path = ışın izleme)
   --spp N --bounces N  Işın izleme örnek ve sıçrama sayısı
+  --tile x,y,w,h       Tam karenin yalnız bu dikdörtgenini işle (birleştirme: tools/doseme.py)
   --no-denoise         Işın izleme gürültü gidermeyi kapat
   --gl auto|llvmpipe|swiftshader|gpu
                        WebGL sürücüsü. auto: Linux'ta Xvfb varsa Mesa llvmpipe (karmaşık
@@ -137,12 +138,24 @@ try {
   if (args.engine) ov.engine = args.engine;
   if (args['no-denoise']) ov.denoise = false;
   if (ov.w || ov.h) ov.scale ??= 100;
-  const info = await page.evaluate(o => {
+  // --tile x,y,w,h: tam karenin (genişlik/yükseklik × ölçek) bir dikdörtgenini işle. Vinyet, renk sapması ve gren ekran
+  // konumuna bağlı olduğundan döşemede kapatılır; birleştirici (tools/doseme.py) tam karede uygular.
+  let tile = null;
+  if (args.tile) {
+    const [tx, ty, tw, th] = String(args.tile).split(',').map(Number);
+    const full = await page.evaluate(o => { const S = window.bicim.S; const sc = (o.scale ?? S.render.scale) / 100; return [Math.round((o.w ?? S.render.w) * sc), Math.round((o.h ?? S.render.h) * sc)]; }, ov);
+    tile = { x: tx, y: ty, w: tw, h: th, fullW: full[0], fullH: full[1] };
+    ov.w = tw; ov.h = th; ov.scale = 100;
+  }
+  const info = await page.evaluate(([o, tile]) => {
     const { api, S } = { api: window.bicim.api, S: window.bicim.S };
     api.scene(o);
+    S.render.region = tile ? { fullW: tile.fullW, fullH: tile.fullH, x: tile.x, y: tile.y } : null;
+    if (tile) { api.onFrame(() => api.post({ vignette: 0, chroma: 0, grain: 0 })); }
     const outFps = S.render.outFps > 0 ? S.render.outFps : S.fps;
     return { objects: S.objects.length, start: S.start, end: S.end, fps: S.fps, outFps, n: Math.max(1, Math.round((S.end - S.start + 1) * outFps / S.fps)), w: Math.round(S.render.w * S.render.scale / 100), h: Math.round(S.render.h * S.render.scale / 100), video: api.videoSupported(), engine: S.render.engine, spp: S.render.spp, gpu: (() => { const g = document.createElement('canvas').getContext('webgl2'); const e = g?.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; })() };
-  }, ov);
+  }, [ov, tile]);
+  if (tile) log(`Döşeme ${tile.x},${tile.y} ${tile.w}×${tile.h} / tam kare ${tile.fullW}×${tile.fullH}`);
   log(`Sahne kuruldu: ${info.objects} nesne, kareler ${info.start}–${info.end} (animasyon ${info.fps} fps) → ${info.n} kare @ ${info.outFps} fps, ${info.w}×${info.h}, ${info.engine === 'path' ? `ışın izleme ${info.spp} örnek` : 'rasterleştirme'}`);
   log(`WebGL: ${info.gpu}`);
 

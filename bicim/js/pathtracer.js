@@ -103,7 +103,11 @@ float sfWood(vec3 sq);
 float sfParq(Mat m, vec3 P, out float B, out float h){ vec3 q = sfAX(m, P); float sc = m.sScale;
   float row = floor(q.z * sc), u = q.y + sfH(vec3(row, 4.0, 1.0)) * 1.4, seg = floor(u / 1.4), fu = fract(u / 1.4) * 1.4, fv = fract(q.z * sc) / sc;
   float e = min(min(fu, 1.4 - fu), min(fv, 1.0 / sc - fv)); h = sfH(vec3(row, seg, 2.1));
-  B = sfWood(vec3(u * 0.8, q.z + 0.3 + h * 0.4, q.x - 0.25 - h * 0.3));
+  float h2 = sfH(vec3(row, seg, 7.7)), h3 = sfH(vec3(seg, row, 3.3));
+  // düz biçilmiş tahta: halka merkezi her tahtada farklı derinlik/yanal kaymada → kimi tahtada katedral, kimide düz lif
+  float ring = sfWood(vec3(u * (0.35 + 0.5 * h2) + h3 * 9.0, (fv - 0.5 / sc) * (0.6 + h * 1.4) + 0.05 + h2 * 0.25, 0.03 + h3 * 0.35));
+  float fib = sfN(vec3(u * 3.0 + h * 50.0, fv * 900.0, h3 * 40.0));
+  B = mix(ring, fib, 0.35);
   return 1.0 - smoothstep(0.0006, 0.0013, e); }
 // tür: 1 boya, 2 ahşap, 3 deri, 4 kauçuk, 5 metal, 6 demir, 7 krom, 8 beton, 9 mermer, 10 fırçalanmış, 11 kumaş,
 //      12 taş duvar, 13 karo, 14 sıva, 15 parke
@@ -117,10 +121,17 @@ float surfHeight(Mat m, vec3 P){
   if (T == 6) return (sfF(P * 70.0) - 0.5) * 0.0004;
   if (T == 8) { vec3 sq = P * sc; return (sfF(sq * 55.0) - 0.5) * 0.0005 - smoothstep(0.82, 0.9, sfN(sq * 160.0)) * 0.0008; }
   if (T == 10) return (sfN(sfAX(m, P) * sc * vec3(3.0, 1400.0, 1400.0)) - 0.5) * 0.00008;
-  if (T == 12) { vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); return smoothstep(0.0, 0.3, V.y - V.x) * 0.012 + (sfF(P * 14.0) - 0.5) * 0.004 + (sfF(P * 40.0) - 0.5) * 0.0015; }
+  if (T == 12) { vec3 q = (P + m.sOff) * sc * vec3(1.0, 1.0, 1.9); vec3 V = sfVor(q); float E = V.y - V.x;
+    // taş yüzü: kenarda hızla yükselen, ortada düz (yontulmuş taş), taş başına eğim; içte oyuk ve kum dokusu
+    vec3 tl = sfH3(vec3(V.z * 53.0, 2.0, 9.0)) - 0.5;
+    return smoothstep(0.0, 0.11, E) * 0.016 + dot(tl, q) * 0.0022 + (sfF(P * 11.0) - 0.5) * 0.005
+      - smoothstep(0.62, 0.8, sfF(P * 23.0 + V.z * 7.0)) * 0.002 + (sfN(P * 160.0) - 0.5) * 0.0008; }
   if (T == 13) { float h; float G = sfTile(m, P, h); return -G * 0.0015 + (h - 0.5) * 0.0004; }
   if (T == 14) return (sfN(P * 700.0) - 0.5) * 0.00025 + (sfF(P * 22.0) - 0.5) * 0.0008;
   if (T == 15) { float B, h; float G = sfParq(m, P, B, h); return -G * 0.0008 + B * 0.0002; }
+  if (T == 17) return (sfF(P * vec3(9.0, 9.0, 3.0)) - 0.5) * 0.03 + (sfN(P * 60.0) - 0.5) * 0.006;
+  if (T == 16) { vec3 V = sfVor(P * sc); vec3 W = sfVor(P * sc * 3.1 + 7.0);
+    return ((1.0 - V.x) * (1.0 - V.x) * 0.9 + (1.0 - W.x) * 0.25) / sc * 0.35; }
   return 0.0;
 }
 void applySurfColor(inout Mat m, vec3 P){
@@ -158,13 +169,19 @@ void applySurfColor(inout Mat m, vec3 P){
     m.color *= 0.93 + 0.1 * L; m.rough += (L - 0.5) * 0.16;
   } else if (T == 11) {
     m.color *= 0.9 + 0.1 * sfN(P * 420.0) + 0.06 * (sfF(P * 6.0) - 0.5);  } else if (T == 12) {
-    vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); float E = V.y - V.x, Mo = 1.0 - smoothstep(0.018, 0.04, E);
-    // taş başına parlaklık ve ton (sıcak pas / soğuk gri), iki ölçekte benek, kenara doğru koyulaşma (yuvarlak taş yüzü)
-    float h1 = sfH(vec3(V.z * 91.0, 3.0, 7.0)), h2 = sfH(vec3(V.z * 37.0, 11.0, 5.0));
-    vec3 St = m.color * (0.68 + 0.6 * V.z) * mix(vec3(1.0), mix(vec3(1.12, 0.98, 0.8), vec3(0.86, 0.9, 0.95), step(0.5, h2)), h1 * 0.8)
-      * (0.8 + 0.4 * sfF(P * 9.0)) * (0.9 + 0.2 * sfF(P * 45.0)) * mix(0.7, 1.0, smoothstep(0.03, 0.16, E));
-    m.color = mix(St, m.sVein * (0.9 + 0.2 * sfF(P * 60.0)), Mo);
-    m.rough = mix(max(m.rough, 0.7) + (V.z - 0.5) * 0.15, 0.95, Mo);
+    vec3 V = sfVor((P + m.sOff) * sc * vec3(1.0, 1.0, 1.9)); float E = V.y - V.x, Mo = 1.0 - smoothstep(0.022, 0.05, E);
+    // taş başına parlaklık ve ton (sıcak pas / soğuk gri / kireçli açık), iki ölçekte benek, oyuklarda koyulaşma,
+    // liken lekeleri; derz geride ve gölgede (kenara doğru boşluk kararması)
+    float h1 = sfH(vec3(V.z * 91.0, 3.0, 7.0)), h2 = sfH(vec3(V.z * 37.0, 11.0, 5.0)), h3 = sfH(vec3(V.z * 13.0, 5.0, 2.0));
+    vec3 tint = h2 < 0.38 ? vec3(1.13, 0.97, 0.78) : h2 < 0.72 ? vec3(0.88, 0.9, 0.94) : vec3(1.06, 1.04, 0.98);
+    float pit = smoothstep(0.62, 0.8, sfF(P * 23.0 + V.z * 7.0));
+    vec3 St = m.color * (0.62 + 0.62 * V.z) * mix(vec3(1.0), tint, 0.45 + 0.55 * h1)
+      * (0.78 + 0.44 * sfF(P * 7.0 + h3 * 9.0)) * (0.86 + 0.28 * sfF(P * 38.0)) * (0.93 + 0.14 * sfN(P * 170.0))
+      * (1.0 - 0.32 * pit) * mix(0.62, 1.0, smoothstep(0.03, 0.14, E));
+    float lich = smoothstep(0.66, 0.78, sfF(P * 4.0 + vec3(3.1, 7.7, 1.3))) * smoothstep(0.4, 0.7, sfF(P * 31.0));
+    St = mix(St, St * vec3(0.78, 0.84, 0.62) + vec3(0.04, 0.045, 0.02), lich * 0.6);
+    m.color = mix(St, m.sVein * (0.5 + 0.25 * sfF(P * 60.0)) * mix(0.55, 1.0, smoothstep(0.0, 0.03, E)), Mo);
+    m.rough = mix(max(m.rough, 0.72) + (V.z - 0.5) * 0.12 + pit * 0.1, 0.97, Mo);
   } else if (T == 13) {
     float h; float G = sfTile(m, P, h);
     m.color = mix(m.color * (0.93 + 0.12 * h) * (0.97 + 0.06 * sfF(P * 7.0)), m.sVein, G);
@@ -175,7 +192,27 @@ void applySurfColor(inout Mat m, vec3 P){
     m.color = mix(m.color, vec3(0.45, 0.41, 0.36), D * 0.5); m.rough = max(m.rough, 0.8) + D * 0.1;
   } else if (T == 15) {
     float B, h; float G = sfParq(m, P, B, h);
-    m.color *= mix(0.72, 1.12, B) * (0.8 + 0.35 * h) * (1.0 - G * 0.6); m.rough += (1.0 - B) * 0.1 + G * 0.3;
+    float h2 = sfH(vec3(h * 17.0, 3.0, 9.0));
+    m.color *= mix(0.82, 1.1, B) * (0.82 + 0.3 * h) * mix(vec3(1.0), vec3(1.06, 0.98, 0.9), h2) * (1.0 - G * 0.6);
+    m.rough += (1.0 - B) * 0.08 + G * 0.3 + (h2 - 0.5) * 0.08 + (sfF(P * 2.3) - 0.5) * 0.1;
+  } else if (T == 17) {
+    // Ege çayırı (uzak plan): büyük ölçekte saman / koyu yeşil maki örtüsü / kızıl toprak lekeleri, ince çizgili ot dokusu
+    vec3 Q = P * sc; float a = sfF(Q * 0.9 + vec3(4.0, 1.0, 0.0)), b = sfF(Q * 2.7 + vec3(9.0, 3.0, 0.0)), c = sfF(Q * 7.0);
+    float scrub = smoothstep(0.47, 0.56, a * 0.6 + b * 0.4), soil = smoothstep(0.54, 0.62, sfF(Q * 1.6 + vec3(2.0, 8.0, 0.0))) * (1.0 - scrub);
+    vec3 straw = m.color * (0.62 + 0.8 * c) * mix(vec3(1.0), vec3(1.08, 1.0, 0.86), b);
+    vec3 col = mix(straw, m.sVein * (0.7 + 0.5 * c), scrub * 0.9);
+    col = mix(col, vec3(0.42, 0.3, 0.22) * (0.8 + 0.4 * c), soil * 0.7);
+    m.color = col * (0.9 + 0.2 * sfN(P * 45.0));
+    m.rough = 1.0;
+  } else if (T == 16) {
+    // yaprak kütlesi: Voronoi hücresi = yaprak kümesi. Hücre arası boşluk koyu (iç gölge), küme başına ton,
+    // bir kısmı yaprak altı (vein rengi: zeytinde gümüşi)
+    vec3 V = sfVor(P * sc), W = sfVor(P * sc * 3.1 + 7.0); float E = V.y - V.x;
+    float gap = 1.0 - smoothstep(0.0, 0.22, E) * smoothstep(1.05, 0.55, V.x);
+    float hh = sfH(vec3(V.z * 71.0, 1.0, 4.0));
+    m.color *= (0.7 + 0.6 * V.z) * (0.8 + 0.35 * (1.0 - W.x)) * mix(1.0, 0.28, gap);
+    m.color = mix(m.color, m.sVein * (0.7 + 0.5 * (1.0 - W.x)) * mix(1.0, 0.3, gap), step(0.72, hh) * 0.75);
+    m.rough = clamp(m.rough + gap * 0.2, 0.3, 1.0);
   }
   m.rough = clamp(m.rough, 0.02, 1.0);
 }
@@ -184,7 +221,7 @@ vec3 objPos(){ return textureSampleBarycoord(posTex, gBc, gFi.xyz).xyz; }
 vec3 applySurfBump(Mat m, vec3 P, vec3 n){
   int T = int(m.sType + 0.5);
   if (!(T == 1 || T == 2 || T == 3 || T == 6 || T == 8 || T == 10 || T >= 12)) return n;
-  float e = T == 10 ? 0.00005 : T == 3 ? 0.0002 : T == 12 ? 0.001 : T == 14 ? 0.0003 : 0.0004;
+  float e = T == 10 ? 0.00005 : T == 3 ? 0.0002 : T == 12 ? 0.001 : T == 14 ? 0.0003 : T == 16 ? 0.004 : T == 17 ? 0.01 : 0.0004;
   float h0 = surfHeight(m, P);
   vec3 g = vec3(surfHeight(m, P + vec3(e, 0, 0)) - h0, surfHeight(m, P + vec3(0, e, 0)) - h0, surfHeight(m, P + vec3(0, 0, e)) - h0) / e;
   g = m.sNM * g; g -= n * dot(g, n);
@@ -580,7 +617,7 @@ export class PathTracer {
     for (const m of meshes) { const e = m.matrixWorld.elements; sig += m.geometry.uuid + (m.geometry.attributes.position?.version | 0) + ':' + e[0].toFixed(5) + e[1].toFixed(5) + e[5].toFixed(5) + e[10].toFixed(5) + e[12].toFixed(5) + e[13].toFixed(5) + e[14].toFixed(5) + e[2].toFixed(5) + e[6].toFixed(5) + ';'; }
     // Malzemeler
     const mats = [], matIndex = new Map();
-    const SURF_T = { paint: 1, wood: 2, leather: 3, rubber: 4, metal: 5, iron: 6, chrome: 7, concrete: 8, marble: 9, brushed: 10, fabric: 11, stone: 12, tile: 13, plaster: 14, parquet: 15 };
+    const SURF_T = { paint: 1, wood: 2, leather: 3, rubber: 4, metal: 5, iron: 6, chrome: 7, concrete: 8, marble: 9, brushed: 10, fabric: 11, stone: 12, tile: 13, plaster: 14, parquet: 15, foliage: 16, meadow: 17 };
     const nmS = new THREE.Matrix3();
     const matOf = m => {
       const M = m.material, sf = M.userData.surf && SURF_T[M.userData.surf.type] ? M.userData.surf : null;

@@ -603,6 +603,23 @@ function surfShader(sh, o) {
       diffuseColor.rgb *= mix(0.72, 1.12, sfB) * (0.8 + 0.35 * sfPh) * (1.0 - sfGr * 0.6);`;
     rgh = `roughnessFactor = clamp(roughnessFactor + (1.0 - sfB) * 0.1 + sfGr * 0.3, 0.02, 1.0);`;
     nrm = `float sfW = (-sfGr * 0.0008 + sfB * 0.0002) * sfK(0.004);`;
+  } else if (T === 'meadow') {
+    const v = new THREE.Color(o.vein || '#4a5230'), vc = `vec3(${v.r.toFixed(3)}, ${v.g.toFixed(3)}, ${v.b.toFixed(3)})`;
+    col = `vec3 sfQ = vSurfP * ${sc}; float sfA = sfF(sfQ * 0.9 + vec3(4.0, 1.0, 0.0)), sfB2 = sfF(sfQ * 2.7 + vec3(9.0, 3.0, 0.0)), sfC2 = sfF(sfQ * 7.0);
+      float sfSc = smoothstep(0.47, 0.56, sfA * 0.6 + sfB2 * 0.4), sfSo = smoothstep(0.54, 0.62, sfF(sfQ * 1.6 + vec3(2.0, 8.0, 0.0))) * (1.0 - sfSc);
+      vec3 sfCo = mix(diffuseColor.rgb * (0.62 + 0.8 * sfC2) * mix(vec3(1.0), vec3(1.08, 1.0, 0.86), sfB2), ${vc} * (0.7 + 0.5 * sfC2), sfSc * 0.9);
+      sfCo = mix(sfCo, vec3(0.42, 0.3, 0.22) * (0.8 + 0.4 * sfC2), sfSo * 0.7);
+      diffuseColor.rgb = sfCo * (0.9 + 0.2 * sfN(vSurfP * 45.0));`;
+    rgh = `roughnessFactor = 1.0;`;
+  } else if (T === 'foliage') {
+    // yaprak kütlesi (ışın izleyicideki eşi: pathtracer.js T == 16)
+    const v = new THREE.Color(o.vein || '#a0a890'), vc = `vec3(${v.r.toFixed(3)}, ${v.g.toFixed(3)}, ${v.b.toFixed(3)})`;
+    col = `vec3 sfV = sfVor(vSurfP * ${sc}), sfW2 = sfVor(vSurfP * ${sc} * 3.1 + 7.0); float sfE = sfV.y - sfV.x;
+      float sfGp = 1.0 - smoothstep(0.0, 0.22, sfE) * smoothstep(1.05, 0.55, sfV.x), sfHh = sfH(vec3(sfV.z * 71.0, 1.0, 4.0));
+      diffuseColor.rgb *= (0.7 + 0.6 * sfV.z) * (0.8 + 0.35 * (1.0 - sfW2.x)) * mix(1.0, 0.28, sfGp);
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${vc} * (0.7 + 0.5 * (1.0 - sfW2.x)) * mix(1.0, 0.3, sfGp), step(0.72, sfHh) * 0.75);`;
+    rgh = `roughnessFactor = clamp(roughnessFactor + sfGp * 0.2, 0.3, 1.0);`;
+    nrm = `float sfW = ((1.0 - sfV.x) * (1.0 - sfV.x) * 0.9 + (1.0 - sfW2.x) * 0.25) / ${sc} * 0.35;`;
   } else if (T === 'fabric') {
     col = `diffuseColor.rgb *= 0.9 + 0.1 * mix(0.5, sfN(vSurfP * 420.0), sfK(0.003)) + 0.06 * (sfF(vSurfP * 6.0) - 0.5);`;
   }
@@ -1987,7 +2004,10 @@ function beginRender(size = renderSize()) {
 function setupRenderCam(st, camObj) {
   scene.updateMatrixWorld(true);
   const src = camObj.userData.cam, cam = st.cam;
-  Object.assign(cam, { fov: src.fov, aspect: st.w / st.h, near: src.near, far: src.far });
+  // döşemeli render (S.render.region): tam karenin bir dikdörtgeni, kamera izdüşümü kaydırılarak işlenir
+  const rg = S.render.region;
+  Object.assign(cam, { fov: src.fov, aspect: rg ? rg.fullW / rg.fullH : st.w / st.h, near: src.near, far: src.far });
+  if (rg) cam.setViewOffset(rg.fullW, rg.fullH, rg.x, rg.y, st.w, st.h); else cam.clearViewOffset();
   cam.updateProjectionMatrix();
   src.matrixWorld.decompose(cam.position, cam.quaternion, cam.scale);
   cam.updateMatrixWorld(true);
