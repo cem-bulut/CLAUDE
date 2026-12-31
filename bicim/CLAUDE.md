@@ -258,7 +258,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   renk lekelerini sarıya boğar: çayırda `sheen` ≤0,12, lekeler `surf: {type: 'meadow'}`. Taş duvarda derzi açık renk değil
   geride ve gölgede tutun. Küçük ölçekli (%25–50) ışın izleme önizlemesinde gürültü giderici güneş şeridi gölgelerini yayar:
   "güneş kayboldu" demeden tam ölçekte bakın ya da raster ile karşılaştırın (raster gölge haritası yalnız `shadowSize`
-  içinde, uzak engeller ışın izleyicide görünür). Yüksek çözünürlük için `--tile` + `tools/doseme.py` (BETIK.md).
+  içinde, uzak engeller ışın izleyicide görünür). Yüksek çözünürlük için `--tile` + `tools/doseme.py` (BETIK.md). Süre: gündüz yarım kare (1328×1072, 192 spp) 53–96 dk; akşam karesi (çok ışık) yarımda 2 saat sınırını aşar, sağ yarıyı üst/alt ikiye bölün (`1232,0,1328,584` + `1232,488,1328,584`); birleştirici farklı boyutlu döşemeleri kabul eder.
 - Işık testinde `api.clear()` çağırmayan sahne varsayılan 1000 W nokta ışığı taşır: "dik yüz güneşte aydınlık" gibi sahte hata görürsünüz.
   Önce `--info` ile ışık listesine bakın.
 
