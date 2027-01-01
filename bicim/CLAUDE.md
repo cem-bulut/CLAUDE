@@ -263,6 +263,11 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 - Yürüme kipini başsız tarayıcıda gerçek zamanla test etmeyin: SwiftShader'da kare hızı düşük, `dt` 0,05 sn'de kırpıldığı için
   3 sn'de 15 cm yürünür ve "duvara takıldı" sanılır. `window.bicim.walk.keys` ile tuşları verip `tick(1/60)`'ı döngüde çağırın.
   Çizgi halindeki yardımcı (ışık yönü gibi görünen) seçili nesnenin taşıma tutamacıydı (`TransformControls` AXIS): yürürken gizlenir.
+- **Kullanıcının tarayıcısında ✦ ışın izleme bembeyaz** (Zeytinli Ev, 5,6 milyon üçgen): tam ekran çözünürlükte tek geçiş GPU'yu
+  saniyelerce meşgul ediyor, Windows TDR / tarayıcı gözetimcisi bağlamı düşürüyordu (başsız render'da `--disable-gpu-watchdog` olduğu
+  için biz görmüyorduk). Görünüm artık ≈0,5 MP iç çözünürlükte, ≈32–64 bin piksellik şeritlerle (`passStrips`, her şeritten sonra
+  `gl.flush`), en çok 5 sekmeyle çiziyor; bağlam düşerse açıklama çıkar ve bütçe (`localStorage bicim.ptBudget`) yarıya iner.
+  Gölgelendirici derleme hatası da artık ekranda (`renderer.debug.onShaderError`).
 - Işık testinde `api.clear()` çağırmayan sahne varsayılan 1000 W nokta ışığı taşır: "dik yüz güneşte aydınlık" gibi sahte hata görürsünüz.
   Önce `--info` ile ışık listesine bakın.
 

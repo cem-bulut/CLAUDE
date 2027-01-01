@@ -584,10 +584,27 @@ export class PathTracer {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false;
     this.quadScene = new THREE.Scene(); this.quadScene.add(this.quad);
     this.samples = 0; this.geoSig = ''; this.camSig = ''; this.size = [0, 0];
+    this.strips = 1; // görünümde >1 (passStrips)
+    this.linearOut = !!gl.getExtension('OES_texture_float_linear') || this.rtType !== THREE.FloatType;
     this.stats = { tris: 0, build: 0 };
   }
 
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.quadScene, this.quadCam); }
+  /** Işın izleme geçişini yatay şeritlere bölerek çiz: her şeritten sonra gl.flush. Görünümde tek bir uzun GPU işi
+   *  Windows TDR / tarayıcı GPU gözetimcisini tetikleyip bağlamı düşürüyordu (ekran bembeyaz). */
+  passStrips(mat, target) {
+    const n = Math.max(1, this.strips | 0);
+    if (n === 1 || !target) { this.pass(mat, target); return; }
+    const [w, h] = this.size, gl = this.r.getContext(), hs = Math.ceil(h / n);
+    for (let i = 0; i < n; i++) {
+      const y = i * hs; if (y >= h) break;
+      target.scissor.set(0, y, w, Math.min(hs, h - y)); target.scissorTest = true;
+      target.viewport.set(0, 0, w, h);
+      this.pass(mat, target);
+      gl.flush();
+    }
+    target.scissorTest = false;
+  }
 
   setSize(w, h) {
     if (this.size[0] === w && this.size[1] === h) return;
@@ -596,6 +613,8 @@ export class PathTracer {
     const T = this.rtType;
     this.a = floatRT(w, h, T); this.b = floatRT(w, h, T); this.nd = floatRT(w, h, T); this.alb = floatRT(w, h, T); this.alb2 = floatRT(w, h, T);
     this.d1 = floatRT(w, h, T); this.d2 = floatRT(w, h, T);
+    // gürültü giderici çıktısı görünümde büyütülerek çizilir: mümkünse doğrusal süzgeç
+    if (this.linearOut) for (const t of [this.d1, this.d2]) { t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter; }
     this.reset();
   }
   reset() { this.samples = 0; this.gbufValid = false; }
@@ -781,20 +800,20 @@ export class PathTracer {
     U.clampIndirect.value = opt.clamp ?? PT_DEFAULTS.clamp;
     const prevAuto = this.r.autoClear; this.r.autoClear = true;
     if (!this.gbufValid) {
-      U.mode.value = 1; U.seed.value = 1; this.pass(this.mat, this.nd);
+      U.mode.value = 1; U.seed.value = 1; this.passStrips(this.mat, this.nd);
       this.gbufValid = true; this.albN = 0;
     }
     for (let i = 0; i < n; i++) {
       // albedo: ilk ALB_N örnekte titreşimli/mercekli ışınlarla ortalanır
       if (this.albN < ALB_N) {
         U.mode.value = 2; U.prevTex.value = this.alb.texture; U.sampleIndex.value = this.albN;
-        U.seed.value = (this.albN * 7741 + 911) % 4294967295; this.pass(this.mat, this.alb2);
+        U.seed.value = (this.albN * 7741 + 911) % 4294967295; this.passStrips(this.mat, this.alb2);
         [this.alb, this.alb2] = [this.alb2, this.alb]; this.albN++;
       }
       U.mode.value = 0;
       U.prevTex.value = this.a.texture; U.sampleIndex.value = this.samples;
       U.seed.value = ((opt.seedBase ?? 0) * 7919 + this.samples * 104729 + 17) % 4294967295;
-      this.pass(this.mat, this.b);
+      this.passStrips(this.mat, this.b);
       [this.a, this.b] = [this.b, this.a];
       this.samples++;
     }

@@ -49,6 +49,27 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.domElement.className = 'gl';
 vpBody.prepend(renderer.domElement);
 const canvas = renderer.domElement;
+// GPU bağlamı düşerse (uzun ışın izleme geçişi, sürücü sıfırlaması) bembeyaz ekran yerine açıklama göster
+let glLost = false;
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); glLost = true;
+  const wasPath = S.shading === 'path';
+  if (wasPath) { ptBudget = Math.max(60000, ptBudget / 2); try { localStorage.setItem('bicim.ptBudget', String(Math.round(ptBudget))); } catch { /* yok */ } }
+  console.error('WebGL bağlamı kayboldu' + (wasPath ? ' (ışın izleme görünümünde)' : ''));
+  setTimeout(() => openModal('Ekran kartı bağlantısı koptu', el('div', 'note', (wasPath
+    ? 'Işın izleme bu sahnede ekran kartını bir karede çok uzun meşgul etti ve tarayıcı/Windows GPU bağlantısını sıfırladı. '
+      + 'Görünüm ışın izlemesinin çözünürlüğü bu bilgisayar için yarıya indirildi. '
+    : 'Tarayıcı ekran kartı bağlantısını sıfırladı. ')
+    + 'Sayfayı yenileyin (F5); çalışmanız otomatik kaydedildi. Sorun sürerse ışın izlenmiş kareyi Render › Görüntü İşle (F12) ile alın: '
+    + 'o yol görüntüyü parça parça işler.')), 50);
+});
+canvas.addEventListener('webglcontextrestored', () => { glLost = false; toast('Ekran kartı bağlantısı geri geldi — sayfayı yenilemeniz önerilir'); });
+// Gölgelendirici derleme hatasını görünür yap (yoksa ışın izleme sessizce boş/beyaz kalır)
+renderer.debug.onShaderError = (gl, program, vs, fs) => {
+  const log = (gl.getShaderInfoLog(fs) || '') + (gl.getShaderInfoLog(vs) || '') + (gl.getProgramInfoLog(program) || '');
+  console.error('Gölgelendirici derlenemedi:\n' + log.slice(0, 4000));
+  try { toast('Gölgelendirici derlenemedi (ayrıntı: F12 › Console): ' + log.split('\n').find(l => /error/i.test(l))?.slice(0, 160)); } catch { /* arayüz henüz yok */ }
+};
 
 const scene = new THREE.Scene();
 const VP_BG = new THREE.Color('#3d3d3d');
@@ -3364,7 +3385,7 @@ let lastT = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = now - lastT; lastT = now;
-  if (RENDERING) return;
+  if (RENDERING || glLost) return;
   if (S.playing) {
     const step = 1000 / S.fps;
     if (now - playClock >= step) {
@@ -3404,21 +3425,29 @@ function loop(now) {
 
 // Gerçek zamanlı ışın izleme görünümü: her karede 1 örnek eklenir, sahne/kamera değişince baştan başlar
 const NEUTRAL_POST = { ...POST_DEFAULTS, bloom: 0, exposure: 0, contrast: 1, saturation: 1, vignette: 0, grain: 0, temperature: 0, tint: 0, lift: [0, 0, 0], gain: [1, 1, 1] };
+// Görünüm ışın izlemesi iç çözünürlüğü: en çok ≈0,5 MP (büyük sahnede tek geçiş GPU'yu saniyelerce meşgul ediyordu).
+// Bağlam bir kez düşerse (localStorage bicim.ptBudget) yarıya iner.
+let ptBudget = +(localStorage.getItem('bicim.ptBudget') || 500000);
 function ptViewport(cam) {
-  const P = getPT(), sz = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const w = Math.max(16, sz.x), h = Math.max(16, sz.y);
+  const P = getPT(), cw = Math.max(16, vpBody.clientWidth), ch = Math.max(16, vpBody.clientHeight);
+  const k = Math.min(1, Math.sqrt(ptBudget / (cw * ch)));
+  const w = Math.max(16, Math.round(cw * k)), h = Math.max(16, Math.round(ch * k));
   try {
     P.setSize(w, h);
+    // her şerit ≈64 bin piksel; büyük sahnede (>300 bin üçgen) ≈32 bin
+    P.strips = Math.ceil(w * h / (P.stats.tris > 300000 ? 32768 : 65536));
     P.update(scene, ptFilter);
     const camObj = nav.lookThrough, C = camObj?.userData.camData;
     P.setCamera(cam, C?.dof ? { dof: true, fstop: C.fstop ?? 2.8, focus: focusDistance(camObj, cam), dofScale: S.post.dofScale } : {});
     const cap = Math.max(S.render.spp, 256);
-    if (P.samples < cap) P.sample(1, { bounces: S.render.bounces, clamp: S.render.clamp, seedBase: 1 });
+    if (P.samples < cap) P.sample(1, { bounces: Math.min(S.render.bounces, 5), clamp: S.render.clamp, seedBase: 1 });
     const tex = P.output(S.render.denoise);
     const prevPR = renderer.getPixelRatio();
+    renderer.setRenderTarget(null);
     post.finish(tex, S.post.enabled ? { ...S.post, dof: false } : NEUTRAL_POST, w, h, P.samples);
     renderer.setPixelRatio(prevPR);
-    // Yardımcılar (seçim çerçevesi, ızgara, simgeler) üstte
+    // Yardımcılar (seçim çerçevesi, ızgara, simgeler) üstte; yürüme kipinde çizilmez
+    if (walk.active) { $('#vp-info').insertAdjacentHTML('beforeend', `<br><span class="dim">✦ Işın izleme: ${P.samples} örnek • ${w}×${h} — durunca netleşir</span>`); return; }
     const layers = cam.layers.mask;
     cam.layers.set(HELPER);
     const bg = scene.background, ac = renderer.autoClear;
@@ -3426,7 +3455,7 @@ function ptViewport(cam) {
     renderer.setRenderTarget(null); renderer.clearDepth();
     renderer.render(scene, cam);
     scene.background = bg; renderer.autoClear = ac; cam.layers.mask = layers;
-    $('#vp-info').insertAdjacentHTML('beforeend', `<br><span class="dim">✦ Işın izleme: ${P.samples} örnek • ${P.stats.tris.toLocaleString('tr-TR')} üçgen</span>`);
+    $('#vp-info').insertAdjacentHTML('beforeend', `<br><span class="dim">✦ Işın izleme: ${P.samples} örnek • ${P.stats.tris.toLocaleString('tr-TR')} üçgen • ${w}×${h}</span>`);
   } catch (err) {
     console.error(err); toast('Işın izleme başlatılamadı: ' + err.message); setShading('rendered');
   }
