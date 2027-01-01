@@ -11,6 +11,7 @@ import { ViewNav, NavGizmo } from './viewport.js';
 import { encodeWebM, videoSupported } from './webm.js';
 import { PostFX, POST_DEFAULTS } from './post.js';
 import { PathTracer, PT_DEFAULTS } from './pathtracer.js';
+import { WalkNav } from './walk.js';
 
 const HEADLESS = new URLSearchParams(location.search).has('headless');
 
@@ -1256,7 +1257,7 @@ function transformKey(e) {
 let gizmoState = null;
 function updateGizmo() {
   const toolMode = { move: 'translate', rotate: 'rotate', scale: 'scale' }[S.tool];
-  const pivot = toolMode && !T ? selectionPivot() : null;
+  const pivot = toolMode && !T && !walk.active ? selectionPivot() : null;
   if (!pivot) { tc.detach(); tcHelper.visible = false; return; }
   if (gizmoState) return; // sürükleme sırasında özet nesnesine dokunma
   pivotProxy.position.copy(pivot); pivotProxy.quaternion.identity(); pivotProxy.scale.set(1, 1, 1);
@@ -2184,6 +2185,8 @@ function downloadBlob(data, name, type) { const url = URL.createObjectURL(new Bl
 
 function newScene(empty = false) {
   if (T) cancelTransform();
+  try { if (walk.active) walk.stop(); } catch { /* başlangıçta henüz yok */ }
+  S.walk = null;
   clearScene();
   S.nextId = 1; S.frame = 1; S.cursor.set(0, 0, 0); S.mode = 'object'; S.editSel = new Set();
   S.markers = []; S.titles = []; S.sceneCamera = null; S.post = { ...POST_DEFAULTS };
@@ -2388,6 +2391,7 @@ function menuItems(name) {
       { label: 'Seçiliyi Çerçevele', key: 'Numpad .', action: frameSelected },
       '-',
       { label: 'Kamera', key: 'Numpad 0', action: toggleCameraView },
+      { label: (walk.active ? '✓ ' : '') + 'Yürüme Kipi (birinci şahıs)', icon: '🚶', key: 'Shift `', action: () => walkMode() },
       { label: 'Ön', key: 'Numpad 1', action: () => nav.setView('front') },
       { label: 'Sağ', key: 'Numpad 3', action: () => nav.setView('right') },
       { label: 'Üst', key: 'Numpad 7', action: () => nav.setView('top') },
@@ -2419,6 +2423,8 @@ function menuItems(name) {
       { label: 'Örnek Model: Kazan Dairesi — gerçekçi vitrin (ışın izleme)', icon: '📷', action: () => loadFilm('films/kazan_vitrin.js') },
       { label: 'Örnek Model: Zeytinli Ev — mimari (gündüz, ışın izleme)', icon: '🏡', action: () => loadFilm('films/ev.js') },
       { label: 'Örnek Model: Zeytinli Ev — mavi saat', icon: '🌆', action: () => loadFilm('films/ev_aksam.js') },
+      { label: 'Zeytinli Ev — içinde gez (yürüme kipi)', icon: '🚶', action: () => loadFilm('films/ev.js').then(ok => ok && walkMode()) },
+      { label: 'Zeytinli Ev — akşam gezintisi (yürüme kipi)', icon: '🚶', action: () => loadFilm('films/ev_aksam.js').then(ok => ok && walkMode()) },
       '-',
       { label: 'Render Ayarları', action: () => { S.propTab = 'render'; dirty.props = true; } },
     ];
@@ -3173,6 +3179,16 @@ dragButton($('#nav-pan'), (dx, dy) => nav.pan(dx, dy, canvas.clientHeight));
 $('#nav-cam').onclick = toggleCameraView;
 $('#nav-ortho').onclick = toggleOrtho;
 const gizmo = new NavGizmo($('#navgizmo'), nav, syncCameras);
+// Yürüme kipi (birinci şahıs gezinme): Shift+` ya da Görünüm › Yürüme Kipi
+const walk = new WalkNav({ nav, scene, S, canvas, host: vpBody, toast, onChange: () => { syncCameras(); updateGizmo(); },
+  getMeshes: () => S.objects.filter(o => o.userData.kind === 'mesh') });
+function walkMode(point) {
+  if (walk.active) { walk.stop(); updateGizmo(); return; }
+  if (S.mode === 'edit') setMode('object');
+  if (S.shading === 'solid' || S.shading === 'wire') setShading('rendered');
+  walk.start(point);
+  updateGizmo();
+}
 
 /* ======================= Klavye ======================= */
 window.addEventListener('keydown', e => {
@@ -3192,6 +3208,7 @@ window.addEventListener('keydown', e => {
   const edit = S.mode === 'edit';
   const handled = () => { e.preventDefault(); e.stopPropagation(); };
 
+  if (shift && (code === 'Backquote' || code === 'IntlBackslash')) { walkMode(); return handled(); }
   // Sayısal tuş takımı görünümleri
   if (code.startsWith('Numpad')) {
     const n = code.slice(6);
@@ -3306,7 +3323,7 @@ function updateHints() {
 
 function showHelp() {
   const groups = [
-    ['Görünüm', [['Orta tuş sürükle / Alt+Sol', 'Yörünge'], ['Shift+Orta tuş', 'Kaydır'], ['Tekerlek / Ctrl+Orta', 'Yakınlaştır'], ['Numpad 1 / 3 / 7', 'Ön / Sağ / Üst (Ctrl: ters)'], ['Numpad 5', 'Perspektif ↔ Ortografik'], ['Numpad 0', 'Kamera görünümü'], ['Numpad .', 'Seçiliyi çerçevele'], ['Home', 'Tümünü çerçevele'], ['Z', 'Gölgeleme menüsü'], ['Alt+Z', 'X-ışını'], ['Shift+Sağ tık', '3B imleci yerleştir'], ['Shift+C', 'İmleci sıfırla, tümünü gör']]],
+    ['Görünüm', [['Orta tuş sürükle / Alt+Sol', 'Yörünge'], ['Shift+Orta tuş', 'Kaydır'], ['Tekerlek / Ctrl+Orta', 'Yakınlaştır'], ['Numpad 1 / 3 / 7', 'Ön / Sağ / Üst (Ctrl: ters)'], ['Numpad 5', 'Perspektif ↔ Ortografik'], ['Numpad 0', 'Kamera görünümü'], ['Numpad .', 'Seçiliyi çerçevele'], ['Home', 'Tümünü çerçevele'], ['Z', 'Gölgeleme menüsü'], ['Alt+Z', 'X-ışını'], ['Shift+Sağ tık', '3B imleci yerleştir'], ['Shift+C', 'İmleci sıfırla, tümünü gör'], ['Shift+`', 'Yürüme kipi (WASD, fare, F uç, 1–9 noktalar, Esc)']]],
     ['Nesne Modu', [['Sol tık / Shift+tık', 'Seç / seçime ekle'], ['Sol sürükle', 'Kutu seçimi (Ctrl: çıkar)'], ['A / Alt+A', 'Tümünü seç / kaldır'], ['Shift+A', 'Ekle menüsü'], ['G / R / S', 'Taşı / Döndür / Ölçekle'], ['…sonra X / Y / Z', 'Eksene kısıtla'], ['…sonra sayı', 'Tam değer gir'], ['Alt+G / R / S', 'Sıfırla'], ['Shift+D', 'Çoğalt'], ['X / Delete', 'Sil'], ['H / Shift+H / Alt+H', 'Gizle / diğerlerini gizle / göster'], ['Ctrl+J', 'Birleştir'], ['Ctrl+A', 'Dönüşümleri uygula'], ['Sağ tık', 'Bağlam menüsü']]],
     ['Düzenleme Modu', [['Tab', 'Mod değiştir'], ['1 / 2 / 3', 'Köşe / Kenar / Yüz seçimi'], ['E', 'Ekstrüde'], ['I', 'İçe kaydır'], ['F', 'Yüz oluştur'], ['M', 'Merkezde birleştir'], ['L / Ctrl+L', 'Bağlıları seç'], ['Ctrl+R', 'Halka kesim (tekerlek: kesim sayısı)'], ['Ctrl+B', 'Pah (fare: genişlik, tekerlek: segment)'], ['Alt+tık', 'Kenar döngüsü / yüz halkası seç'], ['O', 'Oransal düzenleme (G/R/S\'de tekerlek: yarıçap)'], ['Ctrl+I', 'Seçimi ters çevir'], ['X', 'Sil menüsü']]],
     ['Animasyon ve Dosya', [['I / Alt+I', 'Anahtar kare ekle / sil'], ['Boşluk', 'Oynat / durdur'], ['← / →', 'Önceki / sonraki kare'], ['↑ / ↓', 'Sonraki / önceki anahtar'], ['Ctrl+Z / Ctrl+Shift+Z', 'Geri al / yinele'], ['Ctrl+S / Ctrl+O', 'Projeyi indir / aç'], ['F12 / Ctrl+F12', 'Görüntü / animasyon işle'], ['Ctrl+P / Alt+P', 'Ebeveyn ata / temizle']]],
@@ -3358,6 +3375,7 @@ function loop(now) {
   }
   // Stüdyo ışığını görünüm kamerasına bağla
   updateCamFrame();
+  if (walk.active) walk.tick(dt / 1000);
   const cam = nav.camera;
   cam.updateMatrixWorld();
   studioKey.position.copy(cam.position).add(new THREE.Vector3(2, 0, 4).applyQuaternion(cam.quaternion));
@@ -3676,6 +3694,9 @@ const api = {
   /** Sinematik son işleme: motionBlur (alt kare), shutter, bloom, bloomThreshold, bloomRadius, exposure (EV),
    *  contrast, saturation, temperature, tint, lift, gain, vignette, grain, samples, enabled */
   post(opt = {}) { Object.assign(S.post, opt); return api; },
+  /** Yürüme kipi ayarları: start [x,y,z] (ayak), yaw/pitch (derece; yaw 0 = +x), eye, radius, step, speed, fov,
+   *  points [{name, p, yaw, pitch}] (1…9 tuşları), ignore [ad kalıpları] (çarpışmasız ağlar). Bkz. BETIK.md › Yürüme kipi */
+  walk(opt = {}) { S.walk = { ...(S.walk || {}), ...opt }; return api; },
   /** Hata ayıklama özeti (render.mjs --info): ışıkların gerçek dünya konumu/yönü/gücü ve küçük nesnelerin
    *  (en büyük boyutu < 1,5 m) toplam sınır kutusu. */
   info() {
@@ -3770,7 +3791,8 @@ async function loadFilm(url) {
     await (mod.default || mod.build)(api);
     api.done({ label: 'Film yükle' });
     toast('Film hazır — Ctrl+F12 ile videoyu işleyin, Boşluk ile önizleyin');
-  } catch (err) { console.error(err); toast('Film yüklenemedi: ' + err.message); }
+    return true;
+  } catch (err) { console.error(err); toast('Film yüklenemedi: ' + err.message); return false; }
 }
 
 const SCRIPT_EXAMPLE = `// api: Biçim betik arayüzü (bkz. BETIK.md). Açılar derece cinsindendir.
@@ -3810,4 +3832,4 @@ function scriptUI() {
 }
 
 // Test ve hata ayıklama için
-window.bicim = { api, renderAnimation, renderFrames, renderPNG, loadFilm, HEADLESS, S, nav, scene, PM, addPrimitive, setMode, beginTransform, confirmTransform, renderImage, serialize, deserialize, newScene, setShading, editExtrude, selectAll, insertKey, setFrame, pushUndo, doUndo, doRedo, rebuildMesh, changed, getPT, renderer };
+window.bicim = { api, walk, walkMode, renderAnimation, renderFrames, renderPNG, loadFilm, HEADLESS, S, nav, scene, PM, addPrimitive, setMode, beginTransform, confirmTransform, renderImage, serialize, deserialize, newScene, setShading, editExtrude, selectAll, insertKey, setFrame, pushUndo, doUndo, doRedo, rebuildMesh, changed, getPT, renderer };

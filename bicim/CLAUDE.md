@@ -30,7 +30,8 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   ışın izleme). Gerçekçi durağan kare için buradan başlayın.
 - `films/ev.js` / `films/ev_aksam.js`: **mimari dış/iç mekân** (Zeytinli Ev: taş + sıva iki katlı Ege evi, havuz, pergola, zeytin,
   dört kamera, 2,39:1; plan başına güneş yönü, altın saat ve mavi saat, film son işlemi). Mimari kit `lib/ev.js` (toplu ağ, duvar/doğrama,
-  mobilya, bitki, uzak plan peyzajı). Bina sahnesine buradan başlayın.
+  mobilya, bitki, uzak plan peyzajı). Bina sahnesine buradan başlayın. İçinde gezinme: **yürüme kipi** (`js/walk.js`,
+  `api.walk`, Render › Zeytinli Ev — içinde gez; BETIK.md › Yürüme kipi).
 - `films/ani.js`: **mimik ve jest** (`lib/mimik.js`): dinleme, düşünme, fark etme, içten gülme, iç çekme, onay.
   Dişler, ifade kırışıklıkları, Kajiya-Kay saç, tüm vücut hareketi (salınım, contrapposto, kol sarkacı).
   Kol jesti (`P.gesture`, el çenede), gevşek el ve gerçek kaş. Yeni insan performansı için buradan başlayın.
@@ -259,6 +260,9 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
   geride ve gölgede tutun. Küçük ölçekli (%25–50) ışın izleme önizlemesinde gürültü giderici güneş şeridi gölgelerini yayar:
   "güneş kayboldu" demeden tam ölçekte bakın ya da raster ile karşılaştırın (raster gölge haritası yalnız `shadowSize`
   içinde, uzak engeller ışın izleyicide görünür). Yüksek çözünürlük için `--tile` + `tools/doseme.py` (BETIK.md). Süre: gündüz yarım kare (1328×1072, 192 spp) 53–96 dk; akşam karesi (çok ışık) yarımda 2 saat sınırını aşar, sağ yarıyı üst/alt ikiye bölün (`1232,0,1328,584` + `1232,488,1328,584`); birleştirici farklı boyutlu döşemeleri kabul eder.
+- Yürüme kipini başsız tarayıcıda gerçek zamanla test etmeyin: SwiftShader'da kare hızı düşük, `dt` 0,05 sn'de kırpıldığı için
+  3 sn'de 15 cm yürünür ve "duvara takıldı" sanılır. `window.bicim.walk.keys` ile tuşları verip `tick(1/60)`'ı döngüde çağırın.
+  Çizgi halindeki yardımcı (ışık yönü gibi görünen) seçili nesnenin taşıma tutamacıydı (`TransformControls` AXIS): yürürken gizlenir.
 - Işık testinde `api.clear()` çağırmayan sahne varsayılan 1000 W nokta ışığı taşır: "dik yüz güneşte aydınlık" gibi sahte hata görürsünüz.
   Önce `--info` ile ışık listesine bakın.
 
@@ -267,7 +271,7 @@ güncel hâliyle **olağanüstü kısa filmler** yapmak ve programı her oturumd
 Çokgen ağ işlemleri (halka kesim, döngü, pah): `node --import ./tools/test/kanca.mjs tools/test/polymesh_test.mjs`.
 Her test ağın kapalı kaldığını (her kenar iki yüzde, ters yönde), Euler sayısını ve normallerin dışa baktığını denetler.
 Yeni ağ işlemi eklerken buraya test ekleyin. Şekil üreteçleri (torna, boru, yay, yuvarlatılmış kutu, otomatik yumuşatma):
-`node --import ./tools/test/kanca.mjs tools/test/sekil_test.mjs`. Işıkların gerçek konumu (spot 1 m hatası): `node tools/test/isik_test.mjs`. `kanca.mjs`, Node'da `three` içe aktarımını `vendor/`a yönlendirir.
+`node --import ./tools/test/kanca.mjs tools/test/sekil_test.mjs`. Işıkların gerçek konumu (spot 1 m hatası): `node tools/test/isik_test.mjs`. Yürüme kipi (kapı, merdiven, duvar, noktalar; sunucu 8765 açık olmalı): `node tools/test/yurume_test.mjs`. `kanca.mjs`, Node'da `three` içe aktarımını `vendor/`a yönlendirir.
 
 `films/test/pt_test.js` Cornell kutusu ışın izleme testidir: cam, altın, kadife ve ışıyan panel içerir. `films/test/pt_surf_test.js`: ışın izleyicide yordamsal kaplamalar ve alan ışığı (raster ile karşılaştırın).
 

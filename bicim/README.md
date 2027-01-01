@@ -17,7 +17,7 @@ Ardından tarayıcıda `http://localhost:8080` adresini açın. Çalışmanız t
 
 | Alan | Neler var |
 |---|---|
-| Görünüm | Z-yukarı sahne, turntable yörünge, kaydırma, yakınlaştırma, Numpad görünümleri, perspektif/ortografik, kamera görünümü ve render karesi, eksen gizmosu, solan zemin ızgarası, 3B imleç |
+| Görünüm | Z-yukarı sahne, turntable yörünge, kaydırma, yakınlaştırma, Numpad görünümleri, perspektif/ortografik, kamera görünümü ve render karesi, eksen gizmosu, solan zemin ızgarası, 3B imleç, **yürüme kipi** (birinci şahıs gezinme: WASD + fare, çarpışma, yerçekimi, merdiven, uçma, dokunmatik; Shift+`) |
 | Gölgeleme | Tel kafes, Katı (stüdyo ışığı), Malzeme önizleme (HDRI), Render önizleme (sahne ışıkları ve gölgeler), X-ışını |
 | Nesne modu | Tıkla/kutu seçimi, G/R/S modal dönüşümler (eksen kısıtı, sayısal giriş, Ctrl ile adım), Taşı/Döndür/Ölçekle gizmoları, çoğalt, sil, gizle/göster, birleştir (Ctrl+J), dönüşümleri uygula, orijini geometriye taşı, düz/yumuşak gölgeleme |
 | Ekle | Küp, düzlem, ızgara, daire, UV küre, ikoküre, silindir, koni, simit; nokta/güneş/spot ışık; kamera. “Son işlemi ayarla” paneliyle parametreler sonradan değişir |
@@ -91,6 +91,7 @@ birleştirme `tools/ses/kurgu.mjs`. İşlenmiş hâli: `films/otomobil.mp4` (108
 - `js/polymesh.js` — çokgen mesh veri yapısı, ilkel şekiller, düzenleyiciler ve düzenleme modu işlemleri (halka, döngü, halka kesim, pah).
   Birim testleri: `node --import ./tools/test/kanca.mjs tools/test/polymesh_test.mjs`
 - `js/viewport.js` — görünüm kamerası ve eksen gizmosu
+- `js/walk.js` — yürüme kipi: birinci şahıs gezinme, BVH ışınlarıyla çarpışma, basamak çıkma
 - `js/app.js` — sahne, seçim, dönüşümler, arayüz panelleri, animasyon, render, dosya işlemleri, betik API'si (`window.bicim.api`)
 - `js/pathtracer.js` — GPU yol izleyici ve À-Trous gürültü giderici (bkz. [ISIN.md](ISIN.md))
 - `js/post.js` — son işlem: MSAA, hareket bulanıklığı birikimi, alan derinliği, bloom, renk derecelendirme

@@ -165,3 +165,11 @@ body:not(.editmode) .edit-only { display: none !important; }
 #modal textarea.script { width: 100%; height: 340px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; background: #1d1d1d; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 6px; resize: vertical; }
 #title-preview { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #vp-info .op-hint { color: #ffd84a; }
+/* Yürüme kipi bilgi kutusu */
+#walk-hud { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; pointer-events: none;
+  background: rgba(18, 20, 24, 0.78); border: 1px solid #3a3f48; border-radius: 8px; padding: 8px 14px; max-width: min(92%, 760px);
+  font-size: 12px; line-height: 1.55; color: #d8dbe0; text-align: center; backdrop-filter: blur(4px); }
+#walk-hud .wh-t { font-weight: 600; color: #fff; }
+#walk-hud .wh-s { font-weight: 400; color: #9fb4cc; margin-left: 6px; font-variant-numeric: tabular-nums; }
+#walk-hud b { color: #ffd84a; font-weight: 600; }
+#walk-hud.mini .wh-b { display: none; }

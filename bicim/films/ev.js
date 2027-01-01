@@ -49,7 +49,8 @@ export function ev(api, { aksam = false } = {}) {
   // giriş kapısı (doğu): meşe pivot kanat, çelik kasa, uzun pirinç çekme kolu
   bx(6.78, 6.96, 3.0, 3.05, 0, 2.6, 'frame'); bx(6.78, 6.96, 4.25, 4.3, 0, 2.6, 'frame'); bx(6.78, 6.96, 3.0, 4.3, 2.55, 2.6, 'frame');
   bx(6.82, 6.89, 3.06, 4.24, 0.01, 2.545, 'oakZ', { round: 0.004 });
-  for (let k = 1; k < 6; k++) bx(6.888, 6.893, 3.06 + k * 0.197 - 0.003, 3.06 + k * 0.197 + 0.003, 0.01, 2.545, 'black', { round: 0 });  // oluklar
+  def('doorGroove', M.black);  // ayrı ad: yürüme kipinde kapı kanadıyla birlikte geçilebilir
+  for (let k = 1; k < 6; k++) bx(6.888, 6.893, 3.06 + k * 0.197 - 0.003, 3.06 + k * 0.197 + 0.003, 0.01, 2.545, 'doorGroove', { round: 0 });  // oluklar
   bx(6.935, 6.955, 4.07, 4.09, 0.75, 1.85, 'brass', { round: 0.009, seg: 3 });
   bx(6.89, 6.935, 4.073, 4.087, 0.85, 0.87, 'brass', { round: 0.004 }); bx(6.89, 6.935, 4.073, 4.087, 1.73, 1.75, 'brass', { round: 0.004 });
   // kapı numarası ve aplik
@@ -411,6 +412,26 @@ export function ev(api, { aksam = false } = {}) {
   }
 
   const meshes = K.flush();
+
+  // ======================= YÜRÜME KİPİ =======================
+  // Giriş kapısı kanadı ve sürme camlar geçilebilir (camlar saydam olduğu için kendiliğinden); bitki kartları ve teller çarpışmasız.
+  api.walk({
+    start: [9.4, 3.65, 0], yaw: 180,
+    points: [
+      { name: 'Giriş', p: [9.4, 3.65, 0], yaw: 180 },
+      { name: 'Salon', p: [-3.2, 5.6, 0], yaw: -75 },
+      { name: 'Mutfak', p: [4.8, 2.9, 0], yaw: 95 },
+      { name: 'Merdiven', p: [3.25, 6.45, 0], yaw: 165, pitch: 12 },
+      { name: 'Yatak odası', p: [-1.6, 1.4, F1], yaw: 90 },
+      { name: 'Balkon', p: [-1.6, -0.5, F1], yaw: -90, pitch: -4 },
+      { name: 'Teras', p: [-3.0, -1.6, 0], yaw: -90 },
+      { name: 'Havuz başı', p: [-15.0, -6.9, 0], yaw: 25 },
+      { name: 'Ön bahçe', p: [22.5, -10.0, 0], yaw: 150 },
+    ],
+    ignore: ['oakZ', 'doorGroove', 'grass.*', 'dryG.*', 'tuft.*', 'oliveLeaf.*', 'boug.*', '.*Sprig.*', 'lav.*', 'broadLeaf',
+      'Zeytin dalı', 'Bitki gövdesi', 'Kablo', 'sea', 'Ada'],
+    solid: ['Havuz suyu'],
+  });
 
   // ======================= IŞIK =======================
   if (!aksam) {

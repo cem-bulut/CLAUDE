@@ -149,6 +149,41 @@ gölge almaz (gölge sivilcesi kumlanması); gerekirse malzemede `receiveShadow:
   işler ve WebM olarak indirir. **Son işlem** bölümü hareket bulanıklığı, parlama ve renk ayarlarını;
   kamera verisi sekmesindeki **Alan derinliği** bölümü odak ve f-durağını düzenler. Dünya sekmesinde sis.
 
+### Yürüme kipi (birinci şahıs gezinme)
+
+Görünüm › **Yürüme Kipi** ya da **Shift+`**. Hazır gezinti: Render › **Zeytinli Ev — içinde gez** (gündüz) /
+**akşam gezintisi** (mavi saat; iç ışıklar yanık). Görünüme tıklayınca fare kilitlenir ve bakışı çevirir.
+
+| Tuş | İş |
+|---|---|
+| W A S D / oklar | yürü; **Shift** koş |
+| Boşluk | zıpla (uçarken yukarı) |
+| F | uçma: çarpışma ve yerçekimi kapalı, E/Q yukarı/aşağı |
+| 1–9 | sahnenin tanımlı noktalarına ışınlan |
+| tekerlek, + / − | hız |
+| H | bilgi kutusunu küçült |
+| Esc / sağ tık | önce fare kilidini, sonra kipi kapatır (yörünge görünümü bulunduğunuz yerden sürer) |
+
+Dokunmatik ekranda görünümün sol %40'ında sürüklemek yürütür, sağında sürüklemek baktırır.
+Çarpışma: kip açılırken her görünür ağa three-mesh-bvh ağacı kurulur (Zeytinli Ev: ≈1150 ağ, bir iki saniye) ve kapanınca bırakılır.
+Diz, göğüs ve baş yüksekliğinde üçer ışın (merkez ve iki yan) duvarları, aşağı ışın zemini bulur; `step` (0,42 m) kadar
+basamak kendiliğinden çıkılır. Cam (geçirgenlik > 0,5) ve yarı saydam yüzeylerden geçilir, yani sürme kapılar açık sayılır.
+
+Sahne betiği ayarları verir:
+
+```js
+api.walk({
+  start: [9.4, 3.65, 0], yaw: 180,            // ayak konumu; yaw derece (0 = +x, 90 = +y), pitch
+  eye: 1.62, radius: 0.22, step: 0.42, speed: 1.5, fov: 62,
+  points: [{ name: 'Salon', p: [-3.2, 5.6, 0], yaw: -75 }, …],   // 1–9 tuşları; z katın döşemesi
+  ignore: ['oakZ', 'grass.*', …],              // çarpışmasız ağ adları (tam ad ya da düzenli ifade)
+  solid: ['Havuz suyu'],                       // saydam olsa da üstünde yürünen ağlar
+});
+```
+
+Kapı kanadını yürüme kipinde geçilebilir yapmak için onu ayrı bir toplu ağ anahtarına koyup (`def('doorGroove', M.black)`)
+`ignore` listesine ekleyin. Tel, yaprak kartı ve çim gibi ince bitkiler de listeye girmeli; yoksa her tutam basamak sayılır.
+
 ## Kütüphaneler
 
 Filmler `films/lib/` altındaki yeniden kullanılabilir modülleri içe aktarabilir:
